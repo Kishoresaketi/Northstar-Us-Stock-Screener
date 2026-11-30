@@ -784,6 +784,7 @@ homeSearchInput.addEventListener('input', () => {
       homeSearchResults.hidden = false;
     } catch (error) {
       homeSearchResults.hidden = true;
+      homeSearchMessage.textContent = 'Search is unavailable right now. Try a ticker instead.';
     }
   }, 250);
 });
