@@ -12,7 +12,7 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
 let favorites = new Set(lsGet(LS_KEYS.favorites, []));
@@ -75,6 +75,11 @@ async function loadSummary() {
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
     summaryLoaded = true;
+    // Five-factor scores (Phase 6): computed from this summary snapshot,
+    // sector-relative, with confidence shown in the Score column.
+    computeScores(stocks, scoreWeights);
+    const scoreSelect = document.querySelector('#score');
+    if (scoreSelect && stocks.some(s => s.scoreNum != null)) scoreSelect.disabled = false;
     // Coverage (Phase 5): show, per field, how many of the 517 have a
     // value, so a filter's reach is visible before it is used.
     const coverage = computeCoverage(stocks);
@@ -110,7 +115,7 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum' };
+const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum' };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -127,6 +132,7 @@ function activeFilters() {
     insiderOwn: document.querySelector('#insiderOwn').value,
     roce: document.querySelector('#roce').value,
     debt: document.querySelector('#debt').value,
+    score: document.querySelector('#score').value,
   };
 }
 
@@ -170,6 +176,121 @@ function missingFilterCounts(stocks, filters) {
   return counts;
 }
 
+// --- Five-factor scoring engine (Phase 6) ---
+// Each factor is the average of its inputs' percentile ranks WITHIN the
+// company's sector (falling back to the whole universe when a sector has
+// fewer than 5 companies with that input). Lower-is-better inputs
+// (P/E, P/B, debt/equity) are inverted. A factor with no inputs is
+// unknown, never zero; the composite renormalizes over the known
+// factors, and confidence is the share of the total weight it rests on.
+const DEFAULT_WEIGHTS = { quality: 25, growth: 20, valuation: 25, momentum: 15, risk: 15 };
+const SCORE_INPUTS = {
+  quality: [
+    { key: 'roe', get: s => s.roeNum, dir: 'high' },
+    { key: 'roce', get: s => s.roceNum, dir: 'high' },
+  ],
+  growth: [
+    { key: 'growth', get: s => s.growthNum, dir: 'high' },
+  ],
+  valuation: [
+    { key: 'pe', get: s => s.peNum, dir: 'low' },
+    { key: 'pb', get: s => (s.priceNum != null && s.bvNum != null && s.bvNum > 0) ? s.priceNum / s.bvNum : null, dir: 'low' },
+  ],
+  momentum: [
+    { key: 'change', get: s => s.changeNum, dir: 'high' },
+  ],
+  risk: [
+    { key: 'debt', get: s => s.debtNum, dir: 'low' },
+  ],
+};
+const SCORE_FACTOR_LABELS = { quality: 'Quality', growth: 'Growth', valuation: 'Valuation', momentum: 'Momentum', risk: 'Risk' };
+
+function percentileRank(values, value) {
+  if (!values.length || value == null || !Number.isFinite(value)) return null;
+  let below = 0;
+  let equal = 0;
+  for (const v of values) {
+    if (v < value) below++;
+    else if (v === value) equal++;
+  }
+  return ((below + equal / 2) / values.length) * 100;
+}
+
+function normalizeWeights(raw) {
+  const out = {};
+  for (const [factor, fallback] of Object.entries(DEFAULT_WEIGHTS)) {
+    const v = raw && raw[factor];
+    out[factor] = (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) ? v : fallback;
+  }
+  return out;
+}
+let scoreWeights = normalizeWeights(lsGet(LS_KEYS.scoreWeights, null));
+
+function computeScores(stocks, weights) {
+  const w = normalizeWeights(weights);
+  const totalWeight = Object.values(w).reduce((a, b) => a + b, 0);
+  // Value lists per input, universe-wide and per sector, built once.
+  const inputLists = {};
+  for (const inputs of Object.values(SCORE_INPUTS)) {
+    for (const input of inputs) {
+      const entry = { universe: [], sectors: {} };
+      for (const stock of stocks) {
+        const v = input.get(stock);
+        if (v == null || !Number.isFinite(v)) continue;
+        entry.universe.push(v);
+        const sec = stock.sector || 'all';
+        (entry.sectors[sec] = entry.sectors[sec] || []).push(v);
+      }
+      inputLists[input.key] = entry;
+    }
+  }
+  for (const stock of stocks) {
+    const factorScores = {};
+    let totalInputs = 0;
+    let presentInputs = 0;
+    for (const [factor, inputs] of Object.entries(SCORE_INPUTS)) {
+      let sum = 0;
+      let n = 0;
+      for (const input of inputs) {
+        totalInputs++;
+        const value = input.get(stock);
+        if (value == null || !Number.isFinite(value)) continue;
+        const entry = inputLists[input.key];
+        const sectorList = entry.sectors[stock.sector || 'all'] || [];
+        const list = sectorList.length >= 5 ? sectorList : entry.universe;
+        const rank = percentileRank(list, value);
+        if (rank == null) continue;
+        sum += input.dir === 'low' ? 100 - rank : rank;
+        n++;
+        presentInputs++;
+      }
+      factorScores[factor] = n ? sum / n : null;
+    }
+    let weighted = 0;
+    let weightSum = 0;
+    for (const [factor, score] of Object.entries(factorScores)) {
+      if (score == null) continue;
+      weighted += score * (w[factor] || 0);
+      weightSum += w[factor] || 0;
+    }
+    stock.factorScores = factorScores;
+    stock.scoreNum = weightSum > 0 ? weighted / weightSum : null;
+    stock.scoreConfidence = totalWeight > 0 ? weightSum / totalWeight : 0;
+    stock.scoreInputs = `${presentInputs} of ${totalInputs} inputs`;
+    stock.score = stock.scoreNum != null ? String(Math.round(stock.scoreNum)) : '—';
+  }
+  return stocks;
+}
+
+function scoreBreakdown(stock) {
+  if (!stock.factorScores) return '';
+  const parts = Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => {
+    const v = stock.factorScores[factor];
+    return `${label} ${v == null ? '—' : Math.round(v)}`;
+  });
+  return `${parts.join(' · ')} · Based on ${stock.scoreInputs || 'no inputs'} · Confidence ${Math.round((stock.scoreConfidence || 0) * 100)}%`;
+}
+
 function passesFilters(stock, filters) {
   // A row missing the value a filter needs is excluded, never guessed.
   if (filters.cap === 'large' && !(stock.capNum != null && stock.capNum >= 10e9)) return false;
@@ -191,6 +312,9 @@ function passesFilters(stock, filters) {
   if (filters.debt === '0.5' && !(stock.debtNum != null && stock.debtNum < 0.5)) return false;
   if (filters.debt === '1' && !(stock.debtNum != null && stock.debtNum < 1)) return false;
   if (filters.debt === '2' && !(stock.debtNum != null && stock.debtNum < 2)) return false;
+  if (filters.score === '70' && !(stock.scoreNum != null && stock.scoreNum >= 70)) return false;
+  if (filters.score === '80' && !(stock.scoreNum != null && stock.scoreNum >= 80)) return false;
+  if (filters.score === '90' && !(stock.scoreNum != null && stock.scoreNum >= 90)) return false;
   if (ownershipLoaded) {
     if (filters.instOwn === '50' && !(stock.instPct != null && stock.instPct >= 0.5)) return false;
     if (filters.instOwn === '70' && !(stock.instPct != null && stock.instPct >= 0.7)) return false;
@@ -252,6 +376,9 @@ function renderPills(filters) {
   if (filters.debt === '0.5') pills.push(['debt', 'Debt / equity: < 0.5']);
   if (filters.debt === '1') pills.push(['debt', 'Debt / equity: < 1.0']);
   if (filters.debt === '2') pills.push(['debt', 'Debt / equity: < 2.0']);
+  if (filters.score === '70') pills.push(['score', 'Score: 70+']);
+  if (filters.score === '80') pills.push(['score', 'Score: 80+']);
+  if (filters.score === '90') pills.push(['score', 'Score: 90+']);
   list.innerHTML = pills.map(([key, label]) =>
     `<button class="active-filter" data-clear-filter="${key}">${label} <i data-lucide="x"></i></button>`).join('');
   lucide.createIcons();
@@ -264,9 +391,10 @@ async function loadUniverse() {
     const index = await response.json();
     stocks = index.map(entry => ({
       ticker: entry.symbol, name: entry.name, sector: sectorSlug(entry.sector),
-      icon: entry.symbol[0], price: '—', change: '—', cap: '—', pe: '—', roe: '—', growth: '—', roce: '—', debt: '—',
+      icon: entry.symbol[0], price: '—', change: '—', cap: '—', pe: '—', roe: '—', growth: '—', roce: '—', debt: '—', score: '—',
       capNum: null, peNum: null, roeNum: null, growthNum: null, priceNum: null, changeNum: null,
       divYieldNum: null, roceNum: null, debtNum: null, epsNum: null, bvNum: null, instPct: null, insiderPct: null,
+      scoreNum: null, scoreConfidence: null, factorScores: null, scoreInputs: '',
     }));
     stocksLoaded = true;
     currentPage = 1;
@@ -328,7 +456,7 @@ function renderRows() {
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
   const missingNote = document.querySelector('#missingDataNote');
@@ -451,7 +579,7 @@ function refilter() {
   renderRows();
   loadPageData();
 }
-['#marketCap', '#roe', '#growth', '#roce', '#debt'].forEach(selector => {
+['#marketCap', '#roe', '#growth', '#roce', '#debt', '#score'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', refilter);
 });
 document.querySelector('#sortSelect').addEventListener('change', event => {
@@ -482,6 +610,7 @@ document.querySelector('#activeFilterList').addEventListener('click', event => {
   if (key === 'insiderOwn') document.querySelector('#insiderOwn').value = 'any';
   if (key === 'roce') document.querySelector('#roce').value = 'any';
   if (key === 'debt') document.querySelector('#debt').value = 'any';
+  if (key === 'score') document.querySelector('#score').value = 'any';
   refilter();
 });
 document.querySelector('#resetFilters').addEventListener('click', () => {
@@ -496,6 +625,7 @@ document.querySelector('#resetFilters').addEventListener('click', () => {
   document.querySelector('#insiderOwn').value = 'any';
   document.querySelector('#roce').value = 'any';
   document.querySelector('#debt').value = 'any';
+  document.querySelector('#score').value = 'any';
   activeSector = 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === 'all'));
   setSort('cap', 'desc');
@@ -709,8 +839,16 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(); });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity']];
+const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score']];
 let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.map(([key]) => key)));
+// A new column shows by default; a column the user hides stays hidden.
+// The seen set tells the two apart, so a hidden column is never re-added.
+const seenCols = new Set(lsGet(LS_KEYS.columnsSeen, []));
+let seenUpdated = false;
+for (const [key] of COLS) {
+  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; visibleCols.add(key); }
+}
+if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
 document.querySelector('#configureColumnsBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
@@ -723,6 +861,33 @@ popoverEl.addEventListener('change', event => {
   if (!visibleCols.size) { visibleCols.add(toggle.dataset.colToggle); toggle.checked = true; showToast('At least one column must stay visible.'); return; }
   saveColumns();
   renderRows();
+});
+
+// --- Scoring weights + methodology (Phase 6) ---
+function openScoreWeights() {
+  openPopover(`<h3>Scoring weights</h3><p class="popover-note">Weights add up to 100 by default. Change any of them and the scores update. Saved on this device.</p>${Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => `<label class="score-weight-row">${label}<input type="number" min="0" max="100" step="1" value="${scoreWeights[factor]}" data-weight="${factor}" /></label>`).join('')}<button class="button button-dark full" data-reset-weights>Reset to defaults</button>`);
+}
+function openScoreMethod() {
+  openPopover(`<h3>How scoring works</h3><p class="popover-note">Five factors, each 0–100, ranked against other companies in the same sector. Quality (ROE, ROCE) 25 · Growth (revenue growth) 20 · Valuation (P/E, price/book) 25 · Momentum (today's move) 15 · Risk (debt/equity) 15. A factor with no data is left out and the composite is rescaled over the factors that have data, so a missing value never counts as zero. Confidence is the share of the total weight the score rests on; hover a score to see its factor breakdown. Scores use the daily summary snapshot from SEC filings, not live prices.</p><p class="popover-note"><a href="https://github.com/Kishoresaketi/Northstar-Us-Stock-Screener/blob/main/docs/scoring-methodology.md" target="_blank" rel="noopener">Full methodology</a></p><button class="button button-dark full" data-close-popover>Done</button>`);
+}
+document.querySelector('#scoreWeightsBtn').addEventListener('click', () => openScoreWeights());
+document.querySelector('#scoreMethodBtn').addEventListener('click', () => openScoreMethod());
+popoverEl.addEventListener('input', event => {
+  const input = event.target.closest('[data-weight]');
+  if (!input) return;
+  const value = parseFloat(input.value);
+  scoreWeights = { ...scoreWeights, [input.dataset.weight]: Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : DEFAULT_WEIGHTS[input.dataset.weight] };
+  lsSet(LS_KEYS.scoreWeights, scoreWeights);
+  computeScores(stocks, scoreWeights);
+  renderRows();
+});
+popoverEl.addEventListener('click', event => {
+  if (!event.target.closest('[data-reset-weights]')) return;
+  scoreWeights = { ...DEFAULT_WEIGHTS };
+  lsSet(LS_KEYS.scoreWeights, scoreWeights);
+  computeScores(stocks, scoreWeights);
+  renderRows();
+  openScoreWeights();
 });
 
 // --- P/E inputs + Apply filters + filter search ---

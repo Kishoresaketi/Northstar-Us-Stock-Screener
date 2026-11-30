@@ -61,3 +61,8 @@
   .home-wordmark { font-size: 40px; }
   .home-tagline { font-size: 14px; }
 }
+
+/* --- Five-factor scoring (Phase 6) --- */
+.filter-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.score-weight-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; color: var(--ink); padding: 4px 0; }
+.score-weight-row input { width: 64px; height: 30px; border: 1px solid var(--line); border-radius: 3px; padding: 0 8px; font: 12px Manrope; color: var(--ink); text-align: right; }
