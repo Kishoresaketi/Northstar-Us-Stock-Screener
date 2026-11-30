@@ -808,6 +808,37 @@ def _year_map(points):
     return {int(p["end"][:4]): p["val"] for p in points}
 
 
+def _ttm_strict(series):
+    """Trailing 4-quarter sum, None unless the last 4 quarters are
+    consecutive. A gap makes the figure unknown, never estimated — the
+    plain sum of the last 4 available points can span 5 quarters when a
+    filing is missing, which silently overstates the trailing figure."""
+    if not series:
+        return None
+    qmap = {(p["fy"], p["fp"]): p["val"] for p in series}
+    last = series[-1]
+    return _ttm_at(qmap, last["fy"], last["fp"])
+
+
+def _prior_ttm_strict(series):
+    """The 4-quarter sum ending one year before the latest quarter."""
+    if len(series) < 8:
+        return None
+    qmap = {(p["fy"], p["fp"]): p["val"] for p in series}
+    fy, fp = series[-1]["fy"], series[-1]["fp"]
+    for _ in range(4):
+        fy, fp = _prev_q(fy, fp)
+    return _ttm_at(qmap, fy, fp)
+
+
+def _period_label(series):
+    """'Q3 FY2025' for the latest quarter in a series, else None."""
+    if not series:
+        return None
+    last = series[-1]
+    return f"{last['fp']} FY{last['fy']}"
+
+
 def metrics(symbol, price=None):
     """Live valuation + return metrics for one ticker, from filings + price."""
     data = facts(symbol)
@@ -837,10 +868,11 @@ def metrics(symbol, price=None):
     latest_equity = equity.get(latest_year) if latest_year else None
     latest_debt = debt.get(latest_year) if latest_year else None
 
-    ttm_revenue = _ttm(revenue_q)
-    ttm_income = _ttm(income_q)
-    ttm_ebit = _ttm(ebit_q)
-    prior_ttm_revenue = _ttm(revenue_q[:-4]) if len(revenue_q) >= 8 else None
+    ttm_revenue = _ttm_strict(revenue_q)
+    ttm_income = _ttm_strict(income_q)
+    ttm_ebit = _ttm_strict(ebit_q)
+    prior_ttm_revenue = _prior_ttm_strict(revenue_q)
+    period_label = _period_label(revenue_q) or _period_label(income_q)
 
     eps_ttm = (ttm_income / shares) if ttm_income and shares else None
     pe = (price / eps_ttm) if price and eps_ttm and eps_ttm > 0 else None
@@ -863,6 +895,7 @@ def metrics(symbol, price=None):
             "book_value_per_share": None,
             "dividend_per_share": None,
             "dividend_yield": None,
+            "period_label": period_label,
         }
     return {
         "symbol": symbol.upper(),
@@ -878,6 +911,7 @@ def metrics(symbol, price=None):
         "book_value_per_share": (latest_equity / shares) if latest_equity and shares else None,
         "dividend_per_share": dps,
         "dividend_yield": dividend_yield,
+        "period_label": period_label,
     }
 
 

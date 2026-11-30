@@ -62,7 +62,11 @@ def _one(symbol):
 
 
 def get_fundamentals(symbols):
+    """Batch metrics. A symbol whose filings or price cannot be read is
+    listed in `failed` and the response is marked `partial` — the caller
+    shows those tickers as unknown instead of silently dropping them."""
     out = {}
+    failed = []
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {executor.submit(_one, symbol): symbol for symbol in symbols}
         for future in as_completed(futures):
@@ -70,10 +74,11 @@ def get_fundamentals(symbols):
                 result = future.result()
                 out[result["symbol"]] = result
             except Exception:
-                pass
+                failed.append(futures[future])
     if not out:
         raise RuntimeError("Fundamentals service temporarily unavailable")
-    return {"fundamentals": out, "updatedAt": int(time.time())}
+    return {"fundamentals": out, "failed": sorted(failed),
+            "partial": bool(failed), "updatedAt": int(time.time())}
 
 
 class handler(BaseHTTPRequestHandler):
@@ -106,7 +111,9 @@ class handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "max-age=3600")
+        # No-store: the price inside each metric is live at request time,
+        # so an hour of caching would serve a stale price as current.
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)

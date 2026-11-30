@@ -270,13 +270,55 @@ function renderRows() {
 // the last good time when the feed is down, and UNAVAILABLE when no values
 // have ever arrived. Times are US market time (America/New_York).
 const MARKET_TZ = 'America/New_York';
+// --- US market calendar (Phase 3): NYSE holidays and early closes.
+// Source: the NYSE trading calendar. Dates beyond 2027 are treated as
+// regular trading days — extend this list each year.
+const NYSE_HOLIDAYS = {
+  '2026-01-01': "New Year's Day", '2026-01-19': 'Martin Luther King Jr. Day',
+  '2026-02-16': "Presidents' Day", '2026-04-03': 'Good Friday',
+  '2026-05-25': 'Memorial Day', '2026-06-19': 'Juneteenth',
+  '2026-07-03': 'Independence Day (observed)', '2026-09-07': 'Labor Day',
+  '2026-11-26': 'Thanksgiving Day', '2026-12-25': 'Christmas Day',
+  '2027-01-01': "New Year's Day", '2027-01-18': 'Martin Luther King Jr. Day',
+  '2027-02-15': "Presidents' Day", '2027-03-26': 'Good Friday',
+  '2027-05-31': 'Memorial Day', '2027-06-18': 'Juneteenth (observed)',
+  '2027-07-05': 'Independence Day (observed)', '2027-09-06': 'Labor Day',
+  '2027-11-25': 'Thanksgiving Day', '2027-12-24': 'Christmas Day (observed)',
+};
+const NYSE_EARLY_CLOSE = new Set(['2026-07-02', '2026-11-25', '2026-12-24', '2026-12-31', '2027-11-24', '2027-12-23', '2027-12-31']);
+function etParts(date) {
+  const parts = {};
+  new Intl.DateTimeFormat('en-US', { timeZone: MARKET_TZ, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hour12: false }).formatToParts(date).forEach(p => { parts[p.type] = p.value; });
+  return { weekday: parts.weekday, date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+function nextTradingDay(date) {
+  const d = new Date(date);
+  for (let i = 0; i < 10; i++) {
+    d.setDate(d.getDate() + 1);
+    const p = etParts(d);
+    if (p.weekday !== 'Sat' && p.weekday !== 'Sun' && !NYSE_HOLIDAYS[p.date]) return p.weekday;
+  }
+  return 'the next trading day';
+}
+function marketStatusAt(date) {
+  const { weekday, date: d, minutes } = etParts(date);
+  if (weekday === 'Sat' || weekday === 'Sun') return { state: 'closed', label: 'Market closed · Weekend' };
+  const holiday = NYSE_HOLIDAYS[d];
+  if (holiday) return { state: 'closed', label: `Market closed · ${holiday}` };
+  const early = NYSE_EARLY_CLOSE.has(d);
+  const closeMin = early ? 13 * 60 : 16 * 60;
+  if (minutes < 9 * 60 + 30) return { state: 'pre', label: `Market opens 9:30 AM ET${early ? ' · Early close 1:00 PM ET' : ''}` };
+  if (minutes < closeMin) return { state: 'open', label: `Market open · Closes ${early ? '1:00' : '4:00'} PM ET` };
+  return { state: 'post', label: `Market closed · Opens ${nextTradingDay(date)} 9:30 AM ET` };
+}
 let lastQuotesAt = null;
 let lastStripAt = null;
 function marketTime(date) { return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: MARKET_TZ }); }
 function setMarketStatus(status, timeText) {
   const marketStatus = document.querySelector('#marketStatus');
   const refreshTime = document.querySelector('#refreshTime');
-  if (marketStatus) marketStatus.textContent = status;
+  const market = marketStatusAt(new Date());
+  if (marketStatus) marketStatus.textContent = `${status} · ${market.label}`;
   if (refreshTime) refreshTime.textContent = timeText;
 }
 async function refreshQuotes() {

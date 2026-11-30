@@ -171,6 +171,10 @@ function renderDataNotes(data) {
   if (!annual.length) {
     notes.push('No 10-K annual history is available for this company, so the ten-year Profit & loss, Balance sheet, Cash flow and Ratios tables are empty.');
   }
+  if (m.period_label) {
+    notes.push(`Trailing figures cover the twelve months to ${m.period_label}.`);
+  }
+  notes.push('Share-price charts are split-adjusted; they exclude dividends and are not total return.');
   const opMissingAnnual = annual.length && annual.every(r => r.operating_income == null);
   const opMissingQuarterly = quarterly.length && quarterly.every(q => q.operating_income == null);
   if (opMissingAnnual || opMissingQuarterly) {
