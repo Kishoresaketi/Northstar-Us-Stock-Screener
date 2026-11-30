@@ -61,16 +61,34 @@ async function loadSummary() {
       stock.roeNum = v.roe ?? null; stock.growthNum = v.growth ?? null;
       stock.priceNum = v.price ?? null; stock.changeNum = v.change ?? null;
       stock.divYieldNum = v.divYield ?? null;
+      stock.roceNum = v.roce ?? null; stock.debtNum = v.debtEquity ?? null;
+      stock.epsNum = v.epsTtm ?? null; stock.bvNum = v.bookValue ?? null;
       if (stock.divYieldNum != null) divYieldCount += 1;
       // Show the summary values at once; the live refresh corrects price/change.
       if (stock.cap === '—') stock.cap = fmtCap(v.cap);
       if (stock.pe === '—') stock.pe = v.pe != null ? v.pe.toFixed(1) : '—';
       if (stock.roe === '—') stock.roe = v.roe != null ? `${(v.roe * 100).toFixed(1)}%` : '—';
       if (stock.growth === '—') stock.growth = v.growth != null ? `${v.growth >= 0 ? '+' : ''}${(v.growth * 100).toFixed(1)}%` : '—';
+      if (stock.roce === '—') stock.roce = v.roce != null ? `${(v.roce * 100).toFixed(1)}%` : '—';
+      if (stock.debt === '—') stock.debt = v.debtEquity != null ? v.debtEquity.toFixed(2) : '—';
       if (stock.price === '—' && v.price != null) stock.price = `$${Number(v.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
     summaryLoaded = true;
+    // Coverage (Phase 5): show, per field, how many of the 517 have a
+    // value, so a filter's reach is visible before it is used.
+    const coverage = computeCoverage(stocks);
+    const total = stocks.length;
+    const cov = (field) => `${coverage[field] ?? 0} of ${total}`;
+    const fundCov = document.querySelector('#fundamentalsCoverage');
+    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · ROE ${cov('roeNum')} · revenue growth ${cov('growthNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')}. Companies missing a value are excluded by that filter, never guessed.`;
+    const coverageNote = document.querySelector('#coverageNote');
+    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, ROE ${cov('roeNum')}, revenue growth ${cov('growthNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E, PEG and EV/EBITDA (no analyst estimates or enterprise-value data in the pipeline), RSI and moving averages (not computed), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
+    // ROCE / debt filters: only usable once the summary carries the data.
+    for (const [id, field, label] of [['#roce', 'roceNum', 'Return on capital'], ['#debt', 'debtNum', 'Debt / equity']]) {
+      const select = document.querySelector(id);
+      if (select && coverage[field] > 0) select.disabled = false;
+    }
     // Dividend filter: only usable once the summary carries yield data.
     const divSelect = document.querySelector('#divYield');
     const divNote = document.querySelector('#divYieldNote');
@@ -92,7 +110,7 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum' };
+const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum' };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -107,7 +125,49 @@ function activeFilters() {
     divYield: document.querySelector('#divYield').value,
     instOwn: document.querySelector('#instOwn').value,
     insiderOwn: document.querySelector('#insiderOwn').value,
+    roce: document.querySelector('#roce').value,
+    debt: document.querySelector('#debt').value,
   };
+}
+
+// --- Data coverage and missing-data indicators (Phase 5) ---
+// Coverage is honest: a field with no value in the summary is counted,
+// never estimated, and its filter stays off until a rebuild carries it.
+function computeCoverage(stocks) {
+  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum'];
+  const out = {};
+  for (const field of fields) out[field] = stocks.reduce((n, s) => n + (s[field] != null ? 1 : 0), 0);
+  return out;
+}
+
+const MISSING_GROUPS = [
+  { key: 'cap', field: 'capNum', active: f => f.cap !== 'all', reset: { cap: 'all' } },
+  { key: 'roe', field: 'roeNum', active: f => f.roe !== 'all', reset: { roe: 'all' } },
+  { key: 'growth', field: 'growthNum', active: f => f.growth !== 'any', reset: { growth: 'any' } },
+  { key: 'pe', field: 'peNum', active: f => f.peMin != null || f.peMax != null, reset: { peMin: null, peMax: null } },
+  { key: 'tech', field: 'changeNum', active: f => f.tech !== 'any', reset: { tech: 'any' } },
+  { key: 'divYield', field: 'divYieldNum', active: f => f.divYield !== 'any', reset: { divYield: 'any' } },
+  { key: 'instOwn', field: 'instPct', active: f => f.instOwn !== 'any', reset: { instOwn: 'any' }, needsOwnership: true },
+  { key: 'insiderOwn', field: 'insiderPct', active: f => f.insiderOwn !== 'any', reset: { insiderOwn: 'any' }, needsOwnership: true },
+  { key: 'roce', field: 'roceNum', active: f => f.roce !== 'any', reset: { roce: 'any' } },
+  { key: 'debt', field: 'debtNum', active: f => f.debt !== 'any', reset: { debt: 'any' } },
+];
+
+function missingFilterCounts(stocks, filters) {
+  // For each active filter, how many companies are excluded only because
+  // the value it needs is missing: they pass every other active filter.
+  const counts = {};
+  for (const group of MISSING_GROUPS) {
+    if (!group.active(filters)) continue;
+    if (group.needsOwnership && !ownershipLoaded) continue;
+    const rest = { ...filters, ...group.reset };
+    let n = 0;
+    for (const stock of stocks) {
+      if (stock[group.field] == null && passesFilters(stock, rest)) n++;
+    }
+    if (n > 0) counts[group.key] = n;
+  }
+  return counts;
 }
 
 function passesFilters(stock, filters) {
@@ -125,6 +185,12 @@ function passesFilters(stock, filters) {
   if (filters.tech === 'big' && !(stock.changeNum != null && Math.abs(stock.changeNum) >= 3)) return false;
   if (filters.divYield === '2' && !(stock.divYieldNum != null && stock.divYieldNum >= 0.02)) return false;
   if (filters.divYield === '4' && !(stock.divYieldNum != null && stock.divYieldNum >= 0.04)) return false;
+  if (filters.roce === '10' && !(stock.roceNum != null && stock.roceNum > 0.10)) return false;
+  if (filters.roce === '15' && !(stock.roceNum != null && stock.roceNum > 0.15)) return false;
+  if (filters.roce === '20' && !(stock.roceNum != null && stock.roceNum > 0.20)) return false;
+  if (filters.debt === '0.5' && !(stock.debtNum != null && stock.debtNum < 0.5)) return false;
+  if (filters.debt === '1' && !(stock.debtNum != null && stock.debtNum < 1)) return false;
+  if (filters.debt === '2' && !(stock.debtNum != null && stock.debtNum < 2)) return false;
   if (ownershipLoaded) {
     if (filters.instOwn === '50' && !(stock.instPct != null && stock.instPct >= 0.5)) return false;
     if (filters.instOwn === '70' && !(stock.instPct != null && stock.instPct >= 0.7)) return false;
@@ -180,6 +246,12 @@ function renderPills(filters) {
   if (filters.instOwn === 'under30') pills.push(['instOwn', 'Institutional: < 30%']);
   if (filters.insiderOwn === '1') pills.push(['insiderOwn', 'Insider: > 1%']);
   if (filters.insiderOwn === '5') pills.push(['insiderOwn', 'Insider: > 5%']);
+  if (filters.roce === '10') pills.push(['roce', 'ROCE: > 10%']);
+  if (filters.roce === '15') pills.push(['roce', 'ROCE: > 15%']);
+  if (filters.roce === '20') pills.push(['roce', 'ROCE: > 20%']);
+  if (filters.debt === '0.5') pills.push(['debt', 'Debt / equity: < 0.5']);
+  if (filters.debt === '1') pills.push(['debt', 'Debt / equity: < 1.0']);
+  if (filters.debt === '2') pills.push(['debt', 'Debt / equity: < 2.0']);
   list.innerHTML = pills.map(([key, label]) =>
     `<button class="active-filter" data-clear-filter="${key}">${label} <i data-lucide="x"></i></button>`).join('');
   lucide.createIcons();
@@ -192,8 +264,9 @@ async function loadUniverse() {
     const index = await response.json();
     stocks = index.map(entry => ({
       ticker: entry.symbol, name: entry.name, sector: sectorSlug(entry.sector),
-      icon: entry.symbol[0], price: '—', change: '—', cap: '—', pe: '—', roe: '—', growth: '—',
+      icon: entry.symbol[0], price: '—', change: '—', cap: '—', pe: '—', roe: '—', growth: '—', roce: '—', debt: '—',
       capNum: null, peNum: null, roeNum: null, growthNum: null, priceNum: null, changeNum: null,
+      divYieldNum: null, roceNum: null, debtNum: null, epsNum: null, bvNum: null, instPct: null, insiderPct: null,
     }));
     stocksLoaded = true;
     currentPage = 1;
@@ -255,9 +328,21 @@ function renderRows() {
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
+  const missingNote = document.querySelector('#missingDataNote');
+  if (missingNote) {
+    if (summaryLoaded) {
+      const counts = missingFilterCounts(stocks, filters);
+      const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity' };
+      const parts = Object.entries(counts).map(([key, n]) => `${n} lack ${labels[key]}`);
+      if (parts.length) {
+        missingNote.hidden = false;
+        missingNote.textContent = `Hidden because a needed value is missing, not because they failed the filter: ${parts.join(', ')}.`;
+      } else missingNote.hidden = true;
+    } else missingNote.hidden = true;
+  }
   const range = document.querySelector('#resultRange');
   if (range) range.textContent = !stocksLoaded ? 'Loading companies…' : visible.length ? `Showing ${start + 1}–${Math.min(start + PAGE_SIZE, visible.length)} of ${visible.length} results` : (companyQuery ? 'No companies match that search' : 'No companies match these filters');
   renderPager(totalPages);
@@ -366,7 +451,7 @@ function refilter() {
   renderRows();
   loadPageData();
 }
-['#marketCap', '#roe', '#growth'].forEach(selector => {
+['#marketCap', '#roe', '#growth', '#roce', '#debt'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', refilter);
 });
 document.querySelector('#sortSelect').addEventListener('change', event => {
@@ -395,6 +480,8 @@ document.querySelector('#activeFilterList').addEventListener('click', event => {
   if (key === 'divYield') document.querySelector('#divYield').value = 'any';
   if (key === 'instOwn') document.querySelector('#instOwn').value = 'any';
   if (key === 'insiderOwn') document.querySelector('#insiderOwn').value = 'any';
+  if (key === 'roce') document.querySelector('#roce').value = 'any';
+  if (key === 'debt') document.querySelector('#debt').value = 'any';
   refilter();
 });
 document.querySelector('#resetFilters').addEventListener('click', () => {
@@ -407,6 +494,8 @@ document.querySelector('#resetFilters').addEventListener('click', () => {
   document.querySelector('#divYield').value = 'any';
   document.querySelector('#instOwn').value = 'any';
   document.querySelector('#insiderOwn').value = 'any';
+  document.querySelector('#roce').value = 'any';
+  document.querySelector('#debt').value = 'any';
   activeSector = 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === 'all'));
   setSort('cap', 'desc');
@@ -490,10 +579,14 @@ async function openSearchedTicker(ticker, fallbackName) {
     // the API; the ticker is not added to the universe table.
     renderRows(); window.openProfile?.(ticker); stockSearch.hidden = true; searchResults.hidden = true; searchInput.value = '';
     searchMessage.textContent = 'Search any company in the S&P 500 or Nasdaq-100, or enter a US ticker.';
+    if (typeof homeSearchInput !== 'undefined' && homeSearchInput) { homeSearchInput.value = ''; homeSearchResults.hidden = true; homeSearchResults.innerHTML = ''; if (homeSearchMessage) homeSearchMessage.textContent = ''; }
+    return true;
   } catch (error) {
     searchMessage.textContent = NorthstarAPI.staticMode
       ? `No data for ${ticker} on this site — it is outside the S&P 500 / Nasdaq-100 set. The live version covers any US ticker.`
       : `Could not find a current quote for ${ticker}. Try a listed US ticker.`;
+    if (typeof homeSearchMessage !== 'undefined' && homeSearchMessage) homeSearchMessage.textContent = searchMessage.textContent;
+    return false;
   }
 }
 document.querySelector('#stockSearchForm').addEventListener('submit', async event => {
@@ -506,6 +599,57 @@ document.querySelector('#stockSearchForm').addEventListener('submit', async even
   }
   if (!/^[A-Z0-9.\-]{1,10}$/.test(query)) { searchMessage.textContent = 'Enter a valid US ticker, such as VST or MSFT.'; return; }
   openSearchedTicker(query);
+});
+// --- Home landing page: the first page is a company search. A company
+// opens its profile only when picked from the search or a chip below.
+const homeSearchInput = document.querySelector('#homeSearchInput');
+const homeSearchResults = document.querySelector('#homeSearchResults');
+const homeSearchMessage = document.querySelector('#homeSearchMessage');
+let homeSearchTimer = null;
+let homeSuggestions = [];
+homeSearchInput.addEventListener('input', () => {
+  clearTimeout(homeSearchTimer);
+  const query = homeSearchInput.value.trim();
+  if (query.length < 2) { homeSearchResults.hidden = true; homeSearchResults.innerHTML = ''; homeSuggestions = []; homeSearchMessage.textContent = ''; return; }
+  homeSearchTimer = setTimeout(async () => {
+    try {
+      const results = await NorthstarAPI.search(query);
+      homeSuggestions = results;
+      if (!results.length) {
+        homeSearchResults.innerHTML = '';
+        homeSearchResults.hidden = true;
+        homeSearchMessage.textContent = 'No match in the S&P 500 / Nasdaq-100 set. Try a ticker instead.';
+        return;
+      }
+      homeSearchMessage.textContent = '';
+      homeSearchResults.innerHTML = results.map(result =>
+        `<button type="button" data-symbol="${escapeHtml(result.symbol)}"><b>${escapeHtml(result.symbol)}</b><span>${escapeHtml(result.name)}</span><em>${escapeHtml(result.sector || '')}</em></button>`).join('');
+      homeSearchResults.hidden = false;
+    } catch (error) {
+      homeSearchResults.hidden = true;
+    }
+  }, 250);
+});
+homeSearchResults.addEventListener('click', event => {
+  const button = event.target.closest('[data-symbol]');
+  if (!button) return;
+  openSearchedTicker(button.dataset.symbol);
+});
+document.querySelector('#homeSearchForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const query = homeSearchInput.value.trim().toUpperCase();
+  const first = homeSuggestions.find(result => result.symbol === query) || homeSuggestions[0];
+  if (first && (first.symbol === query || first.name.toUpperCase().includes(query))) {
+    openSearchedTicker(first.symbol, first.name);
+    return;
+  }
+  if (!/^[A-Z0-9.\-]{1,10}$/.test(query)) { homeSearchMessage.textContent = 'Enter a valid US ticker, such as VST or MSFT.'; return; }
+  openSearchedTicker(query);
+});
+document.querySelector('#homeChips').addEventListener('click', event => {
+  const chip = event.target.closest('[data-symbol]');
+  if (!chip) return;
+  openSearchedTicker(chip.dataset.symbol);
 });
 const stripMap = [['#mkt-sp', '^GSPC'], ['#mkt-nq', '^IXIC'], ['#mkt-dj', '^DJI'], ['#mkt-vix', '^VIX']];
 async function refreshStrip(attempt = 0) {
@@ -565,7 +709,7 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(); });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth']];
+const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity']];
 let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.map(([key]) => key)));
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
 document.querySelector('#configureColumnsBtn').addEventListener('click', event => {
@@ -770,18 +914,23 @@ document.querySelector('#accountBtn').addEventListener('click', event => {
 
 // --- Views: Screener / Watchlists / Discover ---
 function showView(name) {
-  const mains = { screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), discover: document.querySelector('#discoverView'), profile: document.querySelector('#profileView') };
+  const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), discover: document.querySelector('#discoverView'), profile: document.querySelector('#profileView') };
   Object.entries(mains).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
   document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
-  const link = { screener: '#navScreener', watchlists: '#navWatchlists', discover: '#navDiscover' }[name];
+  const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', discover: '#navDiscover' }[name];
   if (link) document.querySelector(link).classList.add('active');
   if (name === 'watchlists') renderWatchlist();
   if (name === 'discover') renderDiscover();
   window.scrollTo(0, 0);
 }
+document.querySelector('#navHome').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#navScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
 document.querySelector('#navWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
+document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
+document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
+document.querySelector('#homeFooterWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
+document.querySelector('#homeFooterDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 function renderWatchlist() {
   const table = document.querySelector('#watchlistTable');
   const empty = document.querySelector('#watchlistEmpty');

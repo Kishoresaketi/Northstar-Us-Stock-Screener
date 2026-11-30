@@ -32,13 +32,28 @@ function extract(name) {
 
 // Free variables the extracted functions read from app.js scope.
 let ownershipLoaded = false;
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum' };
+const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum' };
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts']) {
   eval(extract(name));
 }
+
+// MISSING_GROUPS is a const in app.js; a const declared inside a direct
+// eval does not leak, so extract the array literal and assign it here.
+function extractArrayLiteral(name) {
+  const start = src.indexOf(`const ${name} = [`);
+  if (start < 0) throw new Error(`const ${name} not found in app.js`);
+  let i = src.indexOf('[', start);
+  let depth = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === '[') depth++;
+    else if (src[i] === ']') { depth--; if (depth === 0) return src.slice(src.indexOf('[', start), i + 1); }
+  }
+  throw new Error(`unbalanced brackets in ${name}`);
+}
+const MISSING_GROUPS = eval('(' + extractArrayLiteral('MISSING_GROUPS') + ')');
 
 let checks = 0;
 function check(actual, expected, label) {
@@ -47,10 +62,10 @@ function check(actual, expected, label) {
 }
 
 function baseFilters(overrides) {
-  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any' }, overrides || {});
+  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any' }, overrides || {});
 }
 function stock(overrides) {
-  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02 }, overrides || {});
+  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8 }, overrides || {});
 }
 
 // --- P/E range: bounds inclusive, missing P/E excluded, never guessed ---
@@ -107,5 +122,38 @@ check(JSON.stringify(tickers(sortRows(rows))), JSON.stringify(['B', 'C', 'A']), 
 sortKey = 'cap'; sortDir = 'desc';
 const capRows = [stock({ ticker: 'X', capNum: null }), stock({ ticker: 'Y', capNum: 5e9 }), stock({ ticker: 'Z', capNum: 5e9 })];
 check(JSON.stringify(tickers(sortRows(capRows))), JSON.stringify(['Y', 'Z', 'X']), 'ties break by ticker, missing last');
+
+// --- ROCE and debt/equity filters (Phase 5): thresholds, missing excluded ---
+check(passesFilters(stock({ roceNum: 0.18 }), baseFilters({ roce: '15' })), true, 'ROCE 18% passes >15%');
+check(passesFilters(stock({ roceNum: 0.12 }), baseFilters({ roce: '15' })), false, 'ROCE 12% fails >15%');
+check(passesFilters(stock({ roceNum: null }), baseFilters({ roce: '10' })), false, 'missing ROCE excluded by ROCE filter');
+check(passesFilters(stock({ debtNum: 0.4 }), baseFilters({ debt: '0.5' })), true, 'debt/equity 0.4 passes <0.5');
+check(passesFilters(stock({ debtNum: 0.9 }), baseFilters({ debt: '0.5' })), false, 'debt/equity 0.9 fails <0.5');
+check(passesFilters(stock({ debtNum: 1.5 }), baseFilters({ debt: '2' })), true, 'debt/equity 1.5 passes <2.0');
+check(passesFilters(stock({ debtNum: null }), baseFilters({ debt: '1' })), false, 'missing debt/equity excluded by debt filter');
+
+// --- Coverage counts (Phase 5) ---
+const covRows = [stock({ peNum: 20, roceNum: null }), stock({ peNum: null, roceNum: 0.2 }), stock({ peNum: 15, roceNum: 0.1 })];
+const cov = computeCoverage(covRows);
+check(cov.peNum, 2, 'coverage counts P/E present in 2 of 3');
+check(cov.roceNum, 2, 'coverage counts ROCE present in 2 of 3');
+check(cov.capNum, 3, 'coverage counts market cap present in 3 of 3');
+
+// --- Missing-data counts (Phase 5): only companies excluded SOLELY because
+// the needed value is missing; a company failing the value itself is not counted ---
+const missRows = [
+  stock({ ticker: 'A', peNum: 25 }),                 // passes P/E 10-30
+  stock({ ticker: 'B', peNum: 5 }),                  // fails P/E on value
+  stock({ ticker: 'C', peNum: null }),               // missing P/E, would pass
+  stock({ ticker: 'D', peNum: null, roeNum: 0.1 }),  // missing P/E, fails ROE too
+  stock({ ticker: 'E', peNum: 25, roeNum: null }),   // missing ROE, passes P/E
+];
+check(JSON.stringify(missingFilterCounts(missRows, baseFilters({ peMin: 10, peMax: 30 }))), JSON.stringify({ pe: 2 }), 'both P/E-missing companies that would otherwise pass are counted');
+check(JSON.stringify(missingFilterCounts(missRows, baseFilters({ peMin: 10, peMax: 30, roe: '15' }))), JSON.stringify({ roe: 1, pe: 1 }), 'missing counts are per filter with the other filters applied');
+// Ownership filters do not count missing values while ownership data is loading.
+ownershipLoaded = false;
+check(JSON.stringify(missingFilterCounts([stock({ instPct: null })], baseFilters({ instOwn: '50' }))), JSON.stringify({}), 'no ownership missing-count before ownership loads');
+ownershipLoaded = true;
+check(JSON.stringify(missingFilterCounts([stock({ instPct: null }), stock({ instPct: 0.6 })], baseFilters({ instOwn: '50' }))), JSON.stringify({ instOwn: 1 }), 'missing institutional pct counted once loaded');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

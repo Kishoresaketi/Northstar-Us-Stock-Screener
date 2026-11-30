@@ -139,6 +139,11 @@ def build_fundamentals_summary(tickers):
             # files carry it (Phase 2). Until then it stays null and the
             # dividend filter in the UI stays off with an honest note.
             "divYield": f.get("dividend_yield"),
+            # Phase 5: the per-ticker files already carry these, so the
+            # summary can filter on them too. Until a rebuild includes
+            # them they stay null and their filters stay off.
+            "roce": f.get("roce"), "debtEquity": f.get("debt_equity"),
+            "epsTtm": f.get("eps_ttm"), "bookValue": f.get("book_value_per_share"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
 

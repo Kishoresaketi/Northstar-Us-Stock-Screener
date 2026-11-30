@@ -20,7 +20,7 @@
     <header class="topbar">
       <a class="brand" href="#"><span class="brand-mark">N</span> northstar</a>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a class="active" href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#discover" id="navDiscover">Discover</a>
+        <a class="active" href="#home" id="navHome">Home</a><a href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#discover" id="navDiscover">Discover</a>
       </nav>
       <div class="top-actions">
         <button class="icon-button" id="openSearch" title="Search stocks" aria-label="Search stocks"><i data-lucide="search"></i></button>
@@ -34,7 +34,40 @@
       <p id="searchMessage">Search any company in the S&amp;P 500 or Nasdaq-100, or enter a US ticker.</p>
     </div>
 
-    <main id="screenerMain">
+    <main id="homeView">
+      <section class="home-hero">
+        <h1 class="home-wordmark">northstar<span class="home-bars" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+        <p class="home-tagline">Stock analysis and screening tool for investors in the US.</p>
+        <div class="home-search-wrap">
+          <form id="homeSearchForm" class="home-search" role="search">
+            <i data-lucide="search"></i>
+            <input id="homeSearchInput" autocomplete="off" placeholder="Search for a company" aria-label="Search for a company" />
+          </form>
+          <div class="search-results home-results" id="homeSearchResults" hidden></div>
+        </div>
+        <p class="home-message" id="homeSearchMessage"></p>
+        <p class="home-analyse">Or analyse:</p>
+        <div class="home-chips" id="homeChips">
+          <button class="chip" data-symbol="AAPL">Apple</button>
+          <button class="chip" data-symbol="MSFT">Microsoft</button>
+          <button class="chip" data-symbol="NVDA">NVIDIA</button>
+          <button class="chip" data-symbol="AMZN">Amazon</button>
+          <button class="chip" data-symbol="GOOGL">Alphabet</button>
+          <button class="chip" data-symbol="META">Meta</button>
+          <button class="chip" data-symbol="JPM">JPMorgan</button>
+          <button class="chip" data-symbol="JNJ">Johnson &amp; Johnson</button>
+          <button class="chip" data-symbol="WMT">Walmart</button>
+          <button class="chip" data-symbol="TSLA">Tesla</button>
+        </div>
+      </section>
+      <footer class="home-footer">
+        <div class="home-footer-brand"><span class="brand-mark">N</span> northstar</div>
+        <p>Stock analysis and screening tool</p>
+        <nav class="home-footer-links"><a href="#screener" id="homeFooterScreener">Screener</a><a href="#watchlists" id="homeFooterWatchlists">Watchlists</a><a href="#discover" id="homeFooterDiscover">Discover</a></nav>
+        <p class="home-data-note">S&amp;P 500 + Nasdaq-100 · Data from SEC filings · Prices delayed · Yahoo Finance</p>
+      </footer>
+    </main>
+    <main id="screenerMain" hidden>
       <section class="workspace-heading">
         <div>
           <p class="eyebrow">US equities / live market scan</p>
@@ -68,11 +101,14 @@
               <label>Price / earnings <div class="range-fields"><input id="peMin" placeholder="Min" inputmode="decimal" aria-label="Minimum P/E" /><span>to</span><input id="peMax" placeholder="Max" inputmode="decimal" aria-label="Maximum P/E" /></div></label>
               <label>Return on equity <select id="roe"><option value="all" selected>Any</option><option value="15">Over 15%</option><option value="25">Over 25%</option></select></label>
               <label>Revenue growth <select id="growth"><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
+              <label>Return on capital <select id="roce" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="15">Over 15%</option><option value="20">Over 20%</option></select></label>
+              <label>Debt / equity <select id="debt" disabled><option value="any" selected>Any</option><option value="0.5">Under 0.5</option><option value="1">Under 1.0</option><option value="2">Under 2.0</option></select></label>
+              <p class="filter-note" id="fundamentalsCoverage">Coverage loads with the data.</p>
             </div>
           </div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Technical indicators <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Price move today <select id="techMove"><option value="any" selected>Any</option><option value="gainers">Gainers (up today)</option><option value="losers">Losers (down today)</option><option value="big">Big movers (3% or more)</option></select></label>
-              <p class="filter-note">Uses today's price change for all 517 companies. Moving averages and RSI need the Phase 5 data build.</p>
+              <p class="filter-note">Uses today's price change for all 517 companies. RSI and moving averages are not computed in this build, so there is no filter for them.</p>
             </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Dividends <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Dividend yield <select id="divYield" disabled><option value="any" selected>Any</option><option value="2">Over 2%</option><option value="4">Over 4%</option></select></label>
@@ -83,21 +119,25 @@
               <label>Insider ownership <select id="insiderOwn"><option value="any" selected>Any</option><option value="1">Over 1%</option><option value="5">Over 5%</option></select></label>
               <p class="filter-note" id="ownershipNote">From SEC Form 13F filings. Loading ownership data…</p>
             </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Data coverage <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <p class="filter-note" id="coverageNote">Coverage loads with the data.</p>
+            </div></div>
           <div class="filter-bottom"><button class="button button-dark full" id="applyFiltersBtn"><i data-lucide="sliders-horizontal"></i> Apply filters</button></div>
         </aside>
 
         <section class="results-panel">
             <div class="results-header">
             <div><p class="results-label">SCREEN RESULTS</p><h2><span id="resultCount">247</span> companies</h2></div>
-            <div class="results-tools"><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns"><i data-lucide="columns-3"></i></button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option></select></label></div>
+            <div class="results-tools"><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns"><i data-lucide="columns-3"></i></button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option><option value="roce-desc">ROCE ↓</option><option value="roce-asc">ROCE ↑</option><option value="debt-desc">Debt / equity ↓</option><option value="debt-asc">Debt / equity ↑</option></select></label></div>
           </div>
+            <p class="filter-note" id="missingDataNote" hidden></p>
             <div class="company-search"><i data-lucide="search"></i><input id="companySearch" autocomplete="off" placeholder="Find a company — type a name or ticker" aria-label="Find a company" /><button class="icon-button" type="button" id="clearCompanySearch" aria-label="Clear search" hidden><i data-lucide="x"></i></button></div>
             <div class="quick-filters" id="quickFilters">
             <button class="chip selected" data-filter="all">All stocks</button><button class="chip" data-filter="technology">Technology</button><button class="chip" data-filter="healthcare">Healthcare</button><button class="chip" data-filter="financials">Financials</button><button class="chip" data-filter="energy">Energy</button>
             </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th></th><th>Company</th><th data-sort="price" data-col="price">Price <span class="sort-ind"></span></th><th data-sort="change" data-col="change">1D <span class="sort-ind"></span></th><th data-sort="cap" data-col="cap">Market cap <span class="sort-ind"></span></th><th data-sort="pe" data-col="pe">P/E <span class="sort-ind"></span></th><th data-sort="roe" data-col="roe">ROE <span class="sort-ind"></span></th><th data-sort="growth" data-col="growth">Revenue growth <span class="sort-ind"></span></th><th></th></tr></thead>
+              <thead><tr><th></th><th>Company</th><th data-sort="price" data-col="price">Price <span class="sort-ind"></span></th><th data-sort="change" data-col="change">1D <span class="sort-ind"></span></th><th data-sort="cap" data-col="cap">Market cap <span class="sort-ind"></span></th><th data-sort="pe" data-col="pe">P/E <span class="sort-ind"></span></th><th data-sort="roe" data-col="roe">ROE <span class="sort-ind"></span></th><th data-sort="growth" data-col="growth">Revenue growth <span class="sort-ind"></span></th><th data-sort="roce" data-col="roce">ROCE <span class="sort-ind"></span></th><th data-sort="debt" data-col="debt">Debt / equity <span class="sort-ind"></span></th><th></th></tr></thead>
               <tbody id="stockRows"></tbody>
             </table>
           </div>
