@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import lib.edgar as edgar
+import lib.validate as validate  # NS-05: shared ticker validator
 
 # How many peers get a full live metric fetch. The peer map is cap-sorted,
 # so the top 7 are the largest, most relevant peers — and 7 still satisfies
@@ -143,7 +144,7 @@ class handler(BaseHTTPRequestHandler):
         import urllib.parse
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         symbol = query.get("symbol", [""])[0].upper()
-        if not symbol.isalnum():
+        if not validate.is_valid_symbol(symbol):
             self._send(400, {"error": "Provide a ticker symbol"})
             return
         try:

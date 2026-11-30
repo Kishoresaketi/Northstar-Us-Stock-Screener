@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import lib.edgar as edgar
+import lib.validate as validate  # NS-04/NS-05: shared input validation
 
 MAX_RESULTS = 10
 
@@ -49,8 +50,9 @@ class handler(BaseHTTPRequestHandler):
         import urllib.parse
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         text = query.get("q", [""])[0]
-        if not text.strip():
-            self._send(400, {"error": "Provide a search query"})
+        if not validate.is_valid_search_query(text):
+            self._send(400, {"error": "Search query must be 1-50 characters, "
+                                      "letters, digits and . & ' / - only"})
             return
         try:
             body = {"results": search_companies(text)}

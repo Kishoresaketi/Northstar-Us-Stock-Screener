@@ -1,9 +1,15 @@
 """Vercel serverless function: price history via Yahoo Finance chart API (no key)."""
 
 import json
+import os
+import sys
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import lib.validate as validate  # NS-05: shared ticker validator
 
 VALID_RANGES = {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}
 
@@ -46,7 +52,7 @@ class handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         symbol = query.get("symbol", [""])[0].upper()
         period = query.get("range", ["1y"])[0]
-        if not symbol.isalnum() or period not in VALID_RANGES:
+        if not validate.is_valid_symbol(symbol) or period not in VALID_RANGES:
             self._send(400, {"error": "Invalid chart request"})
             return
         try:
