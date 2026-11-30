@@ -83,6 +83,25 @@ def fixture():
         "StockholdersEquity": [k10("2024-12-31", 900), k10("2025-12-31", 1000)],
         "Debt": [k10("2024-12-31", 450), k10("2025-12-31", 500)],
         "PaymentsOfDividends": [k10("2024-12-31", 10), k10("2025-12-31", 12)],
+        "NetCashProvidedByOperatingActivities": [
+            k10("2024-12-31", 260), k10("2025-12-31", 300),
+            q10("2024-03-31", "Q1", 60, "CY2024Q1"),
+            q10("2024-06-30", "Q2", 65, "CY2024Q2"),
+            q10("2024-09-30", "Q3", 65, "CY2024Q3"),
+            q10("2025-03-31", "Q1", 70, "CY2025Q1"),
+            q10("2025-06-30", "Q2", 75, "CY2025Q2"),
+            q10("2025-09-30", "Q3", 80, "CY2025Q3"),
+        ],
+        "PaymentsToAcquirePropertyPlantAndEquipment": [
+            k10("2024-12-31", 90), k10("2025-12-31", 100),
+            q10("2024-03-31", "Q1", 20, "CY2024Q1"),
+            q10("2024-06-30", "Q2", 20, "CY2024Q2"),
+            q10("2024-09-30", "Q3", 25, "CY2024Q3"),
+            q10("2025-03-31", "Q1", 20, "CY2025Q1"),
+            q10("2025-06-30", "Q2", 25, "CY2025Q2"),
+            q10("2025-09-30", "Q3", 25, "CY2025Q3"),
+        ],
+        "CashAndCashEquivalentsAtCarryingValue": [k10("2024-12-31", 150), k10("2025-12-31", 200)],
     }
     return facts_for(pts)
 
@@ -147,6 +166,23 @@ class TestMetricsFormulas(unittest.TestCase):
         self.assertIsNone(m["eps_ttm"])
         self.assertIsNone(m["pe"])
         self.assertIsNone(m["roe"])
+
+    def test_fcf_ttm_shares_net_debt(self):
+        # TTM CFO is the full FY2025: 70+75+80+75 (derived Q4) = 300.
+        # TTM capex is the full FY2025: 20+25+25+30 (derived Q4) = 100.
+        m = self.metrics()
+        self.assertAlmostEqual(m["fcf_ttm"], 200)
+        self.assertEqual(m["shares_outstanding"], 100)
+        # Net debt is latest debt minus latest cash: 500 - 200.
+        self.assertAlmostEqual(m["net_debt"], 300)
+
+    def test_gap_cfo_quarter_nulls_fcf(self):
+        f = fixture()
+        cfo = f["facts"]["us-gaap"]["NetCashProvidedByOperatingActivities"]["units"]["USD"]
+        f["facts"]["us-gaap"]["NetCashProvidedByOperatingActivities"]["units"]["USD"] = [
+            p for p in cfo if not (p["end"] == "2025-06-30")]
+        m = self.metrics(f)
+        self.assertIsNone(m["fcf_ttm"])
 
     def test_negative_earnings_gives_no_pe(self):
         f = fixture()

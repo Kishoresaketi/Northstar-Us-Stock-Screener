@@ -873,6 +873,19 @@ def metrics(symbol, price=None):
     ttm_ebit = _ttm_strict(ebit_q)
     prior_ttm_revenue = _prior_ttm_strict(revenue_q)
     period_label = _period_label(revenue_q) or _period_label(income_q)
+    # Free cash flow (Phase 7): TTM operating cash flow minus TTM capex,
+    # through the same strict quarterly windows as revenue and income —
+    # a gap quarter makes FCF unknown instead of a wrong sum. Capex is
+    # reported as a positive payment, so FCF is CFO minus capex, the same
+    # convention statements() uses for annual FCF.
+    cfo_q = _quarterly_series(data, "NetCashProvidedByOperatingActivities", ("NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"))
+    capex_q = _quarterly_series(data, "PaymentsToAcquirePropertyPlantAndEquipment", ("PaymentsToAcquireProductiveAssets",))
+    ttm_cfo = _ttm_strict(cfo_q)
+    ttm_capex = _ttm_strict(capex_q)
+    fcf_ttm = (ttm_cfo - ttm_capex) if ttm_cfo is not None and ttm_capex is not None else None
+    cash = _year_map(_annual_concept(data, ["CashAndCashEquivalentsAtCarryingValue"], flow=False))
+    latest_cash = cash.get(latest_year) if latest_year else None
+    net_debt = (latest_debt - latest_cash) if latest_debt is not None and latest_cash is not None else None
 
     eps_ttm = (ttm_income / shares) if ttm_income and shares else None
     pe = (price / eps_ttm) if price and eps_ttm and eps_ttm > 0 else None
@@ -896,6 +909,9 @@ def metrics(symbol, price=None):
             "dividend_per_share": None,
             "dividend_yield": None,
             "period_label": period_label,
+            "fcf_ttm": fcf_ttm,
+            "shares_outstanding": None,
+            "net_debt": net_debt,
         }
     return {
         "symbol": symbol.upper(),
@@ -912,6 +928,9 @@ def metrics(symbol, price=None):
         "dividend_per_share": dps,
         "dividend_yield": dividend_yield,
         "period_label": period_label,
+        "fcf_ttm": fcf_ttm,
+        "shares_outstanding": shares,
+        "net_debt": net_debt,
     }
 
 
