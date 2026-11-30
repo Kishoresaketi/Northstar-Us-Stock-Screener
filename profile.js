@@ -532,6 +532,47 @@ function renderEarningsQuality(data) {
       + (avgAccruals == null ? '' : ` Average accruals ratio ${fmtPct(avgAccruals)}.`);
   }
 }
+// --- Risk measures (Phase 8): leverage, interest cover and debt
+// burden from the latest reported year, with the debt/equity of three
+// years ago for the trend. A measure with a missing input is null,
+// never zero. Pure: no DOM, no network.
+function riskMeasures(annual) {
+  const all = (annual || []).filter(r => r && r.fy != null);
+  const latest = all[all.length - 1];
+  if (!latest) return null;
+  const threeAgo = all.length >= 4 ? all[all.length - 4] : null;
+  const netDebt = (latest.debt != null && latest.cash != null) ? latest.debt - latest.cash : null;
+  return {
+    fy: latest.fy,
+    debtEquity: (latest.debt != null && latest.equity) ? latest.debt / latest.equity : null,
+    debtEquity3y: (threeAgo && threeAgo.debt != null && threeAgo.equity) ? threeAgo.debt / threeAgo.equity : null,
+    interestCoverage: (latest.operating_income != null && latest.interest) ? latest.operating_income / latest.interest : null,
+    netDebt,
+    debtToFcf: (netDebt != null && latest.fcf != null && latest.fcf > 0) ? netDebt / latest.fcf : null,
+    cashToDebt: (latest.cash != null && latest.debt) ? latest.cash / latest.debt : null,
+  };
+}
+function renderRisks(data) {
+  const m = riskMeasures(data.annual || []);
+  const note = document.querySelector('#risksNote');
+  if (!m) {
+    emptyTable('risksTable', ['Measure', 'Value'], 'No annual filings reported for this company yet.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const row = (label, value, reading) => [label, value == null ? '—' : value, reading];
+  table('risksTable', ['Measure', 'Value', 'What it means'],
+    [row('Debt / equity', m.debtEquity == null ? null : `${m.debtEquity.toFixed(2)}x`, 'Debt for each dollar of equity.'),
+     row('Debt / equity, 3 years ago', m.debtEquity3y == null ? null : `${m.debtEquity3y.toFixed(2)}x`, 'The trend behind the current leverage.'),
+     row('Interest coverage', m.interestCoverage == null ? null : `${m.interestCoverage.toFixed(1)}x`, 'Operating income covers the interest bill this many times.'),
+     row('Net debt / free cash flow', m.debtToFcf == null ? null : `${m.debtToFcf.toFixed(1)}x`, 'Years of free cash flow to repay net debt.'),
+     row('Cash / debt', m.cashToDebt == null ? null : fmtPct(m.cashToDebt), 'Share of debt covered by cash on hand.')]);
+  if (note) {
+    note.textContent = `Latest reported year FY ${m.fy}.`
+      + (m.netDebt == null ? '' : ` Net debt ${fmtMillions(m.netDebt)}.`)
+      + (m.debtToFcf == null && m.netDebt != null ? ' Free cash flow is not positive, so no repayment time can be computed.' : '');
+  }
+}
 function renderCashflow(period) {
   renderPeriodSection(period, 'cashflowTable', 'cashflowPeriodSwitch', 'cashflowEyebrow', 'cashflowSubtitle', {
     yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. Latest Q is the most recent reported quarter.'],
@@ -683,6 +724,7 @@ function renderFinancials(data) {
   profitData = { annual, quarterly };
   renderProfit('yearly');
   renderEarningsQuality(data);
+  renderRisks(data);
   periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [] };
   renderBalance('yearly');
   renderCashflow('yearly');
