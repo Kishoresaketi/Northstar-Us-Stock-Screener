@@ -1249,6 +1249,9 @@ document.querySelector('#navPortfolio').addEventListener('click', event => { eve
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
+document.querySelector('#homeCardScreens').addEventListener('click', () => showView('screener'));
+document.querySelector('#homeCardFundamentals').addEventListener('click', () => window.openProfile?.('NVDA'));
+document.querySelector('#homeCardValuation').addEventListener('click', () => showView('screener'));
 document.querySelector('#homeFooterWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#homeFooterDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 function renderWatchlist() {
