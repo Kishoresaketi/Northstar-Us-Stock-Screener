@@ -19,6 +19,7 @@ function extractFunction(name) {
 
 eval(extractFunction('portfolioRows'));
 eval(extractFunction('parsePortfolioCsv'));
+eval(extractFunction('portfolioRisk'));
 
 let checks = 0;
 function check(actual, expected, label) {
@@ -76,5 +77,31 @@ check(parsed.errors[4].includes('Line 7'), true, 'a non-numeric cost is reported
 const blanks = parsePortfolioCsv('\nNVDA,10,100\n\n', known);
 check(blanks.holdings.length, 1, 'blank lines are ignored');
 check(blanks.errors.length, 0, 'blank lines produce no errors');
+
+// Concentration: the largest holding and the sector split are shares
+// of total valued holdings only.
+const riskStocks = [
+  { ticker: 'NVDA', name: 'NVIDIA', icon: 'NV', sector: 'technology', priceNum: 150 },
+  { ticker: 'AAPL', name: 'Apple', icon: 'AP', sector: 'technology', priceNum: 200 },
+  { ticker: 'JNJ', name: 'Johnson & Johnson', icon: 'JJ', sector: 'healthcare', priceNum: 150 },
+  { ticker: 'MSFT', name: 'Microsoft', icon: 'MI', sector: 'technology', priceNum: null },
+];
+const riskRows = portfolioRows([
+  { ticker: 'NVDA', shares: 10, cost: 100 },
+  { ticker: 'AAPL', shares: 5, cost: 220 },
+  { ticker: 'JNJ', shares: 10, cost: 150 },
+  { ticker: 'MSFT', shares: 4, cost: 300 },
+], riskStocks);
+const risk = portfolioRisk(riskRows.rows, riskRows.totals);
+check(risk.largestTicker, 'NVDA', 'the largest holding by value is named');
+checkClose(risk.largestPct, 1500 / 4000, 'the largest holding share is its value over the total');
+check(risk.sectors.length, 2, 'the sector split has one entry per sector');
+check(risk.sectors[0].sector, 'technology', 'sectors are ordered largest first');
+checkClose(risk.sectors[0].pct, 2500 / 4000, 'the technology share counts only valued holdings');
+checkClose(risk.sectors[1].pct, 1500 / 4000, 'the healthcare share counts only valued holdings');
+
+// No valued holdings means no concentration to report.
+check(portfolioRisk([], { totalValue: 0 }), null, 'no holdings means no risk line');
+check(portfolioRisk(riskRows.rows.filter(r => r.value == null), { totalValue: 0 }), null, 'no valued holdings means no risk line');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

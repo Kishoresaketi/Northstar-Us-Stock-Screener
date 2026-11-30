@@ -1121,7 +1121,7 @@ function portfolioRows(holdings, stocks) {
     const gain = value != null ? value - basis : null;
     totalCost += basis;
     if (value != null) { totalValue += value; valued++; }
-    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), shares: h.shares, cost: h.cost, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
+    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), sector: stock ? stock.sector : null, shares: h.shares, cost: h.cost, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
   }
   return { rows, totals: { totalCost, totalValue, totalGain: totalValue - totalCost, totalGainPct: totalCost ? (totalValue - totalCost) / totalCost : null, valued } };
 }
@@ -1148,6 +1148,23 @@ function parsePortfolioCsv(text, knownTickers) {
   });
   return { holdings, errors };
 }
+// Phase 10 risk: concentration — the largest holding and the sector
+// split, as shares of total portfolio value. Only valued holdings
+// count; a holding with no price yet is excluded, never guessed. Pure.
+function portfolioRisk(rows, totals) {
+  const valued = (rows || []).filter(r => r.value != null);
+  if (!valued.length || !totals || !totals.totalValue) return null;
+  const largest = valued.reduce((a, b) => (b.value > a.value ? b : a));
+  const bySector = new Map();
+  for (const r of valued) {
+    const sector = r.sector || 'Unknown';
+    bySector.set(sector, (bySector.get(sector) || 0) + r.value);
+  }
+  const sectors = [...bySector.entries()]
+    .map(([sector, value]) => ({ sector, value, pct: value / totals.totalValue }))
+    .sort((a, b) => b.value - a.value);
+  return { largestTicker: largest.ticker, largestPct: largest.value / totals.totalValue, sectors };
+}
 function loadPortfolio() { return lsGet(LS_KEYS.portfolio, []); }
 function savePortfolio(holdings) { lsSet(LS_KEYS.portfolio, holdings); }
 function fmtMoney(n) { return n == null ? '—' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
@@ -1159,6 +1176,11 @@ function renderPortfolio() {
   empty.hidden = rows.length > 0;
   table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Price</th><th>Market value</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${r.shares}</td><td>${fmtMoney(r.cost)}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
   if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
+  const riskEl = document.querySelector('#portfolioRisk');
+  if (riskEl) {
+    const risk = portfolioRisk(rows, totals);
+    riskEl.textContent = risk ? `Largest holding: ${risk.largestTicker}, ${(risk.largestPct * 100).toFixed(1)}% of portfolio value. Sectors: ${risk.sectors.map(s => `${s.sector} ${(s.pct * 100).toFixed(1)}%`).join(' · ')}` : '';
+  }
   lucide.createIcons();
 }
 document.querySelector('#portfolioForm').addEventListener('submit', event => {
