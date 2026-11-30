@@ -622,6 +622,7 @@ function renderFinancials(data) {
   renderDataNotes(data);
   lastProfileData = data;
   renderComparisonTable(data, peers);
+  renderValuation(data, true);
 
   if (quarterly.length) {
     const labels = quarterly.map(q => q.label);
@@ -850,6 +851,58 @@ function renderComparisonTable(data, peers) {
   }
   table('comparisonTable', ['Company', 'Market cap', 'P/E', 'ROE', 'Revenue growth', 'Debt / equity'], rows);
 }
+// --- Valuation (Phase 7): bear / base / bull DCF from the reported
+// trailing-twelve-month free cash flow, plus the reverse-DCF implied
+// growth rate and a peer P/E comparison. The base assumptions are
+// editable; changing them recomputes from the same reported figures.
+// When a figure is missing (the static files carry the new fields only
+// after the next data rebuild), the section says what is missing
+// instead of showing a value built on a guess.
+function renderValuation(data, resetInputs) {
+  const grid = document.querySelector('#valScenarios');
+  const note = document.querySelector('#valNote');
+  const impliedEl = document.querySelector('#valImplied');
+  const compsEl = document.querySelector('#valComps');
+  if (!grid || !note || !impliedEl || !compsEl) return;
+  const m = data.metrics || {};
+  if (resetInputs) {
+    document.querySelector('#valGrowth').value = (Math.min(Math.max(m.growth || 0, 0), 0.15) * 100).toFixed(1);
+    document.querySelector('#valDiscount').value = '10';
+    document.querySelector('#valTerminal').value = '2.5';
+  }
+  const readNumber = id => {
+    const v = parseFloat(document.querySelector(id).value);
+    return Number.isFinite(v) ? v / 100 : undefined;
+  };
+  const result = dcfScenarios({
+    fcf: m.fcf_ttm, shares: m.shares_outstanding, netDebt: m.net_debt,
+    price: data.price, growth: m.growth, epsTtm: m.eps_ttm,
+    peerPes: (data.peers || []).map(p => p.pe),
+    baseGrowth: readNumber('#valGrowth'),
+    baseDiscount: readNumber('#valDiscount'),
+    baseTerminal: readNumber('#valTerminal'),
+  });
+  if (result.missing.length) {
+    grid.innerHTML = '';
+    note.textContent = `Valuation unavailable: ${result.missing.join(', ')} not reported yet. Free cash flow, shares and net debt arrive with the next data rebuild.`;
+    impliedEl.textContent = '';
+    compsEl.textContent = '';
+    return;
+  }
+  const card = (title, s) => `<article class="insight-card"><h3>${title}</h3><p>Intrinsic value: ${fmtDollars(s.value)}<br>Margin of safety: ${s.marginOfSafety == null ? '—' : fmtSignedPct(s.marginOfSafety)}<br>Growth ${fmtPct(s.growthRate)} · discount ${fmtPct(s.discountRate)} · terminal ${fmtPct(s.terminalGrowth)}</p></article>`;
+  grid.innerHTML = card('Bear', result.bear) + card('Base', result.base) + card('Bull', result.bull);
+  note.textContent = `Based on trailing-twelve-month free cash flow ${fmtMillions(m.fcf_ttm)} (${m.period_label || 'latest reported period'}), ${fmtShares(m.shares_outstanding)} shares and net debt ${fmtMillions(m.net_debt)}. Five-year projection.`;
+  impliedEl.textContent = result.impliedGrowth == null
+    ? 'Implied growth: the current price sits outside the -50% to +50% growth range, so no implied rate exists.'
+    : `Implied growth: the current price implies ${fmtPct(result.impliedGrowth)} annual free cash flow growth over five years at the base discount rate.`;
+  compsEl.textContent = result.peerMedianPe == null
+    ? 'Peer comparison: no peer P/E available.'
+    : `Peer comparison: the closest peers' median P/E is ${fmtNum(result.peerMedianPe, 1)}x (n=${result.peerCount}); at that multiple, this company's earnings imply ${fmtDollars(result.peerImpliedPrice)}.`;
+}
+['#valGrowth', '#valDiscount', '#valTerminal'].forEach(id => {
+  document.querySelector(id).addEventListener('input', () => { if (lastProfileData) renderValuation(lastProfileData, false); });
+});
+document.querySelector('#valReset').addEventListener('click', () => { if (lastProfileData) renderValuation(lastProfileData, true); });
 document.querySelector('#peerSetBtn').addEventListener('click', () => {
   if (!lastProfileData) return;
   peerMode = peerMode === 'closest' ? 'sector' : 'closest';
