@@ -4,6 +4,37 @@ Find quality companies at the right price. A web-based US stock screener with a
 live screener table, watchlists, a discover section, ticker search, and a stock
 profile view with price history.
 
+## What the app does now
+
+- **Landing page:** search-first home view with the popular-stocks chips
+  (NVDA, MSFT, AMZN, META, AMD, TSLA, AVGO, PLTR, HOOD, MU) and three
+  feature cards. No accounts, no login.
+- **Screener:** market cap, P/E, ROE, ROCE, debt/equity, revenue growth,
+  dividend yield and a five-factor **score** (quality, growth, valuation,
+  momentum, risk — sector-relative percentile ranks, configurable weights,
+  methodology in `docs/scoring-methodology.md`). Filters for each, plus a
+  **data coverage** group that says plainly which figures are available and
+  which are not (forward P/E, PEG, EV/EBITDA — no estimates or EV data).
+  A **market breadth strip** shows advancing / declining / unchanged counts
+  from the daily snapshot. Rows hidden only because a needed value is
+  missing are counted and reported, never silently dropped.
+- **Portfolio:** holdings with cost basis, stored only in this browser,
+  with CSV import/download, delete, and a concentration line (largest
+  holding and sector split as shares of total value).
+- **Company profiles:** peer comparison, quarterly results, ten years of
+  financials and ratios, **earnings quality** (cash conversion, accruals
+  ratio), **risk measures** (debt/equity trend, interest coverage, net
+  debt / free cash flow), **dividends** (payout ratios), **technical
+  indicators** (RSI 14, MACD 12/26/9 from the last year of daily closes),
+  a **valuation** section (DCF intrinsic value with bear/base/bull
+  scenarios, editable base assumptions, reverse DCF implied growth, peer
+  median P/E), **ownership** from SEC Form 13F filings (top institutions
+  and insiders, Q2 2026), and a **Follow** button that stars the company
+  into the watchlist.
+- **Look:** the Figma Northstar 2.0 design tokens — Inter, page #f3f6fb,
+  violet accent #5d56fa. Forward P/E and login buttons are deliberately
+  absent: no estimates data and no accounts.
+
 ## Universe
 
 The screener covers the **S&P 500 + Nasdaq-100 — 517 unique tickers**
@@ -70,11 +101,11 @@ from the company's own 10-K and 10-Q filings:
   the universe first, then any SEC-listed ticker. On the Pages site the
   search index covers the 517 built tickers; the live deployment searches
   any US ticker on demand.
-- The shareholding pattern is not shown: there is no free source for
-  institutional/insider ownership (Yahoo's ownership endpoint is dead,
-  Nasdaq's institutional-holdings API returns 404, and aggregating SEC 13F
-  filings across thousands of funds is not feasible here). The earlier
-  placeholder table was removed rather than show invented numbers.
+- The shareholding pattern comes from SEC Form 13F filings
+  (`data/top-holders.json`, Q2 2026): institutional and insider ownership
+  percentages and the top holders per company. A second 13F quarter is
+  needed before ownership *changes* can be shown; until then only the
+  current quarter's levels are displayed, never invented movement.
 
 Prices may be delayed by the public data source. This is a research tool, not
 investment advice.
@@ -113,8 +144,9 @@ The site is static plus five Python serverless functions in `api/`:
 
 1. Import `KishoreSaketi/Northstar-Us-Stock-Screener` from the Vercel dashboard.
 2. Use the repository root, the **Other** framework preset, no build command,
-   and `.` as the output directory. No `vercel.json` is needed; Vercel serves
-   the static files and the `api/` functions automatically.
+   and `.` as the output directory. `vercel.json` carries the security
+   headers (a strict Content Security Policy); Vercel serves the static
+   files and the `api/` functions automatically.
 3. The front end calls the same-origin `/api/*` paths, so nothing else needs
    configuring. This is the fully live deployment: prices and charts refresh
    every minute and financials are computed on demand for any ticker.
