@@ -88,7 +88,7 @@ async function loadSummary() {
     const fundCov = document.querySelector('#fundamentalsCoverage');
     if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · ROE ${cov('roeNum')} · revenue growth ${cov('growthNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')}. Companies missing a value are excluded by that filter, never guessed.`;
     const coverageNote = document.querySelector('#coverageNote');
-    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, ROE ${cov('roeNum')}, revenue growth ${cov('growthNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E, PEG and EV/EBITDA (no analyst estimates or enterprise-value data in the pipeline), RSI and moving averages (not computed), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
+    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, ROE ${cov('roeNum')}, revenue growth ${cov('growthNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E, PEG and EV/EBITDA (no analyst estimates or enterprise-value data in the pipeline), RSI and moving averages (not computed as screener filters; RSI and MACD are shown on company profiles), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
     // ROCE / debt filters: only usable once the summary carries the data.
     for (const [id, field, label] of [['#roce', 'roceNum', 'Return on capital'], ['#debt', 'debtNum', 'Debt / equity']]) {
       const select = document.querySelector(id);
@@ -105,6 +105,7 @@ async function loadSummary() {
     }
     const state = document.querySelector('#dataState');
     if (state) state.textContent = `Fundamentals from latest SEC filings (TTM)${summaryAsOf ? ` · Summary ${summaryAsOf}` : ''} · Prices delayed · Yahoo Finance`;
+    renderBreadth();
     renderRows();
   } catch (error) {
     /* without the summary, filters/sort use only the loaded page's values */
@@ -139,6 +140,32 @@ function activeFilters() {
 // --- Data coverage and missing-data indicators (Phase 5) ---
 // Coverage is honest: a field with no value in the summary is counted,
 // never estimated, and its filter stays off until a rebuild carries it.
+// Phase 9: market breadth — how many of the 517 moved up, down or flat
+// today, from the summary snapshot's daily change. Pure: no DOM.
+function marketBreadth(stocks) {
+  let up = 0, down = 0, flat = 0, missing = 0;
+  for (const s of stocks || []) {
+    if (s.changeNum == null) { missing++; continue; }
+    if (s.changeNum > 0) up++;
+    else if (s.changeNum < 0) down++;
+    else flat++;
+  }
+  return { up, down, flat, missing, total: (stocks || []).length };
+}
+// The breadth strip stays on the summary snapshot: the live refresh
+// only corrects the 15 visible rows, so it must never rewrite breadth.
+function renderBreadth() {
+  const el = document.querySelector('#breadthStrip');
+  if (!el) return;
+  if (!summaryLoaded) return;
+  const b = marketBreadth(stocks);
+  const counted = b.up + b.down + b.flat;
+  const pct = n => counted ? (n / counted * 100).toFixed(1) : 0;
+  el.innerHTML = `<span class="breadth-label">Breadth today</span>`
+    + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up" style="width:${pct(b.up)}%"></i><i class="breadth-flat" style="width:${pct(b.flat)}%"></i><i class="breadth-down" style="width:${pct(b.down)}%"></i></span>`
+    + `<span><b class="positive">${b.up} advancing</b> · <b class="negative">${b.down} declining</b> · ${b.flat} unchanged</span>`
+    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}Snapshot ${summaryAsOf || 'today'} · ${b.total} companies</span>`;
+}
 function computeCoverage(stocks) {
   const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum'];
   const out = {};

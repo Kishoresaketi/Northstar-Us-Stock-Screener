@@ -69,3 +69,17 @@
 .filter-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .score-weight-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; color: var(--ink); padding: 4px 0; }
 .score-weight-row input { width: 64px; height: 30px; border: 1px solid var(--line); border-radius: 3px; padding: 0 8px; font: 12px Manrope; color: var(--ink); text-align: right; }
+
+/* --- Market breadth (Phase 9) --- */
+.breadth-strip { max-width: 1364px; margin: 0 auto 20px; border: 1px solid var(--line); background: #fff; display: flex; align-items: center; gap: 14px; padding: 12px 18px; font-size: 12px; color: var(--ink); }
+.breadth-label { font: 600 10px 'DM Mono', monospace; color: var(--muted); text-transform: uppercase; letter-spacing: .9px; white-space: nowrap; }
+.breadth-bar { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; display: flex; background: #edf0ed; min-width: 60px; }
+.breadth-bar i { display: block; height: 100%; }
+.breadth-up { background: var(--green); }
+.breadth-flat { background: #c8ceca; }
+.breadth-down { background: var(--red); }
+.breadth-asof { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+@media (max-width: 800px) {
+  .breadth-strip { margin: 0 18px 16px; }
+  .breadth-asof { display: none; }
+}
