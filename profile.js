@@ -607,6 +607,69 @@ function renderRisks(data) {
       + (m.debtToFcf == null && m.netDebt != null ? ' Free cash flow is not positive, so no repayment time can be computed.' : '');
   }
 }
+// --- Technical indicators (Phase 8): Wilder's RSI(14) and MACD
+// (12/26/9), computed from daily closes. Pure: no DOM, no network.
+function rsiValue(closes, period) {
+  if (!closes || closes.length < period + 1) return null;
+  let gain = 0, loss = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) gain += d; else loss -= d;
+  }
+  let avgGain = gain / period, avgLoss = loss / period;
+  for (let i = period + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    avgGain = (avgGain * (period - 1) + Math.max(d, 0)) / period;
+    avgLoss = (avgLoss * (period - 1) + Math.max(-d, 0)) / period;
+  }
+  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
+  return 100 - 100 / (1 + avgGain / avgLoss);
+}
+function emaSeries(values, period) {
+  if (!values || values.length < period) return [];
+  const k = 2 / (period + 1);
+  const out = [values.slice(0, period).reduce((a, b) => a + b, 0) / period];
+  for (let i = period; i < values.length; i++) out.push(values[i] * k + out[out.length - 1] * (1 - k));
+  return out;
+}
+function macdValues(closes) {
+  if (!closes || closes.length < 34) return null;
+  const fast = emaSeries(closes, 12);
+  const slow = emaSeries(closes, 26);
+  const line = slow.map((s, i) => fast[i + 14] - s);
+  const signal = emaSeries(line, 9);
+  const m = line[line.length - 1];
+  const s = signal[signal.length - 1];
+  return { macd: m, signal: s, histogram: m - s };
+}
+async function renderTechnicals(data) {
+  const note = document.querySelector('#technicalsNote');
+  let points = null;
+  try { const chart = await NorthstarAPI.chart(data.symbol, '1y'); points = chart.points || []; }
+  catch (e) { points = null; }
+  if (!points || !points.length) {
+    emptyTable('technicalsTable', ['Indicator', 'Value', 'Reading'], 'No price history is available for this company.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const closes = points.map(p => Array.isArray(p) ? p[1] : p.close).filter(v => v != null);
+  const rsi = rsiValue(closes, 14);
+  const macd = macdValues(closes);
+  if (rsi == null && !macd) {
+    emptyTable('technicalsTable', ['Indicator', 'Value', 'Reading'], 'Not enough daily closes to compute the indicators.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const rows = [];
+  if (rsi != null) rows.push(['RSI (14)', rsi.toFixed(1), rsi >= 70 ? 'Above 70, often read as overbought.' : rsi <= 30 ? 'Below 30, often read as oversold.' : 'Between 30 and 70.']);
+  if (macd) {
+    rows.push(['MACD (12, 26)', macd.macd.toFixed(2), macd.macd >= macd.signal ? 'Above its signal line.' : 'Below its signal line.']);
+    rows.push(['Signal (9)', macd.signal.toFixed(2), 'The 9-day average of the MACD line.']);
+    rows.push(['Histogram', macd.histogram.toFixed(2), macd.histogram >= 0 ? 'Positive: MACD above its signal line.' : 'Negative: MACD below its signal line.']);
+  }
+  table('technicalsTable', ['Indicator', 'Value', 'Reading'], rows);
+  if (note) note.textContent = `Computed from the last year of daily closes (${closes.length} trading days, split-adjusted, dividends excluded). RSI above 70 is often read as overbought and below 30 as oversold; MACD above its signal line is often read as upward momentum. These are mechanical readings, not recommendations.`;
+}
 function renderCashflow(period) {
   renderPeriodSection(period, 'cashflowTable', 'cashflowPeriodSwitch', 'cashflowEyebrow', 'cashflowSubtitle', {
     yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. Latest Q is the most recent reported quarter.'],
@@ -760,6 +823,7 @@ function renderFinancials(data) {
   renderEarningsQuality(data);
   renderDividends(data);
   renderRisks(data);
+  renderTechnicals(data);
   periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [] };
   renderBalance('yearly');
   renderCashflow('yearly');
