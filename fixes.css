@@ -83,3 +83,14 @@
   .breadth-strip { margin: 0 18px 16px; }
   .breadth-asof { display: none; }
 }
+
+/* --- Portfolio (Phase 10) --- */
+.portfolio-form { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 18px 4px; }
+.portfolio-form input { height: 35px; border: 1px solid var(--line); border-radius: 3px; padding: 0 10px; font: 12px Manrope; color: var(--ink); }
+.portfolio-form input:focus { outline-color: var(--green); }
+#portfolioTicker { width: 150px; text-transform: uppercase; }
+#portfolioShares, #portfolioCost { width: 130px; }
+.portfolio-message { padding: 8px 18px 0; margin: 0; font-size: 12px; color: var(--muted); min-height: 20px; }
+.portfolio-totals { padding: 12px 18px 0; margin: 0; font-size: 12px; font-weight: 700; color: var(--ink); }
+.portfolio-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 18px 18px; }
+.portfolio-actions .button { cursor: pointer; }

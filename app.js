@@ -12,7 +12,7 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
 let favorites = new Set(lsGet(LS_KEYS.favorites, []));
@@ -1105,19 +1105,125 @@ document.querySelector('#accountBtn').addEventListener('click', event => {
 });
 
 // --- Views: Screener / Watchlists / Discover ---
+// Phase 10: portfolio — holdings with cost basis, stored only in this
+// browser. portfolioRows() joins holdings to the stock list and values
+// each holding at the snapshot price; a holding with no price yet gets
+// a null value, never a guessed one. Pure: no DOM, no storage.
+function portfolioRows(holdings, stocks) {
+  const byTicker = new Map((stocks || []).map(s => [s.ticker, s]));
+  const rows = [];
+  let totalCost = 0, totalValue = 0, valued = 0;
+  for (const h of holdings || []) {
+    const stock = byTicker.get(h.ticker);
+    const price = stock ? stock.priceNum : null;
+    const basis = h.shares * h.cost;
+    const value = price != null ? h.shares * price : null;
+    const gain = value != null ? value - basis : null;
+    totalCost += basis;
+    if (value != null) { totalValue += value; valued++; }
+    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), shares: h.shares, cost: h.cost, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
+  }
+  return { rows, totals: { totalCost, totalValue, totalGain: totalValue - totalCost, totalGainPct: totalCost ? (totalValue - totalCost) / totalCost : null, valued } };
+}
+// parsePortfolioCsv() validates one holding per line: ticker,shares,cost
+// per share. Unknown tickers and bad numbers are reported per line and
+// skipped, never imported. Pure: no DOM, no storage.
+function parsePortfolioCsv(text, knownTickers) {
+  const holdings = [];
+  const errors = [];
+  const known = new Set(knownTickers || []);
+  (text || '').split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line) return;
+    const parts = line.split(',').map(p => p.trim());
+    if (parts.length !== 3) { errors.push(`Line ${i + 1}: expected ticker,shares,cost per share.`); return; }
+    const [ticker, sharesRaw, costRaw] = parts;
+    const upper = ticker.toUpperCase();
+    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the 517-company universe.`); return; }
+    const shares = Number(sharesRaw);
+    const cost = Number(costRaw);
+    if (!Number.isFinite(shares) || shares <= 0) { errors.push(`Line ${i + 1}: shares must be a number above zero.`); return; }
+    if (!Number.isFinite(cost) || cost < 0) { errors.push(`Line ${i + 1}: cost per share must be a number of zero or more.`); return; }
+    holdings.push({ ticker: upper, shares, cost });
+  });
+  return { holdings, errors };
+}
+function loadPortfolio() { return lsGet(LS_KEYS.portfolio, []); }
+function savePortfolio(holdings) { lsSet(LS_KEYS.portfolio, holdings); }
+function fmtMoney(n) { return n == null ? '—' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+function renderPortfolio() {
+  const table = document.querySelector('#portfolioTable');
+  const empty = document.querySelector('#portfolioEmpty');
+  const totalsEl = document.querySelector('#portfolioTotals');
+  const { rows, totals } = portfolioRows(loadPortfolio(), stocks);
+  empty.hidden = rows.length > 0;
+  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Price</th><th>Market value</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${r.shares}</td><td>${fmtMoney(r.cost)}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
+  if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
+  lucide.createIcons();
+}
+document.querySelector('#portfolioForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const message = document.querySelector('#portfolioMessage');
+  const ticker = document.querySelector('#portfolioTicker').value.trim().toUpperCase();
+  const shares = Number(document.querySelector('#portfolioShares').value);
+  const cost = Number(document.querySelector('#portfolioCost').value);
+  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the 517-company universe.`; return; }
+  if (!Number.isFinite(shares) || shares <= 0) { message.textContent = 'Shares must be a number above zero.'; return; }
+  if (!Number.isFinite(cost) || cost < 0) { message.textContent = 'Cost per share must be a number of zero or more.'; return; }
+  const holdings = loadPortfolio().filter(h => h.ticker !== ticker);
+  holdings.push({ ticker, shares, cost });
+  savePortfolio(holdings);
+  message.textContent = `${ticker} added.`;
+  document.querySelector('#portfolioForm').reset();
+  renderPortfolio();
+});
+document.querySelector('#portfolioTable').addEventListener('click', event => {
+  const unhold = event.target.closest('[data-unhold]');
+  if (unhold) { savePortfolio(loadPortfolio().filter(h => h.ticker !== unhold.dataset.unhold)); renderPortfolio(); return; }
+  const row = event.target.closest('[data-stock]');
+  if (row) window.openProfile?.(row.dataset.stock);
+});
+document.querySelector('#portfolioCsv').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  const message = document.querySelector('#portfolioMessage');
+  if (!file) return;
+  const { holdings, errors } = parsePortfolioCsv(await file.text(), stocks.map(s => s.ticker));
+  if (!holdings.length && errors.length) { message.textContent = errors.join(' '); return; }
+  const merged = loadPortfolio().filter(h => !holdings.some(n => n.ticker === h.ticker));
+  savePortfolio([...merged, ...holdings]);
+  message.textContent = `Imported ${holdings.length} holding${holdings.length === 1 ? '' : 's'}.${errors.length ? ` Skipped ${errors.length}: ${errors.join(' ')}` : ''}`;
+  event.target.value = '';
+  renderPortfolio();
+});
+document.querySelector('#portfolioDownload').addEventListener('click', () => {
+  const holdings = loadPortfolio();
+  const blob = new Blob([holdings.map(h => `${h.ticker},${h.shares},${h.cost}`).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'northstar-portfolio.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.querySelector('#portfolioClear').addEventListener('click', () => {
+  savePortfolio([]);
+  document.querySelector('#portfolioMessage').textContent = 'All holdings deleted.';
+  renderPortfolio();
+});
 function showView(name) {
-  const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), discover: document.querySelector('#discoverView'), profile: document.querySelector('#profileView') };
+  const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), portfolio: document.querySelector('#portfolioView'), discover: document.querySelector('#discoverView'), profile: document.querySelector('#profileView') };
   Object.entries(mains).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
   document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
-  const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', discover: '#navDiscover' }[name];
+  const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover' }[name];
   if (link) document.querySelector(link).classList.add('active');
   if (name === 'watchlists') renderWatchlist();
+  if (name === 'portfolio') renderPortfolio();
   if (name === 'discover') renderDiscover();
   window.scrollTo(0, 0);
 }
 document.querySelector('#navHome').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#navScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
 document.querySelector('#navWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
+document.querySelector('#navPortfolio').addEventListener('click', event => { event.preventDefault(); showView('portfolio'); });
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });

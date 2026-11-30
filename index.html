@@ -20,7 +20,7 @@
     <header class="topbar">
       <a class="brand" href="#"><span class="brand-mark">N</span> northstar</a>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a class="active" href="#home" id="navHome">Home</a><a href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#discover" id="navDiscover">Discover</a>
+        <a class="active" href="#home" id="navHome">Home</a><a href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#portfolio" id="navPortfolio">Portfolio</a><a href="#discover" id="navDiscover">Discover</a>
       </nav>
       <div class="top-actions">
         <button class="icon-button" id="openSearch" title="Search stocks" aria-label="Search stocks"><i data-lucide="search"></i></button>
@@ -164,6 +164,32 @@
       </section>
       <section class="view-shell"><div class="data-panel"><div class="data-table-wrap"><table id="watchlistTable"></table></div><p class="view-empty" id="watchlistEmpty">No starred companies yet. Use the star next to any company in the screener.</p></div></section>
     </main>
+    <main id="portfolioView" hidden>
+      <section class="workspace-heading">
+        <div>
+          <p class="eyebrow">STORED ONLY IN THIS BROWSER</p>
+          <h1>Portfolio</h1>
+          <p class="subtitle">Your holdings with cost basis. Prices are delayed, from the same snapshot as the screener.</p>
+        </div>
+      </section>
+      <section class="view-shell"><div class="data-panel">
+        <form class="portfolio-form" id="portfolioForm">
+          <input id="portfolioTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" />
+          <input id="portfolioShares" type="number" min="0" step="any" placeholder="Shares" />
+          <input id="portfolioCost" type="number" min="0" step="any" placeholder="Cost per share ($)" />
+          <button class="button button-dark" type="submit">Add holding</button>
+        </form>
+        <p class="portfolio-message" id="portfolioMessage"></p>
+        <div class="data-table-wrap"><table id="portfolioTable"></table></div>
+        <p class="portfolio-totals" id="portfolioTotals"></p>
+        <p class="view-empty" id="portfolioEmpty">No holdings yet. Add one above, or import a CSV with one holding per line: ticker,shares,cost per share.</p>
+        <div class="portfolio-actions">
+          <label class="button button-quiet" for="portfolioCsv">Import CSV<input type="file" id="portfolioCsv" accept=".csv,text/csv" hidden /></label>
+          <button class="button button-quiet" id="portfolioDownload" type="button">Download CSV</button>
+          <button class="button button-quiet" id="portfolioClear" type="button">Delete all holdings</button>
+        </div>
+      </div></section>
+    </main>
     <main id="discoverView" hidden>
       <section class="workspace-heading">
         <div>
@@ -216,6 +242,6 @@
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js"></script><script src="app.js?v=2"></script><script src="dcf.js"></script><script src="profile.js?v=12"></script>
+    <script src="api-client.js"></script><script src="app.js?v=3"></script><script src="dcf.js"></script><script src="profile.js?v=12"></script>
   </body>
 </html>
