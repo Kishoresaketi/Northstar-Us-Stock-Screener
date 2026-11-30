@@ -991,6 +991,7 @@ window.openProfile = async function(symbol) {
   profileSymbol = symbol; ma50Value = null; ma200Value = null; const profile = profileFor(symbol); const stock = stocks.find(item => item.ticker === symbol);
   document.querySelector('#screenerMain').hidden = true; document.querySelector('#detailDrawer').classList.remove('open'); document.querySelector('#scrim').classList.remove('open'); profileMain.hidden = false;
   profileInitial.textContent = symbol[0]; profileName.textContent = profile.name; profileTicker.textContent = `${symbol} · ${profile.sector}`; chartTitle.textContent = `${symbol} share price`;
+  syncFollowButton(symbol);
   if (stock) { profilePrice.textContent = stock.price; profileChange.textContent = stock.change; profileChange.className = stock.change.startsWith('-') ? 'negative' : 'positive'; }
   renderFinancialsUnavailable('Loading filings…');
   renderSnapshot(profile, null);
@@ -1095,6 +1096,30 @@ document.querySelector('#peerSetBtn').addEventListener('click', () => {
   document.querySelector('#peerSetBtn').firstChild.textContent = peerMode === 'closest' ? 'Closest peers ' : 'Sector peers ';
   renderComparisonTable(lastProfileData, lastProfileData.peers || []);
   lucide.createIcons();
+});
+// Figma header card (Phase 11): Follow toggles the same watchlist star
+// the screener uses, stored only in this browser.
+function syncFollowButton(symbol) {
+  const btn = document.querySelector('#profileFollow');
+  if (!btn) return;
+  const following = typeof favorites !== 'undefined' && favorites.has(symbol);
+  btn.textContent = following ? 'Following' : 'Follow';
+  btn.classList.toggle('button-following', following);
+}
+document.querySelector('#profileFollow').addEventListener('click', () => {
+  if (typeof favorites === 'undefined' || !profileSymbol) return;
+  if (favorites.has(profileSymbol)) favorites.delete(profileSymbol);
+  else favorites.add(profileSymbol);
+  saveFavorites();
+  syncFollowButton(profileSymbol);
+});
+// Figma sub-nav (Phase 11): the active section link is violet, like the
+// design's active tab.
+document.querySelector('#companyNav').addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (!link) return;
+  document.querySelectorAll('#companyNav a').forEach(a => a.classList.remove('active'));
+  link.classList.add('active');
 });
 document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); profileMain.hidden = true; document.querySelector('#screenerMain').hidden = false; });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });

@@ -13,7 +13,7 @@
     <script src="vendor/lucide.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=2" />
     <link rel="stylesheet" href="search.css?v=2" />
-    <link rel="stylesheet" href="profile.css?v=2" />
+    <link rel="stylesheet" href="profile.css?v=3" />
     <link rel="stylesheet" href="fixes.css?v=2" />
   </head>
   <body>
@@ -210,7 +210,7 @@
       <section class="profile-head">
         <button class="back-button" id="backToScreener"><i data-lucide="arrow-left"></i> Screener</button>
         <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">V</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">Vistra Corp.</h1><p id="profileTicker">VST · NYSE · Utilities</p></div></div>
-        <div class="profile-quote"><strong id="profilePrice">$149.63</strong><span id="profileChange" class="negative">-1.38%</span><small id="profileUpdated">Last updated just now</small></div>
+        <div class="profile-quote"><strong id="profilePrice">$149.63</strong><span id="profileChange" class="negative">-1.38%</span><small id="profileUpdated">Last updated just now</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
       </section>
       <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#shareholding">Shareholding</a><a href="#documents">Documents</a><a href="#insights">Insights</a></nav>
       <div class="profile-body">
@@ -248,6 +248,6 @@
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js"></script><script src="app.js?v=4"></script><script src="dcf.js"></script><script src="profile.js?v=12"></script>
+    <script src="api-client.js"></script><script src="app.js?v=4"></script><script src="dcf.js"></script><script src="profile.js?v=13"></script>
   </body>
 </html>
