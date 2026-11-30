@@ -552,6 +552,40 @@ function riskMeasures(annual) {
     cashToDebt: (latest.cash != null && latest.debt) ? latest.cash / latest.debt : null,
   };
 }
+// --- Dividends (Phase 8): one row per fiscal year (last five with
+// data) — dividends paid, the payout ratio (dividends / net income)
+// and the free-cash-flow payout (dividends / FCF). A year with a
+// missing input leaves that cell unknown, never zero. Pure.
+function dividendRows(annual) {
+  const all = (annual || []).filter(r => r && r.fy != null);
+  return all.slice(-5).map(r => ({
+    fy: r.fy,
+    dividends: r.dividends,
+    payout: (r.dividends != null && r.net_income) ? r.dividends / r.net_income : null,
+    fcfPayout: (r.dividends != null && r.fcf != null && r.fcf > 0) ? r.dividends / r.fcf : null,
+  }));
+}
+function renderDividends(data) {
+  const rows = dividendRows(data.annual || []);
+  const note = document.querySelector('#dividendsNote');
+  if (!rows.length) {
+    emptyTable('dividendsTable', ['Metric'], 'No annual filings reported for this company yet.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const labels = rows.map(r => `FY ${r.fy}`);
+  table('dividendsTable', ['Metric', ...labels],
+    [['Dividends paid', ...rows.map(r => fmtMillions(r.dividends))],
+     ['Payout ratio', ...rows.map(r => fmtPct(r.payout))],
+     ['Free-cash-flow payout', ...rows.map(r => fmtPct(r.fcfPayout))]]);
+  if (note) {
+    const paid = rows.filter(r => r.dividends != null && r.dividends > 0).length;
+    const payouts = rows.map(r => r.payout).filter(v => v != null);
+    const avgPayout = payouts.length ? payouts.reduce((a, b) => a + b, 0) / payouts.length : null;
+    note.textContent = `Dividends paid in ${paid} of the last ${rows.length} years.`
+      + (avgPayout == null ? '' : ` Average payout ratio ${fmtPct(avgPayout)}.`);
+  }
+}
 function renderRisks(data) {
   const m = riskMeasures(data.annual || []);
   const note = document.querySelector('#risksNote');
@@ -724,6 +758,7 @@ function renderFinancials(data) {
   profitData = { annual, quarterly };
   renderProfit('yearly');
   renderEarningsQuality(data);
+  renderDividends(data);
   renderRisks(data);
   periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [] };
   renderBalance('yearly');
