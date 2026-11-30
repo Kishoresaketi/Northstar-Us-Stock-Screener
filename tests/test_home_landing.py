@@ -41,9 +41,20 @@ class TestHomeLanding(unittest.TestCase):
         self.assertEqual(len(home_chips), 10)
         for symbol in home_chips:
             self.assertIn(symbol, self.universe, f"chip {symbol} is not in the universe")
+        # The chip set is the Figma Northstar 2.0 set, except SOFI: SoFi
+        # is in neither the S&P 500 nor the Nasdaq-100, so it has no data
+        # in this app and its chip would open nothing. HOOD (Robinhood)
+        # takes its place — same retail-fintech popularity, in universe.
+        self.assertEqual(set(home_chips),
+                         {"NVDA", "MSFT", "AMZN", "META", "AMD",
+                          "TSLA", "AVGO", "PLTR", "HOOD", "MU"})
 
-    def test_tagline_is_us_not_india(self):
-        self.assertIn("for investors in the US", self.html)
+    def test_figma_hero_copy(self):
+        # The Figma Northstar 2.0 hero copy, adopted Nov 29.
+        self.assertIn("US EQUITY RESEARCH, WITHOUT THE NOISE", self.html)
+        self.assertIn("Find your next great investment.", self.html)
+        self.assertIn("Screen thousands of US stocks", self.html)
+        self.assertIn("Popular US stocks", self.html)
         self.assertNotIn("for investors in India", self.html)
 
     def test_no_account_links(self):

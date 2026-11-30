@@ -37,7 +37,9 @@
 .home-bars i:nth-child(1) { height: 18px; }
 .home-bars i:nth-child(2) { height: 28px; }
 .home-bars i:nth-child(3) { height: 38px; }
-.home-tagline { margin: 14px 0 0; color: var(--ink); font-size: 16px; font-weight: 600; }
+.home-eyebrow { margin: 18px 0 0; color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
+.home-headline { margin: 12px 0 0; color: var(--ink); font-size: 30px; font-weight: 800; letter-spacing: -1px; }
+.home-sub { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
 .home-search-wrap { position: relative; max-width: 600px; margin: 36px auto 0; text-align: left; }
 .home-search { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0 16px; height: 54px; box-shadow: 0 2px 10px rgba(17, 35, 27, .06); }
 .home-search:focus-within { border-color: var(--green); box-shadow: 0 2px 14px rgba(8, 123, 89, .18); }
@@ -59,7 +61,8 @@
 @media (max-width: 800px) {
   .home-hero { padding: 70px 16px 50px; }
   .home-wordmark { font-size: 40px; }
-  .home-tagline { font-size: 14px; }
+  .home-headline { font-size: 24px; }
+  .home-sub { font-size: 13px; }
 }
 
 /* --- Five-factor scoring (Phase 6) --- */
