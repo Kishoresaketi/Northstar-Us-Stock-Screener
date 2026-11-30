@@ -488,6 +488,50 @@ function renderBalance(period) {
     quarter: ['LAST 12 QUARTERS', 'Quarter-end balances, in USD millions.'],
   }, balanceRowsFor);
 }
+// --- Earnings quality (Phase 8): one row per fiscal year (last five
+// with data) — net income, operating cash flow, free cash flow, cash
+// conversion (CFO / net income) and the accruals ratio ((net income -
+// CFO) / average assets). A year with a missing input leaves that cell
+// unknown, never zero. Pure: no DOM, no network.
+function earningsQualityRows(annual) {
+  const all = (annual || []).filter(r => r && r.fy != null);
+  const computed = all.map((r, i) => {
+    const prev = i > 0 ? all[i - 1] : null;
+    const avgAssets = (prev && prev.assets != null && r.assets != null) ? (prev.assets + r.assets) / 2 : null;
+    return {
+      fy: r.fy,
+      netIncome: r.net_income,
+      cfo: r.cfo,
+      fcf: r.fcf,
+      conversion: (r.cfo != null && r.net_income) ? r.cfo / r.net_income : null,
+      accruals: (r.net_income != null && r.cfo != null && avgAssets) ? (r.net_income - r.cfo) / avgAssets : null,
+    };
+  });
+  return computed.slice(-5);
+}
+function renderEarningsQuality(data) {
+  const rows = earningsQualityRows(data.annual || []);
+  const note = document.querySelector('#earningsNote');
+  if (!rows.length) {
+    emptyTable('earningsTable', ['Metric'], 'No annual filings reported for this company yet.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const labels = rows.map(r => `FY ${r.fy}`);
+  table('earningsTable', ['Metric', ...labels],
+    [['Net income', ...rows.map(r => fmtMillions(r.netIncome))],
+     ['Operating cash flow', ...rows.map(r => fmtMillions(r.cfo))],
+     ['Free cash flow', ...rows.map(r => fmtMillions(r.fcf))],
+     ['Cash conversion', ...rows.map(r => r.conversion == null ? '—' : `${r.conversion.toFixed(2)}x`)],
+     ['Accruals ratio', ...rows.map(r => fmtPct(r.accruals))]]);
+  if (note) {
+    const covered = rows.filter(r => r.conversion != null && r.conversion >= 1).length;
+    const accruals = rows.map(r => r.accruals).filter(v => v != null);
+    const avgAccruals = accruals.length ? accruals.reduce((a, b) => a + b, 0) / accruals.length : null;
+    note.textContent = `Operating cash flow covered net income in ${covered} of the last ${rows.length} years.`
+      + (avgAccruals == null ? '' : ` Average accruals ratio ${fmtPct(avgAccruals)}.`);
+  }
+}
 function renderCashflow(period) {
   renderPeriodSection(period, 'cashflowTable', 'cashflowPeriodSwitch', 'cashflowEyebrow', 'cashflowSubtitle', {
     yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. Latest Q is the most recent reported quarter.'],
@@ -638,6 +682,7 @@ function renderFinancials(data) {
 
   profitData = { annual, quarterly };
   renderProfit('yearly');
+  renderEarningsQuality(data);
   periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [] };
   renderBalance('yearly');
   renderCashflow('yearly');
