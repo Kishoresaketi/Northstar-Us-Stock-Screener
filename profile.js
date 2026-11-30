@@ -18,8 +18,16 @@ function profileFor(symbol) {
   return { ...base, symbol };
 }
 function money(value) { return value === null ? '—' : `$${Number(value).toLocaleString('en-US')}`; }
-function table(id, headers, rows) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${header}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td class="${i && String(cell).startsWith('-') ? 'negative-text' : ''}">${cell}</td>`).join('')}</tr>`).join('')}</tbody>`; }
-function emptyTable(id, headers, message) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${header}</th>`).join('')}</tr></thead><tbody><tr><td colspan="${headers.length}">${message}</td></tr></tbody>`; }
+// Escape text before interpolating it into innerHTML. Manager, insider and
+// peer names come from SEC-sourced JSON, not direct user input, but escaping
+// keeps a poisoned or odd name from breaking out of markup. Cells that are
+// intentionally HTML (only the EDGAR link built in loadDocuments) are passed
+// as { html: '...' } and are never built from untrusted text.
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function table(id, headers, rows) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td class="${i && String(cell).startsWith('-') ? 'negative-text' : ''}">${cell && typeof cell === 'object' ? cell.html : escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
+function emptyTable(id, headers, message) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody><tr><td colspan="${headers.length}">${escapeHtml(message)}</td></tr></tbody>`; }
 function fmtMillions(value) { return value == null ? '—' : `$${Math.round(value / 1e6).toLocaleString('en-US')}`; }
 function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
 function fmtPct(ratio) { return ratio == null ? '—' : `${(ratio * 100).toFixed(1)}%`; }
@@ -119,12 +127,15 @@ async function loadShareholding(symbol) {
 let cikMapData = null;
 let cikMapLoaded = false;
 function edgarLinks(cik) {
-  const padded = String(cik).padStart(10, '0');
+  // CIK is digits only: strip anything else so it can never break out of
+  // the href attribute in the documents table.
+  const digits = String(cik).replace(/[^0-9]/g, '');
+  const padded = digits.padStart(10, '0');
   const base = 'https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany';
   return [
     ['10-K filings', `${base}&CIK=${padded}&type=10-K&dateb=&owner=include&count=10`],
     ['10-Q filings', `${base}&CIK=${padded}&type=10-Q&dateb=&owner=include&count=10`],
-    ['All filings', `https://www.sec.gov/edgar/browse/?CIK=${cik}`],
+    ['All filings', `https://www.sec.gov/edgar/browse/?CIK=${digits}`],
   ];
 }
 async function loadDocuments(symbol) {
@@ -141,7 +152,7 @@ async function loadDocuments(symbol) {
       return;
     }
     table('documentsTable', ['Document', 'EDGAR'],
-      edgarLinks(entry.cik).map(([label, url]) => [label, `<a href="${url}" target="_blank" rel="noopener">View on EDGAR</a>`]));
+      edgarLinks(entry.cik).map(([label, url]) => [label, { html: `<a href="${url}" target="_blank" rel="noopener noreferrer">View on EDGAR</a>` }]));
   } catch (error) {
     emptyTable('documentsTable', ['Document', 'EDGAR'], 'SEC filing links are unavailable right now.');
   }
@@ -158,7 +169,7 @@ function renderDataNotes(data) {
   const annual = data.annual || [];
   const quarterly = data.quarterly || [];
   if (!annual.length) {
-    notes.push('No 10-K annual history is available for this company, so the ten-year Profit &amp; loss, Balance sheet, Cash flow and Ratios tables are empty.');
+    notes.push('No 10-K annual history is available for this company, so the ten-year Profit & loss, Balance sheet, Cash flow and Ratios tables are empty.');
   }
   const opMissingAnnual = annual.length && annual.every(r => r.operating_income == null);
   const opMissingQuarterly = quarterly.length && quarterly.every(q => q.operating_income == null);
@@ -188,7 +199,10 @@ function renderDataNotes(data) {
   if (m.cap == null) {
     notes.push("Market cap is blank because the share count isn't reported in this company's filings.");
   }
-  list.innerHTML = notes.map(n => `<li>${n}</li>`).join('');
+  // Notes are built from filing data (quarter labels, figures), so render
+  // them as text, never as HTML.
+  list.textContent = '';
+  notes.forEach(n => { const li = document.createElement('li'); li.textContent = n; list.appendChild(li); });
   box.hidden = !notes.length;
   if (notes.length) lucide.createIcons();
 }
@@ -602,10 +616,8 @@ function renderFinancials(data) {
   const ratios = data.ratios || [];
   const peers = data.peers || [];
   renderDataNotes(data);
-
-  table('comparisonTable', ['Company', 'Market cap', 'P/E', 'ROE', 'Revenue growth', 'Debt / equity'],
-    [[data.name || data.symbol, fmtCap(m.cap), fmtNum(m.pe, 1), fmtPct(m.roe), fmtSignedPct(m.growth), fmtNum(m.debt_equity)],
-     ...peers.map(p => [p.name || p.symbol, fmtCap(p.cap), fmtNum(p.pe, 1), fmtPct(p.roe), fmtSignedPct(p.growth), fmtNum(p.debt_equity)])]);
+  lastProfileData = data;
+  renderComparisonTable(data, peers);
 
   if (quarterly.length) {
     const labels = quarterly.map(q => q.label);
@@ -638,10 +650,10 @@ function renderSnapshot(profile, data) {
   const cons = data ? (data.cons || []) : null;
   document.querySelector('#prosList').innerHTML = pros === null
     ? '<li>Loading strengths from the company filings…</li>'
-    : (pros.length ? pros.map(item => `<li>${item}</li>`).join('') : '<li>No strengths stand out from the filings.</li>');
+    : (pros.length ? pros.map(item => `<li>${escapeHtml(item)}</li>`).join('') : '<li>No strengths stand out from the filings.</li>');
   document.querySelector('#consList').innerHTML = cons === null
     ? '<li>Loading watchouts from the company filings…</li>'
-    : (cons.length ? cons.map(item => `<li>${item}</li>`).join('') : '<li>No watchouts stand out from the filings.</li>');
+    : (cons.length ? cons.map(item => `<li>${escapeHtml(item)}</li>`).join('') : '<li>No watchouts stand out from the filings.</li>');
   const m = data ? (data.metrics || {}) : {};
   const annual = data ? (data.annual || []) : [];
   const latest = annual.length ? annual[annual.length - 1] : null;
@@ -815,6 +827,32 @@ window.openProfile = async function(symbol) {
   }
   window.scrollTo(0, 0);
 };
+// --- Peer set toggle (Phase 2): Closest peers (from the peer map via the
+// API) or Sector peers (same sector, largest by market cap, from the
+// screener universe). Sector peers have no debt/equity in the summary, so
+// that column shows a dash for them rather than a guessed number.
+let peerMode = 'closest';
+let lastProfileData = null;
+function renderComparisonTable(data, peers) {
+  const m = data.metrics || {};
+  let rows = [[data.name || data.symbol, fmtCap(m.cap), fmtNum(m.pe, 1), fmtPct(m.roe), fmtSignedPct(m.growth), fmtNum(m.debt_equity)]];
+  if (peerMode === 'sector' && typeof stocks !== 'undefined' && stocks.length) {
+    const self = stocks.find(s => s.ticker === data.symbol);
+    const sector = self ? self.sector : null;
+    const sectorPeers = stocks.filter(s => s.ticker !== data.symbol && (!sector || s.sector === sector)).sort((a, b) => (b.capNum ?? -1) - (a.capNum ?? -1)).slice(0, 7);
+    rows = rows.concat(sectorPeers.map(s => [s.name, fmtCap(s.capNum), fmtNum(s.peNum, 1), fmtPct(s.roeNum), fmtSignedPct(s.growthNum), '—']));
+  } else {
+    rows = rows.concat((peers || []).map(p => [p.name || p.symbol, fmtCap(p.cap), fmtNum(p.pe, 1), fmtPct(p.roe), fmtSignedPct(p.growth), fmtNum(p.debt_equity)]));
+  }
+  table('comparisonTable', ['Company', 'Market cap', 'P/E', 'ROE', 'Revenue growth', 'Debt / equity'], rows);
+}
+document.querySelector('#peerSetBtn').addEventListener('click', () => {
+  if (!lastProfileData) return;
+  peerMode = peerMode === 'closest' ? 'sector' : 'closest';
+  document.querySelector('#peerSetBtn').firstChild.textContent = peerMode === 'closest' ? 'Closest peers ' : 'Sector peers ';
+  renderComparisonTable(lastProfileData, lastProfileData.peers || []);
+  lucide.createIcons();
+});
 document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); profileMain.hidden = true; document.querySelector('#screenerMain').hidden = false; });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });
 document.querySelector('#profitPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !profitData) return; renderProfit(button.dataset.period); });

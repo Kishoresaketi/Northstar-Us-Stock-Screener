@@ -135,6 +135,10 @@ def build_fundamentals_summary(tickers):
             "cap": f.get("cap"), "pe": f.get("pe"), "roe": f.get("roe"),
             "growth": f.get("growth"), "price": q.get("price"),
             "change": q.get("changePercent"),
+            # Dividend yield: recorded when the per-ticker fundamentals
+            # files carry it (Phase 2). Until then it stays null and the
+            # dividend filter in the UI stays off with an honest note.
+            "divYield": f.get("dividend_yield"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
 
