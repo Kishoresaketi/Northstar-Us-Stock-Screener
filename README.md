@@ -4,6 +4,13 @@ Find quality companies at the right price. A web-based US stock screener with a
 live screener table, watchlists, a discover section, ticker search, and a stock
 profile view with price history.
 
+## Two versions
+
+The app runs in two places:
+
+- **GitHub Pages (static):** https://kishoresaketi.github.io/Northstar-Us-Stock-Screener/ . The full 517-ticker dataset is built into the site, so the screener, profiles and 13F shareholding all work from stored data.
+- **Vercel (live API):** https://northstarusstockscreener.vercel.app/ . The same app with a live API, so search finds any US ticker, not just the 517. Shareholding and a few other built datasets still only cover the 517 there.
+
 ## What the app does now
 
 - **Landing page:** search-first home view with the popular-stocks chips
