@@ -3,15 +3,47 @@
 
 Reads live data with the same functions the /api/* endpoints use, so the
 static files have exactly the same shapes as the API responses. The universe
-is the S&P 500 + Nasdaq-100 snapshot in scripts/universe/universe.json
-(~518 tickers), each with quotes, fundamentals, financials, and all seven
-chart ranges.
+is the full listed US common-stock universe in scripts/universe/all_listed.json
+(5,530 tickers), each with quotes, fundamentals, financials, and all seven
+chart ranges. The 517 S&P 500 + Nasdaq-100 members keep their sector,
+sub-industry and display name from the old snapshot; every other ticker has
+sector/subindustry null (unknown, never guessed). The legacy names matter:
+the 13F CUSIP matcher parses the old "(Class A)"/"(Class C)" name forms,
+so the build and the API share one merged universe view through
+lib/edgar.universe() and never disagree on a name.
+
+Two platforms deploy from this one repo, and the build serves both:
+- GitHub Pages serves the whole data/ tree (all 5,530 tickers, ~760 MB,
+  under the 1 GB Pages ceiling). Pages ignores .vercelignore.
+- Vercel deploys the same repo, but the per-ticker static files for 5,530
+  tickers (~55,000 files) would exceed Vercel's deployment file cap. The
+  Vercel frontend is live (api-client.js uses /api/* there), so it does not
+  need the per-ticker quote/fundamentals/chart files. This build therefore
+  regenerates .vercelignore at the end of every run: it excludes
+  data/quotes, data/fundamentals and data/chart from the Vercel deployment
+  entirely, and keeps data/financials only for the Vercel selection — the
+  517 index members first, then the largest by market cap up to 1,500
+  tickers (see select_vercel_tickers). Those financials files are the static
+  fallback api/financials.py serves when the live EDGAR/Yahoo fetch fails,
+  and the source of peer metrics beyond the live peer cap. The aggregate
+  files (search-index, fundamentals-summary, peer-map, cik-map, shareholding,
+  top-holders) are small single files, so they cover the FULL 5,530 on both
+  platforms: the screener and search stay whole-universe on Vercel, with
+  per-page data fetched live through the API.
 
 Modes:
     python3 scripts/build_static_data.py            # full rebuild (default)
     python3 scripts/build_static_data.py --mode fast # quotes only (hourly)
     python3 scripts/build_static_data.py --mode full # everything (daily)
     python3 scripts/build_static_data.py --mode auto # full at 02 UTC, else fast
+
+Testing (never run the full 5,530-ticker live build by hand):
+    python3 scripts/build_static_data.py --mode full --limit 20 \
+        --out-dir /tmp/northstar-test-data
+    --limit builds only the first N tickers of the sorted universe and
+    --out-dir keeps the test output out of the real data/ tree. A limited
+    build skips the 13F step and the .vercelignore regeneration, so a test
+    can never shrink the Vercel selection or touch the real aggregates.
 
 The workflow (.github/workflows/refresh-data.yml) runs auto on both its
 schedules: fast hourly and full once a day at 02:07 UTC. Quotes move every
@@ -46,17 +78,39 @@ from api.financials import get_financials
 from api.fundamentals import get_fundamentals
 from api.quotes import get_quote
 
-UNIVERSE_PATH = os.path.join(ROOT, "scripts", "universe", "universe.json")
 INDICES = ["^GSPC", "^IXIC", "^DJI", "^VIX"]
 RANGES = ["1mo", "6mo", "1y", "3y", "5y", "10y", "max"]
 DATA = os.path.join(ROOT, "data")
 PEER_COUNT = 10
+# Vercel keeps per-ticker financials files only for this many tickers (the
+# static fallback in api/financials.py). Everything else Vercel needs is a
+# single aggregate file, so the aggregate files are never capped.
+VERCEL_KEEP = 1500
+VERCELIGNORE_PATH = os.path.join(ROOT, ".vercelignore")
+
+
+def load_universe_entries():
+    """The full listed universe as {symbol: entry}.
+
+    This is the same merged view lib/edgar.universe() returns
+    (all_listed.json, with the legacy clean names for the 517 index
+    members), so the build and the API never disagree on a ticker's name.
+    Falls back to the old S&P 500 + Nasdaq-100 snapshot (universe.json,
+    517 tickers) when the full file is absent, so a checkout that predates
+    the expansion still builds the old universe instead of failing.
+    """
+    return edgar.universe()
 
 
 def load_universe():
-    with open(UNIVERSE_PATH, encoding="utf-8") as fh:
-        universe = json.load(fh)
-    return sorted(universe)
+    return sorted(load_universe_entries())
+
+
+def index_tickers(universe):
+    """The S&P 500 + Nasdaq-100 members: entries with a non-empty indices
+    list. These are the 517 tickers the project started with, and they are
+    always first in the Vercel selection."""
+    return sorted(s for s, e in universe.items() if e.get("indices"))
 
 
 def file_for(symbol):
@@ -104,9 +158,9 @@ def build_cik_map(tickers):
     print(f"cik map: {len(out)} tickers" + (f"; no SEC entry for: {', '.join(missing)}" if missing else ""))
 
 
-def build_search_index(tickers):
-    with open(UNIVERSE_PATH, encoding="utf-8") as fh:
-        universe = json.load(fh)
+def build_search_index(tickers, universe):
+    """Search index for the whole built universe (all 5,530 on a full run):
+    symbol, name, sector (null outside the 517 — unknown, never guessed)."""
     index = [{"symbol": s, "name": universe[s]["name"], "sector": universe[s].get("sector")}
              for s in tickers if s in universe]
     write(os.path.join(DATA, "search-index.json"), index)
@@ -116,9 +170,11 @@ def build_fundamentals_summary(tickers):
     """One compact JSON with the numbers the screener table filters and
     sorts on (market cap, P/E, ROE, growth, price, daily change) for the
     whole universe. The table only fetches live data for its visible page,
-    so filtering/sorting across all 517 rows needs this summary instead of
-    517 separate requests. Built from the already-built quote + fundamentals
-    files, so it costs no extra EDGAR calls."""
+    so filtering/sorting across all rows needs this summary instead of
+    thousands of separate requests. Built from the already-built quote +
+    fundamentals files, so it costs no extra EDGAR calls. Returns the
+    summary dict (the peer-map builder reuses its caps, so the peer map
+    costs no live fetches either)."""
     out = {}
     for symbol in tickers:
         try:
@@ -146,39 +202,38 @@ def build_fundamentals_summary(tickers):
             "epsTtm": f.get("eps_ttm"), "bookValue": f.get("book_value_per_share"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
+    return out
 
 
-def build_peer_map(tickers):
+def build_peer_map(tickers, universe, caps):
     """Peer lists for every ticker, written to data/peer-map.json.
 
     The seeded eight keep their curated lists (lib/edgar.py PEERS). Every
     other ticker gets same-sub-industry peers first, then same-sector peers,
-    ranked by market cap — up to PEER_COUNT. Caps come from live metrics;
-    a ticker whose filings cannot be read still gets peers by sector order.
+    ranked by market cap — up to PEER_COUNT. Caps come from the
+    fundamentals summary built just before this step, so the peer map costs
+    no extra live EDGAR/Yahoo fetches (at 5,530 tickers a live cap pass
+    would be thousands of filings downloads for numbers already on disk).
+
+    A ticker with no known sub-industry AND no known sector — every ticker
+    outside the 517, whose sector is unknown and never guessed — gets an
+    empty peer list. Grouping those tickers together under a null key would
+    hand them the largest tickers as "peers", which is not a peer
+    comparison at all; lib/edgar.py pros_cons() handles an empty peer list
+    (it just skips the peer-median comparison). The 517 keep byte-identical
+    peer lists: no ticker outside the 517 ever joins a named sub-industry
+    or sector group.
     """
-    with open(UNIVERSE_PATH, encoding="utf-8") as fh:
-        universe = json.load(fh)
-
-    def _cap(symbol):
-        try:
-            return edgar.metrics(symbol).get("cap") or 0
-        except Exception:
-            return 0
-
-    caps = {}
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = {executor.submit(_cap, s): s for s in tickers}
-        for future in as_completed(futures):
-            caps[futures[future]] = future.result()
-
     by_sub = {}
     by_sector = {}
     for symbol in tickers:
         entry = universe.get(symbol, {})
-        by_sub.setdefault(entry.get("subindustry"), []).append(symbol)
-        by_sector.setdefault(entry.get("sector"), []).append(symbol)
+        if entry.get("subindustry"):
+            by_sub.setdefault(entry["subindustry"], []).append(symbol)
+        if entry.get("sector"):
+            by_sector.setdefault(entry["sector"], []).append(symbol)
     for group in list(by_sub.values()) + list(by_sector.values()):
-        group.sort(key=lambda s: caps.get(s, 0), reverse=True)
+        group.sort(key=lambda s: caps.get(s) or 0, reverse=True)
 
     peer_map = {}
     for symbol in tickers:
@@ -194,7 +249,75 @@ def build_peer_map(tickers):
     write(os.path.join(DATA, "peer-map.json"), peer_map)
     counts = {s: len(v) for s, v in peer_map.items()}
     print(f"peer map: {len(peer_map)} tickers, "
-          f"min {min(counts.values())} / max {max(counts.values())} peers")
+          f"min {min(counts.values()) if counts else 0} / max {max(counts.values()) if counts else 0} peers, "
+          f"{sum(1 for v in counts.values() if not v)} with no known peers")
+
+
+def select_vercel_tickers(universe, summary):
+    """The tickers whose data/financials/*.json files Vercel keeps (see the
+    module docstring): the index members first, then the largest by market
+    cap up to VERCEL_KEEP.
+
+    Caps come from the fundamentals summary (market cap from SEC filings +
+    live price, already computed by this build) — get_quote carries no
+    market cap, so ranking from quotes alone is impossible, and a separate
+    live cap pass over 5,530 tickers would re-download thousands of filings
+    for numbers the build already has. Only tickers with a known cap
+    (cap > 0) are eligible for the fill; a ticker whose fundamentals failed
+    is left out rather than ranked on a zero. Ties break by symbol, so the
+    selection is deterministic: the same summary always selects the same
+    set. On a fresh checkout with no summary yet, the selection is the
+    index members only and grows to VERCEL_KEEP at the next full build.
+    """
+    index = index_tickers(universe)
+    selected = list(index)
+    if len(selected) < VERCEL_KEEP:
+        have_cap = [s for s in universe
+                    if s not in set(selected) and (summary.get(s, {}).get("cap") or 0) > 0]
+        have_cap.sort(key=lambda s: (-summary[s]["cap"], s))
+        selected += have_cap[:VERCEL_KEEP - len(selected)]
+    return selected
+
+
+def write_vercelignore(vercel_tickers):
+    """Regenerate .vercelignore so the Vercel deployment keeps the financials
+    files for exactly the selected tickers and no other per-ticker data.
+
+    Pages ignores this file and serves the whole data/ tree; Vercel applies
+    it at deploy time. The aggregate files (search-index,
+    fundamentals-summary, peer-map, cik-map, shareholding, top-holders) are
+    not listed here, so they deploy on both platforms with full-universe
+    coverage. The file is written only when its content changed, so hourly
+    fast runs (whose caps do not move) do not churn the deployment.
+    """
+    lines = [
+        "# Generated by scripts/build_static_data.py - do not edit by hand.",
+        "# Vercel deploys this repo, but the per-ticker static files for the",
+        "# full 5,530-ticker universe (~55,000 files) exceed Vercel's",
+        "# deployment file cap. The Vercel frontend is live (/api/*), so it",
+        "# needs no per-ticker quote/fundamentals/chart files. It keeps the",
+        "# financials files below (the static fallback in api/financials.py",
+        "# and the peer-metrics source) plus the aggregate data files.",
+        "data/quotes",
+        "data/fundamentals",
+        "data/chart",
+        "data/financials/*",
+    ]
+    for symbol in sorted(vercel_tickers):
+        lines.append(f"!data/financials/{file_for(symbol)}.json")
+    content = "\n".join(lines) + "\n"
+    try:
+        with open(VERCELIGNORE_PATH, encoding="utf-8") as fh:
+            if fh.read() == content:
+                return False
+    except OSError:
+        pass
+    tmp = VERCELIGNORE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    os.replace(tmp, VERCELIGNORE_PATH)
+    print(f".vercelignore: {len(vercel_tickers)} financials files kept for Vercel")
+    return True
 
 
 def guard(fn, *args):
@@ -222,17 +345,33 @@ def run_jobs(jobs):
 
 
 def main():
+    global DATA
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["fast", "full", "auto"], default="full")
+    parser.add_argument("--limit", type=int, default=0,
+                        help="build only the first N tickers of the sorted universe (testing)")
+    parser.add_argument("--out-dir", default=None,
+                        help="write data files here instead of data/ (testing)")
     args = parser.parse_args()
+    if args.limit and not args.out_dir:
+        parser.error("--limit requires --out-dir: a limited build must not "
+                     "overwrite the real data/ aggregates")
     mode = args.mode
     if mode == "auto":
         # The workflow runs this on both schedules: full rebuild once a day
         # at 02 UTC (after the US close settles), quotes-only every other hour.
         mode = "full" if datetime.now(timezone.utc).hour == 2 else "fast"
         print(f"auto mode -> {mode} (UTC hour {datetime.now(timezone.utc).hour})")
-    tickers = load_universe()
-    print(f"universe: {len(tickers)} tickers (+ {len(INDICES)} indices)")
+    testing = bool(args.limit) or args.out_dir is not None
+    if args.out_dir:
+        DATA = args.out_dir
+    universe = load_universe_entries()
+    tickers = sorted(universe)
+    if args.limit:
+        tickers = tickers[:args.limit]
+    print(f"universe: {len(tickers)} tickers (+ {len(INDICES)} indices)"
+          + (f" [limited to {args.limit}]" if args.limit else "")
+          + (f" [out-dir {DATA}]" if args.out_dir else ""))
 
     if mode == "fast":
         jobs = [(build_quote, (s,)) for s in tickers + INDICES]
@@ -241,12 +380,16 @@ def main():
             print(f"retrying {len(failed)} failed quote jobs")
             done2, _ = run_jobs(failed)
             done += done2
-        build_fundamentals_summary(tickers)
+        summary = build_fundamentals_summary(tickers)
+        if not testing:
+            # Caps do not move on a quotes-only run, so the selection is
+            # unchanged; write_vercelignore is a no-op unless a previous
+            # run failed to write the file.
+            write_vercelignore(select_vercel_tickers(universe, summary))
         print(f"refreshed {done}/{len(jobs)} files (fast mode)")
         return 0 if done else 1
 
-    build_peer_map(tickers)
-    build_search_index(tickers)
+    build_search_index(tickers, universe)
     build_cik_map(tickers)
     jobs = []
     for symbol in tickers + INDICES:
@@ -265,19 +408,27 @@ def main():
             print(f"still failing after retry: {len(failed2)}")
             for fn, fn_args in failed2[:20]:
                 print(f"  {fn.__name__} {fn_args}")
-    build_fundamentals_summary(tickers)
-    # Monthly 13F refresh: shareholding only changes quarterly, and the
-    # gate script is a fast no-op unless a newer completed quarter exists
-    # (Q3 2026 becomes due Nov 28). A failure here must never break the
-    # daily rebuild, so the step is best-effort by design.
-    try:
-        subprocess.run(
-            [sys.executable,
-             os.path.join(ROOT, "scripts", "refresh_shareholding_if_due.py")],
-            check=False,
-        )
-    except Exception as exc:  # noqa: BLE001 - 13F must never break the rebuild
-        print(f"13F refresh step failed (non-fatal): {exc}")
+    summary = build_fundamentals_summary(tickers)
+    # Peer map after the summary: caps come from the summary, so this step
+    # costs no live fetches. (It used to run first with its own live cap
+    # pass — at 5,530 tickers that would be thousands of filings downloads
+    # for numbers the build already has.)
+    build_peer_map(tickers, universe, {s: (v.get("cap") or 0) for s, v in summary.items()})
+    if not testing:
+        # Monthly 13F refresh: shareholding only changes quarterly, and the
+        # gate script is a fast no-op unless a newer completed quarter exists
+        # (Q3 2026 becomes due Nov 28). A failure here must never break the
+        # daily rebuild, so the step is best-effort by design. Skipped on
+        # test builds: it writes to the real data/ tree.
+        try:
+            subprocess.run(
+                [sys.executable,
+                 os.path.join(ROOT, "scripts", "refresh_shareholding_if_due.py")],
+                check=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - 13F must never break the rebuild
+            print(f"13F refresh step failed (non-fatal): {exc}")
+        write_vercelignore(select_vercel_tickers(universe, summary))
     print(f"refreshed {done}/{len(jobs)} files (full mode)")
     return 0 if done else 1
 

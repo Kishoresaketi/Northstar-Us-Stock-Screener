@@ -57,21 +57,49 @@ PEERS = {
 }
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_UNIVERSE_PATH = os.path.join(_ROOT, "scripts", "universe", "universe.json")
+# Full listed universe (5,530 common stocks). Falls back to the old S&P 500 +
+# Nasdaq-100 snapshot when the full file is absent, so a checkout that
+# predates the expansion keeps working with the 517.
+_UNIVERSE_PATH = os.path.join(_ROOT, "scripts", "universe", "all_listed.json")
+_UNIVERSE_LEGACY_PATH = os.path.join(_ROOT, "scripts", "universe", "universe.json")
 _PEER_MAP_PATH = os.path.join(_ROOT, "data", "peer-map.json")
 _universe = None
 _peer_map = {"mtime": 0, "data": {}}
 
 
 def universe():
-    """S&P 500 + Nasdaq-100 snapshot: symbol -> {name, sector, subindustry, indices}."""
+    """Full listed universe: symbol -> {name, sector, subindustry, indices}.
+
+    Sector/subindustry are known only for the 517 index members; every other
+    entry has them null (unknown, never guessed). Callers must treat a null
+    sector as unknown, not as a sector of its own.
+
+    Names: for the 517 index members the name comes from the legacy S&P /
+    Nasdaq snapshot (universe.json) — its clean names ("Alphabet Inc.
+    (Class C)") are what the 13F CUSIP matcher in lib/thirteenf.py parses
+    for share classes, while the NASDAQ Trader names ("Alphabet Inc. -
+    Class C Capital Stock") break its class resolution. Every other field
+    (and every non-index name) comes from all_listed.json.
+    """
     global _universe
     if _universe is None:
-        try:
-            with open(_UNIVERSE_PATH, encoding="utf-8") as fh:
-                _universe = json.load(fh)
-        except (OSError, ValueError):
-            _universe = {}
+        _universe = {}
+        for path in (_UNIVERSE_PATH, _UNIVERSE_LEGACY_PATH):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    _universe = json.load(fh)
+                break
+            except (OSError, ValueError):
+                continue
+        if _universe:
+            try:
+                with open(_UNIVERSE_LEGACY_PATH, encoding="utf-8") as fh:
+                    legacy = json.load(fh)
+                for symbol, entry in legacy.items():
+                    if symbol in _universe and entry.get("name"):
+                        _universe[symbol]["name"] = entry["name"]
+            except (OSError, ValueError):
+                pass
     return _universe
 
 
