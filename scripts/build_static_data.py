@@ -168,8 +168,9 @@ def build_search_index(tickers, universe):
 
 def build_fundamentals_summary(tickers):
     """One compact JSON with the numbers the screener table filters and
-    sorts on (market cap, P/E, ROE, growth, price, daily change) for the
-    whole universe. The table only fetches live data for its visible page,
+    sorts on (market cap, P/E, ROE, growth, price, daily change, plus the
+    Phase 2 valuation / margin / health / growth ratios) for the whole
+    universe. The table only fetches live data for its visible page,
     so filtering/sorting across all rows needs this summary instead of
     thousands of separate requests. Built from the already-built quote +
     fundamentals files, so it costs no extra EDGAR calls. Returns the
@@ -200,6 +201,19 @@ def build_fundamentals_summary(tickers):
             # them they stay null and their filters stay off.
             "roce": f.get("roce"), "debtEquity": f.get("debt_equity"),
             "epsTtm": f.get("eps_ttm"), "bookValue": f.get("book_value_per_share"),
+            # Phase 2 ratios (Dec 2026): the per-ticker files carry them
+            # once metrics() computes them; until a rebuild includes them
+            # they stay null and their filters stay off with an honest note.
+            "ev": f.get("ev"), "ps": f.get("ps"), "pfcf": f.get("pfcf"),
+            "fcfYield": f.get("fcf_yield"), "peg": f.get("peg"),
+            "roa": f.get("roa"), "grossMargin": f.get("gross_margin"),
+            "opMargin": f.get("op_margin"), "netMargin": f.get("net_margin"),
+            "quickRatio": f.get("quick_ratio"), "currentRatio": f.get("current_ratio"),
+            "interestCoverage": f.get("interest_coverage"),
+            "revCagr3y": f.get("rev_cagr_3y"), "revCagr5y": f.get("rev_cagr_5y"),
+            "epsCagr3y": f.get("eps_cagr_3y"), "epsCagr5y": f.get("eps_cagr_5y"),
+            "fcfGrowth": f.get("fcf_growth"), "fcfTtm": f.get("fcf_ttm"),
+            "netDebt": f.get("net_debt"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
     return out

@@ -1,0 +1,107 @@
+# Northstar metric formulas
+
+Every number `lib/edgar.py` `metrics()` returns, with its formula and the
+rule for when it is unknown (`None`, shown as a dash) instead of a
+misleading value. The same rules apply to the per-ticker fundamentals
+files, the `data/fundamentals-summary.json` screener table, and the live
+`/api/fundamentals` response — they all come from `metrics()`.
+
+## Inputs
+
+- **Price**: live Yahoo price at request time (or the stored quote price
+  in the static build).
+- **Shares**: most recent shares outstanding — the cover-page figure when
+  current (within 2 years), else weighted-average shares from the latest
+  10-K. If neither is current, every share-derived figure is `None`.
+- **TTM figures**: trailing-4-quarter sums from the strict quarterly
+  windows (`_ttm_strict`). A gap quarter makes the TTM figure `None`,
+  never a sum spanning five quarters. The prior TTM is the 4-quarter sum
+  ending one year before the latest quarter (`_prior_ttm_strict`).
+- **Annual figures**: one 10-K point per fiscal year (`_annual_concept`).
+  Balance-sheet items (equity, debt, cash, assets, current items) use
+  the latest annual year; flows (revenue, income) use the latest year
+  available.
+- **FCF (TTM)**: TTM operating cash flow minus TTM capex (capex is a
+  positive payment, so FCF = CFO − capex).
+- **Net debt**: latest debt minus latest cash (both from the latest
+  annual balance sheet).
+
+## Valuation
+
+| Metric | Key | Formula | Unknown when |
+|---|---|---|---|
+| Market cap | `cap` | price × shares | price or shares missing |
+| Enterprise value | `ev` | cap + net debt | cap or net debt missing |
+| P/E | `pe` | price / EPS TTM | EPS ≤ 0 or missing; also `None` when P/E < 0.1 (share count and price are not the same share class) |
+| EPS (TTM) | `eps_ttm` | TTM net income / shares | income or shares missing |
+| Price / sales | `ps` | cap / TTM revenue | cap or TTM revenue missing |
+| Price / FCF | `pfcf` | cap / TTM FCF | cap missing, or FCF ≤ 0 (a P/FCF for cash-burning companies is not a valuation signal) |
+| FCF yield | `fcf_yield` | TTM FCF / cap | FCF or cap missing (kept signed: negative FCF gives a negative yield) |
+| PEG | `peg` | P/E / (EPS growth × 100), EPS growth = TTM income / prior TTM income − 1 | P/E missing, or EPS growth ≤ 0 (a PEG for shrinking earnings is not a signal) |
+| Book value / share | `book_value_per_share` | latest equity / shares | equity or shares missing |
+
+## Profitability
+
+| Metric | Key | Formula | Unknown when |
+|---|---|---|---|
+| ROE | `roe` | TTM net income / latest equity | income or equity missing |
+| ROCE | `roce` | TTM EBIT / (latest equity + latest debt) | EBIT, equity or debt missing |
+| ROA | `roa` | TTM net income / latest assets | income or assets missing |
+| Gross margin | `gross_margin` | (TTM revenue − TTM COGS) / TTM revenue | revenue or TTM COGS missing |
+| Operating margin | `op_margin` | TTM EBIT / TTM revenue | EBIT or revenue missing |
+| Net margin | `net_margin` | TTM net income / TTM revenue | income or revenue missing |
+
+## Financial health
+
+| Metric | Key | Formula | Unknown when |
+|---|---|---|---|
+| Debt / equity | `debt_equity` | latest debt / latest equity | debt or equity missing |
+| Net debt | `net_debt` | latest debt − latest cash | debt or cash missing |
+| Quick ratio | `quick_ratio` | (latest current assets − latest inventory) / latest current liabilities | any input missing, or current liabilities zero |
+| Current ratio | `current_ratio` | latest current assets / latest current liabilities | any input missing, or current liabilities zero |
+| Interest coverage | `interest_coverage` | TTM EBIT / TTM interest expense | EBIT or interest missing, or interest ≤ 0 (coverage is not infinite when a filer reports no interest) |
+
+## Growth
+
+| Metric | Key | Formula | Unknown when |
+|---|---|---|---|
+| Revenue growth (TTM) | `growth` | TTM revenue / prior TTM revenue − 1 | either TTM missing |
+| Revenue CAGR 3Y / 5Y | `rev_cagr_3y` / `rev_cagr_5y` | (latest annual revenue / revenue N years earlier) ^ (1/N) − 1 | either endpoint missing or ≤ 0 |
+| EPS CAGR 3Y / 5Y | `eps_cagr_3y` / `eps_cagr_5y` | (latest annual EPS / EPS N years earlier) ^ (1/N) − 1, annual EPS = annual income / annual weighted-average shares | either endpoint missing or ≤ 0, or a year without weighted shares |
+| FCF growth | `fcf_growth` | TTM FCF / prior TTM FCF − 1 | either FCF missing, or prior FCF ≤ 0 |
+
+## Other
+
+| Metric | Key | Formula | Unknown when |
+|---|---|---|---|
+| Dividend / share | `dividend_per_share` | latest full-year dividends / shares (dividends year must be within 2 years) | dividends or shares missing, or dividends stale |
+| Dividend yield | `dividend_yield` | dividend per share / price | dividend per share or price missing |
+| Shares outstanding | `shares_outstanding` | see Inputs | no current share count |
+| Period label | `period_label` | e.g. `Q4 FY2025` for the latest quarter | no quarterly series |
+
+## Conventions
+
+- **Never zero for missing.** A missing input makes the metric `None`,
+  shown as a dash. Nothing is silently replaced with zero.
+- **Negative earnings.** EPS is reported (negative is a real number);
+  P/E is `None` for EPS ≤ 0, never negative.
+- **Restatements.** The latest filing wins per year-end; quarterly
+  series use the latest restated vintage.
+- **Fiscal years.** All figures follow the filer's own fiscal year;
+  "latest year" is the filer's latest 10-K year, not a calendar year.
+- **Share-class guard.** If P/E < 0.1, the share count and the price do
+  not belong to the same share class: cap, P/E, EPS, book value, EV,
+  P/S, P/FCF, FCF yield and PEG are all `None` on that path, while the
+  non-share figures (ROE, ROCE, growth, margins, ratios, CAGRs) still
+  compute.
+
+## Not computed (needs a new source or verification)
+
+- **EV/EBITDA and net debt/EBITDA**: EBITDA needs a quarterly
+  depreciation series whose 10-Q coverage is unverified — not computed
+  rather than approximated from annuals.
+- **Forward P/E**: needs analyst estimates (paid provider).
+- **Short interest, stock-based compensation, share dilution**: no
+  parsed source in the pipeline yet (SBC and dilution need the share
+  count history and SBC expense series wired in).
+- **Revenue per employee**: needs a headcount series (not parsed).

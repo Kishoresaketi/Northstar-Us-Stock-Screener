@@ -859,6 +859,22 @@ def _prior_ttm_strict(series):
     return _ttm_at(qmap, fy, fp)
 
 
+def _cagr(annual, years_back):
+    """Compound annual growth over `years_back` years from an annual map.
+
+    Latest year vs the year `years_back` earlier; None when either
+    endpoint is missing or non-positive — a CAGR across a loss year or a
+    gap is not a growth rate."""
+    if not annual:
+        return None
+    latest = max(annual)
+    start = annual.get(latest - years_back)
+    end = annual.get(latest)
+    if start is None or end is None or start <= 0 or end <= 0:
+        return None
+    return (end / start) ** (1.0 / years_back) - 1
+
+
 def _period_label(series):
     """'Q3 FY2025' for the latest quarter in a series, else None."""
     if not series:
@@ -915,8 +931,68 @@ def metrics(symbol, price=None):
     latest_cash = cash.get(latest_year) if latest_year else None
     net_debt = (latest_debt - latest_cash) if latest_debt is not None and latest_cash is not None else None
 
+    # Phase 2 valuation / margin / health / growth ratios (Dec 2026).
+    # Each is None when an input is missing, zero, or (for PEG and P/FCF)
+    # non-positive: a misleading ratio is never shown. All of them use
+    # figures already parsed above, or one more annual concept from the
+    # same downloaded facts — no extra network calls.
+    cap = (price * shares) if price and shares else None
+    ev = (cap + net_debt) if cap is not None and net_debt is not None else None
+    price_sales = (cap / ttm_revenue) if cap is not None and ttm_revenue else None
+    price_fcf = (cap / fcf_ttm) if cap is not None and fcf_ttm and fcf_ttm > 0 else None
+    fcf_yield = (fcf_ttm / cap) if fcf_ttm is not None and cap else None
+    # Trailing margins use the same strict TTM windows as revenue/income.
+    cogs_q = _quarterly_series(data, "CostOfRevenue", ("CostOfGoodsAndServicesSold",))
+    ttm_cogs = _ttm_strict(cogs_q)
+    gross_margin = ((ttm_revenue - ttm_cogs) / ttm_revenue) if ttm_revenue and ttm_cogs is not None else None
+    op_margin = (ttm_ebit / ttm_revenue) if ttm_ebit is not None and ttm_revenue else None
+    net_margin = (ttm_income / ttm_revenue) if ttm_income is not None and ttm_revenue else None
+    # Return on assets and the liquidity ratios use the latest annual
+    # balance sheet (same year as equity/debt/cash above).
+    assets = _year_map(_annual_concept(data, ["Assets"], flow=False))
+    latest_assets = assets.get(latest_year) if latest_year else None
+    roa = (ttm_income / latest_assets) if ttm_income and latest_assets else None
+    curr_assets = _year_map(_annual_concept(data, ["AssetsCurrent"], flow=False))
+    inventory = _year_map(_annual_concept(data, ["InventoryNet"], flow=False))
+    curr_liab = _year_map(_annual_concept(data, ["LiabilitiesCurrent"], flow=False))
+    latest_ca = curr_assets.get(latest_year) if latest_year else None
+    latest_inv = inventory.get(latest_year) if latest_year else None
+    latest_cl = curr_liab.get(latest_year) if latest_year else None
+    quick_ratio = ((latest_ca - latest_inv) / latest_cl) if latest_ca is not None and latest_inv is not None and latest_cl else None
+    current_ratio = (latest_ca / latest_cl) if latest_ca is not None and latest_cl else None
+    # Interest coverage: TTM EBIT over TTM interest expense. Interest is
+    # a positive expense; a non-positive or missing figure means the
+    # ratio cannot be stated, not that coverage is infinite.
+    interest_q = _quarterly_series(data, "InterestExpense", ("InterestExpenseDebt", "InterestExpenseNonoperating", "InterestAndDebtExpense"))
+    ttm_interest = _ttm_strict(interest_q)
+    interest_coverage = (ttm_ebit / ttm_interest) if ttm_ebit is not None and ttm_interest and ttm_interest > 0 else None
+    # Growth CAGRs from the annual series: revenue directly, EPS from
+    # annual income over annual weighted-average shares (the per-year EPS
+    # denominator). A CAGR is None when either endpoint is missing or
+    # non-positive — growth across a loss year is not a growth rate.
+    rev_annual = _year_map(_annual_concept(data, ["Revenues", "SalesRevenueNet", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenuesNetOfInterestExpense"]))
+    inc_annual = _year_map(_annual_concept(data, ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"], prefer="NetIncomeLossAvailableToCommonStockholdersBasic"))
+    wshares_annual = _year_map(_annual_concept(data, ["WeightedAverageNumberOfSharesOutstandingBasic"], flow=False))
+    eps_annual = {y: inc_annual[y] / wshares_annual[y] for y in inc_annual if y in wshares_annual and wshares_annual[y]}
+    rev_cagr_3y = _cagr(rev_annual, 3)
+    rev_cagr_5y = _cagr(rev_annual, 5)
+    eps_cagr_3y = _cagr(eps_annual, 3)
+    eps_cagr_5y = _cagr(eps_annual, 5)
+    # Free-cash-flow growth: TTM FCF vs the prior TTM FCF, same strict
+    # windows. None when the prior FCF is missing or non-positive.
+    prior_ttm_cfo = _prior_ttm_strict(cfo_q)
+    prior_ttm_capex = _prior_ttm_strict(capex_q)
+    prior_fcf = (prior_ttm_cfo - prior_ttm_capex) if prior_ttm_cfo is not None and prior_ttm_capex is not None else None
+    fcf_growth = ((fcf_ttm / prior_fcf) - 1) if fcf_ttm is not None and prior_fcf and prior_fcf > 0 else None
+
     eps_ttm = (ttm_income / shares) if ttm_income and shares else None
     pe = (price / eps_ttm) if price and eps_ttm and eps_ttm > 0 else None
+    prior_ttm_income = _prior_ttm_strict(income_q)
+    eps_growth = ((ttm_income / prior_ttm_income) - 1) if ttm_income and prior_ttm_income else None
+    # PEG on trailing EPS growth: P/E divided by the EPS growth rate in
+    # percent. Only when the P/E exists and EPS actually grew — a PEG
+    # for shrinking earnings is not a valuation signal.
+    peg = (pe / (eps_growth * 100)) if pe is not None and eps_growth and eps_growth > 0 else None
     if pe is not None and pe < 0.1:
         # A P/E under 0.1 means the share count and the price do not belong
         # to the same share class (see _latest_shares): the share-derived
@@ -940,12 +1016,31 @@ def metrics(symbol, price=None):
             "fcf_ttm": fcf_ttm,
             "shares_outstanding": None,
             "net_debt": net_debt,
+            # Share-derived figures are not credible on this path (see
+            # above), so they are None; the rest are computed normally.
+            "ev": None,
+            "ps": None,
+            "pfcf": None,
+            "fcf_yield": None,
+            "peg": None,
+            "roa": roa,
+            "gross_margin": gross_margin,
+            "op_margin": op_margin,
+            "net_margin": net_margin,
+            "quick_ratio": quick_ratio,
+            "current_ratio": current_ratio,
+            "interest_coverage": interest_coverage,
+            "rev_cagr_3y": rev_cagr_3y,
+            "rev_cagr_5y": rev_cagr_5y,
+            "eps_cagr_3y": eps_cagr_3y,
+            "eps_cagr_5y": eps_cagr_5y,
+            "fcf_growth": fcf_growth,
         }
     return {
         "symbol": symbol.upper(),
         "name": company_name(symbol),
         "price": price,
-        "cap": (price * shares) if price and shares else None,
+        "cap": cap,
         "pe": pe,
         "eps_ttm": eps_ttm,
         "roe": (ttm_income / latest_equity) if ttm_income and latest_equity else None,
@@ -959,6 +1054,23 @@ def metrics(symbol, price=None):
         "fcf_ttm": fcf_ttm,
         "shares_outstanding": shares,
         "net_debt": net_debt,
+        "ev": ev,
+        "ps": price_sales,
+        "pfcf": price_fcf,
+        "fcf_yield": fcf_yield,
+        "peg": peg,
+        "roa": roa,
+        "gross_margin": gross_margin,
+        "op_margin": op_margin,
+        "net_margin": net_margin,
+        "quick_ratio": quick_ratio,
+        "current_ratio": current_ratio,
+        "interest_coverage": interest_coverage,
+        "rev_cagr_3y": rev_cagr_3y,
+        "rev_cagr_5y": rev_cagr_5y,
+        "eps_cagr_3y": eps_cagr_3y,
+        "eps_cagr_5y": eps_cagr_5y,
+        "fcf_growth": fcf_growth,
     }
 
 

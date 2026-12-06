@@ -47,10 +47,12 @@ def k10(end, val):
 
 
 def fixture():
-    # Calendar fiscal year. FY2023-2025 annuals + Q1-Q3; Q4 values are
-    # derived by the pipeline (flows: FY minus the first three quarters).
+    # Calendar fiscal year. FY2020-2025 annuals (the 2020/2022 endpoints
+    # feed the 5Y/3Y CAGRs) + Q1-Q3; Q4 values are derived by the pipeline
+    # (flows: FY minus the first three quarters).
     pts = {
         "Revenues": [
+            k10("2020-12-31", 500), k10("2022-12-31", 700),
             k10("2023-12-31", 800), k10("2024-12-31", 900), k10("2025-12-31", 1000),
             q10("2023-03-31", "Q1", 190, "CY2023Q1"),
             q10("2023-06-30", "Q2", 200, "CY2023Q2"),
@@ -63,6 +65,7 @@ def fixture():
             q10("2025-09-30", "Q3", 260, "CY2025Q3"),
         ],
         "NetIncomeLoss": [
+            k10("2020-12-31", 70), k10("2022-12-31", 100),
             k10("2024-12-31", 135), k10("2025-12-31", 150),
             q10("2024-03-31", "Q1", 31, "CY2024Q1"),
             q10("2024-06-30", "Q2", 33, "CY2024Q2"),
@@ -102,6 +105,34 @@ def fixture():
             q10("2025-09-30", "Q3", 25, "CY2025Q3"),
         ],
         "CashAndCashEquivalentsAtCarryingValue": [k10("2024-12-31", 150), k10("2025-12-31", 200)],
+        # Phase 2 ratios: balance-sheet stocks, TTM cost/interest, and the
+        # per-year weighted shares behind the EPS CAGRs.
+        "Assets": [k10("2024-12-31", 2000), k10("2025-12-31", 2200)],
+        "AssetsCurrent": [k10("2024-12-31", 400), k10("2025-12-31", 500)],
+        "InventoryNet": [k10("2024-12-31", 100), k10("2025-12-31", 120)],
+        "LiabilitiesCurrent": [k10("2024-12-31", 250), k10("2025-12-31", 300)],
+        "WeightedAverageNumberOfSharesOutstandingBasic": [
+            k10("2020-12-31", 100), k10("2021-12-31", 100), k10("2022-12-31", 100),
+            k10("2023-12-31", 100), k10("2024-12-31", 100), k10("2025-12-31", 100),
+        ],
+        "CostOfRevenue": [
+            k10("2024-12-31", 520), k10("2025-12-31", 560),
+            q10("2024-03-31", "Q1", 120, "CY2024Q1"),
+            q10("2024-06-30", "Q2", 125, "CY2024Q2"),
+            q10("2024-09-30", "Q3", 130, "CY2024Q3"),
+            q10("2025-03-31", "Q1", 130, "CY2025Q1"),
+            q10("2025-06-30", "Q2", 135, "CY2025Q2"),
+            q10("2025-09-30", "Q3", 140, "CY2025Q3"),
+        ],
+        "InterestExpense": [
+            k10("2024-12-31", 40), k10("2025-12-31", 50),
+            q10("2024-03-31", "Q1", 10, "CY2024Q1"),
+            q10("2024-06-30", "Q2", 10, "CY2024Q2"),
+            q10("2024-09-30", "Q3", 10, "CY2024Q3"),
+            q10("2025-03-31", "Q1", 12, "CY2025Q1"),
+            q10("2025-06-30", "Q2", 12, "CY2025Q2"),
+            q10("2025-09-30", "Q3", 12, "CY2025Q3"),
+        ],
     }
     return facts_for(pts)
 
@@ -198,6 +229,85 @@ class TestMetricsFormulas(unittest.TestCase):
         # for it, so it renders as unknown rather than a negative P/E.
         self.assertAlmostEqual(m["eps_ttm"], -150 / 100)
         self.assertIsNone(m["pe"])
+
+    def test_ev_price_sales_price_fcf_fcf_yield(self):
+        # Cap 3000, net debt 300, TTM revenue 1000, TTM FCF 200.
+        m = self.metrics()
+        self.assertAlmostEqual(m["ev"], 3300)
+        self.assertAlmostEqual(m["ps"], 3.0)
+        self.assertAlmostEqual(m["pfcf"], 15.0)
+        self.assertAlmostEqual(m["fcf_yield"], 200 / 3000)
+
+    def test_peg_uses_trailing_eps_growth(self):
+        # P/E 20; EPS growth is TTM income 150 vs prior TTM 135.
+        m = self.metrics()
+        self.assertAlmostEqual(m["peg"], 20 / ((150 / 135 - 1) * 100))
+
+    def test_peg_none_when_eps_shrinks(self):
+        f = fixture()
+        inc = f["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+        for p in inc:
+            if p["form"] == "10-Q" and p["end"].startswith("2025"):
+                p["val"] = 25
+            if p["form"] == "10-K" and p["end"] == "2025-12-31":
+                p["val"] = 100
+        m = self.metrics(f)
+        # TTM income falls to 100 (below the prior 135): P/E still
+        # computes, but a PEG for shrinking earnings is not a signal.
+        self.assertAlmostEqual(m["pe"], 30.0)
+        self.assertIsNone(m["peg"])
+
+    def test_roa_and_trailing_margins(self):
+        # TTM income 150, assets 2200; TTM revenue 1000, COGS 560,
+        # EBIT 200.
+        m = self.metrics()
+        self.assertAlmostEqual(m["roa"], 150 / 2200)
+        self.assertAlmostEqual(m["gross_margin"], 0.44)
+        self.assertAlmostEqual(m["op_margin"], 0.20)
+        self.assertAlmostEqual(m["net_margin"], 0.15)
+
+    def test_quick_current_interest_coverage(self):
+        # Current assets 500, inventory 120, current liabilities 300;
+        # TTM EBIT 200 over TTM interest 50.
+        m = self.metrics()
+        self.assertAlmostEqual(m["quick_ratio"], (500 - 120) / 300)
+        self.assertAlmostEqual(m["current_ratio"], 500 / 300)
+        self.assertAlmostEqual(m["interest_coverage"], 4.0)
+
+    def test_cagrs(self):
+        # Revenue 1000 vs 700 (3Y) and 500 (5Y); EPS 1.50 vs 1.00 (3Y)
+        # and 0.70 (5Y); FCF 200 vs prior TTM 170.
+        m = self.metrics()
+        self.assertAlmostEqual(m["rev_cagr_3y"], (1000 / 700) ** (1 / 3) - 1)
+        self.assertAlmostEqual(m["rev_cagr_5y"], (1000 / 500) ** (1 / 5) - 1)
+        self.assertAlmostEqual(m["eps_cagr_3y"], (1.5 / 1.0) ** (1 / 3) - 1)
+        self.assertAlmostEqual(m["eps_cagr_5y"], (1.5 / 0.7) ** (1 / 5) - 1)
+        self.assertAlmostEqual(m["fcf_growth"], 200 / 170 - 1)
+
+    def test_cagr_none_when_endpoint_missing(self):
+        f = fixture()
+        for concept in ("Revenues", "NetIncomeLoss"):
+            pts = f["facts"]["us-gaap"][concept]["units"]["USD"]
+            f["facts"]["us-gaap"][concept]["units"]["USD"] = [
+                p for p in pts if p["end"] != "2020-12-31"]
+        m = self.metrics(f)
+        self.assertIsNone(m["rev_cagr_5y"])
+        self.assertIsNone(m["eps_cagr_5y"])
+        self.assertAlmostEqual(m["rev_cagr_3y"], (1000 / 700) ** (1 / 3) - 1)
+        self.assertAlmostEqual(m["eps_cagr_3y"], (1.5 / 1.0) ** (1 / 3) - 1)
+
+    def test_negative_fcf_gives_no_price_fcf(self):
+        f = fixture()
+        capex = f["facts"]["us-gaap"]["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"]
+        for p in capex:
+            if p["form"] == "10-K" and p["end"] == "2025-12-31":
+                p["val"] = 400
+        m = self.metrics(f)
+        # TTM capex rises to 400, so FCF is -100: no P/FCF, and the
+        # (negative) FCF yield is reported as-is, not hidden.
+        self.assertAlmostEqual(m["fcf_ttm"], -100)
+        self.assertIsNone(m["pfcf"])
+        self.assertAlmostEqual(m["fcf_yield"], -100 / 3000)
 
 
 if __name__ == "__main__":
