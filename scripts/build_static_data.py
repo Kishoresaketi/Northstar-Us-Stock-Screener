@@ -214,6 +214,11 @@ def build_fundamentals_summary(tickers):
             "epsCagr3y": f.get("eps_cagr_3y"), "epsCagr5y": f.get("eps_cagr_5y"),
             "fcfGrowth": f.get("fcf_growth"), "fcfTtm": f.get("fcf_ttm"),
             "netDebt": f.get("net_debt"),
+            # Formula fields (batch 2j): trailing revenue and the share
+            # count, so "Revenue / Shares" works as a formula. They are
+            # not filter columns — see docs/phase2-screener-notes.md.
+            "revenueTtm": f.get("revenue_ttm"),
+            "shares": f.get("shares_outstanding"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
     return out

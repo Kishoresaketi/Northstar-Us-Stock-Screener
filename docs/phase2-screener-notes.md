@@ -330,3 +330,191 @@ columns, and included in CSV export.
   two rules on one field), rule moves (before target, last to front,
   self-drop, unknown target, unknown index).
 - Python suite: 177 tests OK. All 14 Node suites pass.
+
+## Batch 2j — live preview fixes (Dec 6, 2026)
+
+Fixes the 12 defects found by the live check of the Vercel preview
+for universe-expansion (Dec 6, 10:42-10:53 CST). All verified by the
+new tests below unless marked "live check owed".
+
+- **1. New metrics 0/517 coverage (headline)**: root cause was the
+  stale static summary (built Nov 17, 6 keys per ticker), not missing
+  source data — `data/financials/*.json` carry full annual (10 yrs) +
+  quarterly (12 qtrs) statements. New script
+  `scripts/regen_fundamentals.py` regenerates per-ticker
+  fundamentals + the summary from the on-disk financials + fresh
+  live Yahoo prices (no fresh 517-ticker EDGAR rebuild; the full
+  build now covers 5,530 tickers and must never be hand-run). It
+  mirrors `lib/edgar.metrics()` formulas exactly (strict 4-quarter
+  TTM windows, same guards incl. the pe<0.1 share-class guard),
+  recovers shares as old cap / old price, recomputes old fields with
+  a >2% drift self-check, and live-refreshes the 35 tickers whose
+  quarterly arrays are stale/empty (statements() anchors quarterly
+  rows on the revenue series, so when a filer's revenue concept stops
+  the whole array goes stale). Liquidity ratios use the latest
+  quarterly balance sheet (annual rows never carry curr_assets /
+  inventory / curr_liab; 424/517 have them at the latest quarter) —
+  a documented divergence from metrics(), which uses the latest
+  annual balance sheet. Quarterly capex is null for 153/517 (incl.
+  NVDA), so P/FCF, FCF yield, FCF growth stay null for those — a
+  statements() quarterly-parsing gap, not fixable from on-disk data;
+  the workflow rebuild may do better. Third run (after the fix-7
+  fields below): 517/517 live prices OK, 35 live-refreshed, drift
+  warnings 42 (all corrections of run-1's wrong stale-window values,
+  e.g. AKAM pe 77.7→40.46, HAL pe 267→13.09). Coverage now: ev 342,
+  ps 471, pfcf 328, fcf_yield 364, peg 281, roa 417, gross_margin 277,
+  op_margin 368, net_margin 416, quick_ratio 288, current_ratio 430,
+  interest_coverage 280, rev_cagr_3y 492, rev_cagr_5y 467,
+  eps_cagr_3y 388, eps_cagr_5y 334, fcf_growth 319, fcf_ttm 368,
+  net_debt 344, revenueTtm 475, shares 511. NVDA in the new summary:
+  cap $3.345T, pe 17.34, op margin 65.2%, net margin 63.7%, interest
+  coverage 426.7x — the screener/profile market-cap and P/E
+  disagreement is fixed by the same data. Data files changed:
+  `data/fundamentals/*.json` (517), `data/quotes/*.json` (517),
+  `data/fundamentals-summary.json` (1) = 1,035 files, ~2.5 MB.
+  `scripts/regen_fundamentals.py` has `--limit`, `--tickers`,
+  `--no-price-refresh`, `--dry-run`; a partial run never rebuilds
+  the summary (it would shrink it).
+- **2. Configure columns never opens**: the document-level click
+  handler closed the popover when the click target was not inside it
+  and had no `[data-popover-opener]` ancestor. The button handler
+  sets that attribute on the button, but openPopover calls
+  lucide.createIcons(), which replaces the icon-only button's `<i>`
+  with an `<svg>`, detaching the click target before the bubble-phase
+  document handler runs — closest() returns null, so the popover
+  opened and instantly closed in the same click. Fix: a
+  suppress-once flag set in openPopover, honored by the document
+  handler for that one click, cleared on a 0 ms timer so a later
+  click still closes. Verified by `tests/test_popover.js` (stub-DOM
+  test of the open/close sequence).
+- **3. Empty rule behaves as a "has a value" filter**: evalRule
+  checked `v == null` (missing value → false) before
+  `rule.value == null` (inert → true). Reordered so empty-value
+  rules return true first, top-level, inside groups, and under OR
+  (between with a null value2 too). missingAdvancedCounts already
+  filters to rules with value != null, so it stays consistent.
+- **4. Percentage rules are fractions with no label**: percent
+  fields (ROE, ROA, ROCE, growth, FCF yield, dividend yield,
+  margins, CAGRs, FCF growth, 1D change, ownership) store fractions
+  but the input took the number as typed. New pure helpers
+  `isPercentField`, `ruleValueForDisplay`, `ruleValueFromInput`,
+  `convertRuleValueForField` (PERCENT_FIELD_KEYS): the input now
+  takes percentages (50 means 50%), stores the fraction, displays
+  the stored value × 100 with a "%" placeholder/label, and converts
+  the stored value when the field changes so the displayed number
+  stays stable. Saved screens store fractions, so old screens keep
+  working.
+- **5. Advanced pill clear is flaky**: renderRows() calls
+  renderPills(), so every refilter replaces the pills' innerHTML.
+  A pill click right after editing a rule value lost the race: the
+  input's blur fires 'change' → immediate refilter → pills
+  re-rendered between mousedown and click, so the click target
+  became the container. Fix: the advanced value/value2 'change'
+  handlers and the peMin/peMax 'change' handler now use the
+  debounced 300 ms refilter instead of an immediate one, so the
+  re-render lands after the click. (The peMin/peMax input debounce
+  already scheduled the refilter; the change handler only resets the
+  preset select now.)
+- **6. Nested group box overflows the filter panel**: the panel is a
+  grid, so every level needs min-width:0. Added to styles.css:
+  `#advancedFilters{min-width:0}`, `.adv-group{min-width:0;
+  max-width:100%}`, `.adv-group-head{flex-wrap:wrap}`, head and
+  rule selects max-width:100%.
+- **7. Formula field names are internal only**: parseFormula now
+  runs the expression through `normalizeFormulaExpr`, which maps 34
+  friendly aliases to internal keys (longest first, case-insensitive,
+  word-boundary — "Revenue CAGR 3Y" beats "Revenue", "FCF yield"
+  beats "FCF", and internal keys like pegNum are never rewritten
+  because there is no word boundary inside them). New summary fields
+  `revenueTtm` + `shares` (build_static_data
+  .build_fundamentals_summary, regen compute_metrics, and
+  lib/edgar.metrics() return — so the workflow rebuild stays
+  canonical) feed loadSummary's `revenueTtmNum`/`sharesNum`;
+  validFormulaFields() adds those two plus `epsNum`/`bvNum` (real
+  stock fields, populated from the summary, used by the P/B
+  predefined screen — but not columns). The formula-only fields stay
+  out of CSV_COLUMNS on purpose: adding them would grow the sort
+  menu and the column list past the 28-key contract. The formula UI
+  has a field picker (every friendly name) + Insert button, and the
+  note now says friendly names work. Live check owed: type
+  "Revenue / Shares" in the preview.
+- **8. Empty white box top-right on every page**: fixes.css
+  `.popover{...display:grid...}` overrode the `hidden` attribute
+  (author display beats UA display:none), so the emptied popover
+  (closePopover sets innerHTML='' + hidden=true) rendered as a white
+  box at top:72px right:20px — the exact observed box. Added
+  `.popover[hidden]{display:none}` and `.toast[hidden]{display:none}`
+  (same pattern as the existing `.chart-loading[hidden]` rule).
+- **9. Reload always returns to Home**: showView now writes the view
+  to the URL via history.replaceState ('' for home, '#screener' etc.
+  for the 5 main views); openProfile sets '#profile-TICKER' after
+  showView('profile'); the profile back button now calls
+  showView('screener') instead of toggling hidden directly; a pure
+  `viewFromHash` parser + `restoreViewFromHash()` (called at the end
+  of profile.js, which loads after app.js) + a hashchange listener
+  restore the view on load. Filter-state persistence is NOT done
+  (bonus, not required). Live check owed: reload on #screener and on
+  a #profile-TICKER URL.
+- **10. Applying a predefined screen resets the sort**: applyPreset
+  passed `sort: preset.sort` into applyScreenState. It now passes the
+  current sort (`${sortKey}-${sortDir}`) and the sort field was
+  removed from all 6 preset definitions. Presets change filters, not
+  sort.
+- **11. Ownership "Loading…" stuck**: loadOwnership only ran when an
+  ownership filter changed or a saved screen applied one — on a plain
+  profile visit it never started. It is now called eagerly once the
+  summary loads, and its fetch has a 15 s AbortController timeout so
+  a hung fetch reaches the existing catch (error text) instead of
+  sitting on "Loading…". profile.js loadShareholding's two fetches
+  (shareholding.json, top-holders.json) got the same 15 s timeout.
+- **12. "Loading price history…" lingers on the chart**: loadChart
+  showed the loader at the start of every call including the 60 s
+  interval refresh (live mode only), so a background refetch
+  overlaid the loader on the already-rendered chart. loadChart now
+  takes `{ silent }`: the interval calls it silent (no loader, errors
+  swallowed, old chart kept); the initial load and range-switch
+  clicks keep the loader. The chart fetch also races a 20 s timeout
+  so a hung initial fetch shows the error text instead of "Loading…"
+  forever.
+- **Mobile (code-verify only)**: #mobileFiltersBtn (index.html:191,
+  aria-controls="filtersPanel") toggles .open on #filtersPanel +
+  #scrim with aria-expanded (app.js:1327-1344); scrim click, Escape,
+  resize > 800px, filter apply (scrolls to results), and every
+  showView call all close the drawer; .mobile-nav buttons carry
+  data-view home/screener/watchlists/portfolio/discover and call
+  showView (app.js:2345), which toggles .active and hides ALL other
+  views. The button has text ("Filters") as well as an icon, so the
+  fix-2 detachment issue does not apply to it. Live phone check
+  still owed (cloud browser cannot narrow to ~390px).
+- **Cache busts**: app.js v=15, profile.js v=17, styles.css v=8,
+  fixes.css v=3. test_profile_topholders.js pinned version updated
+  to v=17 (it was the only suite failing after the bump; the failure
+  was the stale pin, not a regression).
+
+## Tests
+
+- `tests/test_screener_filters.js` now **557 checks** (was 468):
+  fix 3 (empty rule inert top-level / in AND group / in OR group /
+  between with null value2; valued rule still excludes), fix 4
+  (percent field detection, input→fraction, display→percent,
+  field-switch conversion, ROE > 50 end to end), fix 7 (alias
+  mapping incl. longest-first, case-insensitivity, internal keys
+  untouched, "Revenue / Shares" evaluates, 34 aliases each mapping
+  to a real field), fix 8 (fixes.css hides hidden popover/toast),
+  fix 9 (viewFromHash for all views + profile tickers + empty/
+  unknown hashes), fix 10 (no preset carries a sort key). The old
+  preset-sort check was removed (presets no longer carry sort).
+- New `tests/test_popover.js` — **14 checks**: stub-DOM test of the
+  fix-2 open/close sequence (opening click does not close, later
+  outside click closes, inside/opener clicks do not close) and the
+  fix-5 debounce (debounced set does not refilter synchronously,
+  immediate set does, plus the change-handler wiring pins).
+- New `tests/test_regen_fundamentals.py` — **8 tests**: NVDA fixture
+  margins (~0.652 / ~0.637 / ~0.747), CAGRs (~1.0005 / ~0.4123),
+  interest coverage (~426.7), revenue_ttm > $100B and shares > 10B,
+  old fields recomputed within 5% of the pre-regen values, shares
+  recovered as old cap / old price, quarter sort + dedupe, BF_B/BRK_B
+  ticker mapping.
+- Python suite: **185 tests OK** (was 177). All 15 Node suites pass
+  (the 14 from batch 2i plus test_popover.js); test_screener_filters
+  557, test_profile_topholders 4679 (after the v=17 pin fix).

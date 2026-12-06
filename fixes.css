@@ -1,4 +1,9 @@
 .chart-loading[hidden]{display:none!important}
+/* Batch 2j: an author display rule beats the UA's [hidden] display:none,
+   so an emptied popover (innerHTML '' + hidden) still rendered as a
+   white box at top-right on every page. The same for the toast. */
+.popover[hidden]{display:none}
+.toast[hidden]{display:none}
 /* Phase 2: popovers, toast, views, filter notes */
 .popover{position:fixed;top:72px;right:20px;width:330px;max-width:calc(100vw - 40px);max-height:calc(100vh - 100px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(17,35,27,.18);padding:16px;z-index:6;display:grid;gap:10px}
 .popover h3{margin:0;font-size:14px}

@@ -63,9 +63,21 @@ let topHoldersData = null;
 let topHoldersLoaded = false;
 async function loadShareholding(symbol) {
   const note = document.querySelector('#shareholdingNote');
+  // A hung fetch left the ownership tables empty with no error state
+  // (batch 2j): each fetch gets a 15 s timeout so it reaches the
+  // error path instead of hanging on "Loading…".
+  const fetchWithTimeout = async (url) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    try {
+      return await fetch(url, { cache: 'no-store', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
   try {
     if (!shareholdingLoaded) {
-      const response = await fetch('data/shareholding.json', { cache: 'no-store' });
+      const response = await fetchWithTimeout('data/shareholding.json');
       if (!response.ok) throw new Error('shareholding unavailable');
       shareholdingData = await response.json();
       shareholdingLoaded = true;
@@ -81,7 +93,7 @@ async function loadShareholding(symbol) {
     let topEntry = null;
     try {
       if (!topHoldersLoaded) {
-        const topResponse = await fetch('data/top-holders.json', { cache: 'no-store' });
+        const topResponse = await fetchWithTimeout('data/top-holders.json');
         if (!topResponse.ok) throw new Error('top holders unavailable');
         topHoldersData = await topResponse.json();
         topHoldersLoaded = true;
@@ -873,11 +885,20 @@ function renderFinancialsUnavailable(message) {
     if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
   });
 }
-async function loadChart(range) {
+async function loadChart(range, opts = {}) {
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
-  loading.hidden = false; loading.textContent = 'Loading price history...';
+  // Silent background refetches (the 60 s interval in live mode) must
+  // not show the loader over the already-rendered chart (batch 2j):
+  // the old code showed it on every call and a slow fetch left
+  // "Loading price history…" on top of the chart. A hung fetch is
+  // also timed out (20 s) so the initial load cannot sit on the
+  // loader forever.
+  if (!opts.silent) { loading.hidden = false; loading.textContent = 'Loading price history...'; }
   try {
-    const data = await NorthstarAPI.chart(profileSymbol, range);
+    const data = await Promise.race([
+      NorthstarAPI.chart(profileSymbol, range),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Chart request timed out')), 20000)),
+    ]);
     const { points } = data;
     const cell = document.querySelector('#metric52w');
     if (cell && data.fiftyTwoWeekHigh != null && data.fiftyTwoWeekLow != null) {
@@ -921,7 +942,10 @@ async function loadChart(range) {
     }
     loading.hidden = true;
   } catch (error) {
-    loading.textContent = 'Price history unavailable right now.';
+    // In silent mode the loader was never shown, so a failed background
+    // refetch must not surface an error over the good chart — the old
+    // chart stays and the next interval retries.
+    if (!opts.silent) loading.textContent = 'Price history unavailable right now.';
   }
 }
 // 50/200-day moving averages of the share price. A value is the mean of
@@ -981,7 +1005,7 @@ function startProfileRefresh() {
   // same file — the quote still refreshes from the rebuilt data.
   profileTimer = setInterval(() => {
     refreshProfileQuote();
-    if (!NorthstarAPI.staticMode) loadChart(profileRange);
+    if (!NorthstarAPI.staticMode) loadChart(profileRange, { silent: true });
   }, 60000);
 }
 function stopProfileRefresh() {
@@ -990,6 +1014,9 @@ function stopProfileRefresh() {
 window.openProfile = async function(symbol, section) {
   profileSymbol = symbol; ma50Value = null; ma200Value = null; const profile = profileFor(symbol); const stock = stocks.find(item => item.ticker === symbol);
   document.querySelector('#detailDrawer')?.classList.remove('open'); document.querySelector('#scrim').classList.remove('open'); showView('profile');
+  // Persist the profile in the URL (batch 2j): showView wrote
+  // #profile, the ticker makes a reload restore this profile.
+  history.replaceState(null, '', `${location.pathname}${location.search}#profile-${symbol}`);
   profileInitial.textContent = symbol[0]; profileName.textContent = profile.name; profileTicker.textContent = `${symbol} · ${profile.sector}`; chartTitle.textContent = `${symbol} share price`;
   syncFollowButton(symbol);
   if (stock) { profilePrice.textContent = stock.price; profileChange.textContent = stock.change; profileChange.className = stock.change.startsWith('-') ? 'negative' : 'positive'; }
@@ -1125,7 +1152,7 @@ document.querySelector('#companyNav').addEventListener('click', event => {
   document.querySelectorAll('#companyNav a').forEach(a => a.classList.remove('active'));
   link.classList.add('active');
 });
-document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); profileMain.hidden = true; document.querySelector('#screenerMain').hidden = false; });
+document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); showView('screener'); });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });
 document.querySelector('#profitPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !profitData) return; renderProfit(button.dataset.period); });
 document.querySelector('#balancePeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderBalance(button.dataset.period); });
@@ -1139,3 +1166,7 @@ document.querySelectorAll('.holder-group-head').forEach(button => button.addEven
   document.querySelectorAll('.holder-group.open').forEach(other => { other.classList.remove('open'); other.querySelector('.holder-group-head').setAttribute('aria-expanded', 'false'); });
   if (willOpen) { group.classList.add('open'); button.setAttribute('aria-expanded', 'true'); }
 }));
+// Restore the view from the URL on load (batch 2j): a reload on
+// #screener, #watchlists, #portfolio, #discover or #profile-TICKER
+// returns to that view instead of always landing on Home.
+restoreViewFromHash();

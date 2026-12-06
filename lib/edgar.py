@@ -1039,6 +1039,7 @@ def metrics(symbol, price=None):
             "dividend_yield": None,
             "period_label": period_label,
             "fcf_ttm": fcf_ttm,
+            "revenue_ttm": ttm_revenue,
             "shares_outstanding": None,
             "net_debt": net_debt,
             # Share-derived figures are not credible on this path (see
@@ -1077,6 +1078,7 @@ def metrics(symbol, price=None):
         "dividend_yield": dividend_yield,
         "period_label": period_label,
         "fcf_ttm": fcf_ttm,
+        "revenue_ttm": ttm_revenue,
         "shares_outstanding": shares,
         "net_debt": net_debt,
         "ev": ev,

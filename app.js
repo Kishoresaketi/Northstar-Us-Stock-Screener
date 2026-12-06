@@ -79,6 +79,9 @@ async function loadSummary() {
       stock.revCagr3yNum = v.revCagr3y ?? null; stock.revCagr5yNum = v.revCagr5y ?? null;
       stock.epsCagr3yNum = v.epsCagr3y ?? null; stock.epsCagr5yNum = v.epsCagr5y ?? null;
       stock.fcfGrowthNum = v.fcfGrowth ?? null; stock.fcfTtmNum = v.fcfTtm ?? null; stock.netDebtNum = v.netDebt ?? null;
+      // Formula-only fields (batch 2j): trailing revenue and the share
+      // count, so "Revenue / Shares" works. Not filter columns.
+      stock.revenueTtmNum = v.revenueTtm ?? null; stock.sharesNum = v.shares ?? null;
       if (stock.divYieldNum != null) divYieldCount += 1;
       // Show the summary values at once; the live refresh corrects price/change.
       if (stock.cap === '—') stock.cap = fmtCap(v.cap);
@@ -146,6 +149,11 @@ async function loadSummary() {
     if (state) state.textContent = `Fundamentals from latest SEC filings (TTM)${summaryAsOf ? ` · Summary ${summaryAsOf}` : ''} · Prices delayed · Yahoo Finance`;
     renderBreadth();
     renderRows();
+    // Load ownership eagerly once the summary is in (batch 2j): the
+    // note promises "Loading ownership data…" but loadOwnership only
+    // ran when an ownership filter changed or a saved screen applied
+    // one, so on a plain profile visit it never started.
+    loadOwnership();
   } catch (error) {
     /* without the summary, filters/sort use only the loaded page's values */
   }
@@ -572,7 +580,7 @@ async function loadUniverse() {
       evNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roaNum: null,
       grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null,
       interestCoverageNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null,
-      fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null,
+      fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, revenueTtmNum: null, sharesNum: null,
       ev: '—', ps: '—', pfcf: '—', fcfYield: '—', peg: '—', roa: '—', grossMargin: '—', opMargin: '—',
       netMargin: '—', quickRatio: '—', currentRatio: '—', interestCoverage: '—', revCagr3y: '—', revCagr5y: '—',
       epsCagr3y: '—', epsCagr5y: '—', fcfGrowth: '—', fcfTtm: '—', netDebt: '—',
@@ -613,10 +621,14 @@ function emptyAdvancedGroup() { return { type: 'group', op: 'and', children: [] 
 let advancedRoot = emptyAdvancedGroup();
 function evalRule(stock, rule) {
   if (!rule || rule.type !== 'rule') return false;
-  const v = stock[rule.field];
-  if (v == null) return false;
+  // A rule with no value entered is inert (no constraint yet). This
+  // check comes first: the old order tested the stock's value first,
+  // so an empty P/E rule excluded every company missing P/E and the
+  // count dropped to the P/E coverage (batch 2j).
   if (rule.value == null) return true;
   if (rule.op === 'between' && rule.value2 == null) return true;
+  const v = stock[rule.field];
+  if (v == null) return false;
   switch (rule.op) {
     case '>': return v > rule.value;
     case '>=': return v >= rule.value;
@@ -703,11 +715,43 @@ function moveChildInGroup(children, fromIdx, toIdx) {
 // parser, then an evaluator. A missing value or division by zero gives
 // null, never a guess and never Infinity. Unknown fields are rejected
 // at parse time, so a formula can only name a real summary field.
+// Friendly field names for formulas (batch 2j): the parser accepts
+// the display names as well as the internal keys, so "Revenue /
+// Shares" works. Longest first — "Revenue CAGR 3Y" must win over
+// "Revenue", "FCF yield" over "FCF". Matched case-insensitively on
+// word boundaries, so an internal key like pegNum is never rewritten
+// (there is no word boundary inside it).
+const FORMULA_FIELD_ALIASES = [
+  ['Institutional ownership', 'instPct'], ['Insider ownership', 'insiderPct'],
+  ['Interest coverage', 'interestCoverageNum'], ['Revenue CAGR 3Y', 'revCagr3yNum'],
+  ['Revenue CAGR 5Y', 'revCagr5yNum'], ['Revenue growth', 'growthNum'],
+  ['EPS CAGR 3Y', 'epsCagr3yNum'], ['EPS CAGR 5Y', 'epsCagr5yNum'],
+  ['Gross margin', 'grossMarginNum'], ['Operating margin', 'opMarginNum'],
+  ['Net margin', 'netMarginNum'], ['Quick ratio', 'quickRatioNum'],
+  ['Current ratio', 'currentRatioNum'], ['Dividend yield', 'divYieldNum'],
+  ['Debt / equity', 'debtNum'], ['Enterprise value', 'evNum'],
+  ['FCF yield', 'fcfYieldNum'], ['FCF growth', 'fcfGrowthNum'],
+  ['Market cap', 'capNum'], ['1D change', 'changeNum'],
+  ['Revenue', 'revenueTtmNum'], ['Shares', 'sharesNum'],
+  ['Price', 'priceNum'], ['P/E', 'peNum'], ['P/S', 'psNum'],
+  ['P/FCF', 'pfcfNum'], ['FCF', 'fcfTtmNum'], ['PEG', 'pegNum'],
+  ['ROE', 'roeNum'], ['ROA', 'roaNum'], ['ROCE', 'roceNum'],
+  ['Score', 'scoreNum'], ['EPS', 'epsNum'], ['Book value', 'bvNum'],
+];
+function normalizeFormulaExpr(expr) {
+  let out = String(expr || '');
+  const byLength = [...FORMULA_FIELD_ALIASES].sort((a, b) => b[0].length - a[0].length);
+  for (const [alias, internal] of byLength) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), internal);
+  }
+  return out;
+}
 function parseFormula(expr, validFields) {
   const tokens = [];
   const re = /\s*([A-Za-z][A-Za-z0-9]*|\d+(?:\.\d+)?|\.\d+|[+\-*/()])/y;
   let pos = 0;
-  const text = String(expr || '');
+  const text = normalizeFormulaExpr(expr);
   while (pos < text.length) {
     re.lastIndex = pos;
     const m = re.exec(text);
@@ -975,16 +1019,19 @@ function exportResultsXlsx() {
 // A preset resets every other filter to its neutral value, so applying
 // one always means exactly what its description says.
 const PRESET_SCREENS = [
-  { id: 'high-growth', name: 'High growth', description: 'Revenue growth over 20%, revenue CAGR 3Y over 20%, EPS CAGR 3Y over 10%.', filters: { growth: '20', revCagr3y: '20', epsCagr3y: '10' }, sort: 'growth-desc' },
-  { id: 'undervalued-growth', name: 'Undervalued growth', description: 'PEG under 1, revenue growth over 10%, ROE over 15%.', filters: { peg: '1', growth: '10', roe: '15' }, sort: 'peg-asc' },
-  { id: 'quality-compounders', name: 'High-quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' }, sort: 'roe-desc' },
-  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' }, sort: 'cap-desc' },
-  { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' }, sort: 'fcfYield-desc' },
-  { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' }, sort: 'debt-asc' },
+  { id: 'high-growth', name: 'High growth', description: 'Revenue growth over 20%, revenue CAGR 3Y over 20%, EPS CAGR 3Y over 10%.', filters: { growth: '20', revCagr3y: '20', epsCagr3y: '10' } },
+  { id: 'undervalued-growth', name: 'Undervalued growth', description: 'PEG under 1, revenue growth over 10%, ROE over 15%.', filters: { peg: '1', growth: '10', roe: '15' } },
+  { id: 'quality-compounders', name: 'High-quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' } },
+  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' } },
+  { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' } },
+  { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' } },
 ];
 const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: { type: 'group', op: 'and', children: [] } };
 function applyPreset(preset) {
-  applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: preset.sort, sector: 'all', query: '' });
+  // Preserve the current sort (batch 2j): a preset changes the
+  // filters, not the sort. The old code took sort from the preset and
+  // reset the table to Market cap down on every apply.
+  applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: `${sortKey}-${sortDir}`, sector: 'all', query: '' });
 }
 
 function currentPageStocks() {
@@ -1491,12 +1538,22 @@ function showToast(message) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3000);
 }
 function closePopover() { popoverEl.hidden = true; popoverEl.innerHTML = ''; }
+// The click that opens a popover is still bubbling when the document
+// handler below runs. lucide.createIcons() replaces the icon inside
+// the opener button, detaching the click target, so the handler would
+// see no opener and close the popover in the same click (batch 2j:
+// Configure columns never opened). Skip exactly that one click; the
+// timer clears the flag right after, so a later click still closes.
+let popoverSuppressClose = false;
 function openPopover(html) {
   popoverEl.innerHTML = html;
   popoverEl.hidden = false;
+  popoverSuppressClose = true;
+  setTimeout(() => { popoverSuppressClose = false; }, 0);
   lucide.createIcons();
 }
 document.addEventListener('click', event => {
+  if (popoverSuppressClose) { popoverSuppressClose = false; return; }
   if (!popoverEl.hidden && !popoverEl.contains(event.target) && !event.target.closest('[data-popover-opener]')) closePopover();
 });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
@@ -1508,7 +1565,17 @@ const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market 
 // the list with its error but gets no column, so bad data never breaks
 // the table. Columns are rebuilt by refreshFormulas().
 let customFormulas = lsGet(LS_KEYS.formulas, []);
-function validFormulaFields() { return new Set(ADVANCED_FIELDS.map(([key]) => key)); }
+function validFormulaFields() {
+  // The 31 advanced fields plus the formula-only fields (batch 2j):
+  // trailing revenue, the share count, EPS (TTM) and book value per
+  // share. epsNum/bvNum are real stock fields (populated from the
+  // summary, used by the P/B predefined screen) but not columns.
+  // The formula-only fields stay out of CSV_COLUMNS on purpose —
+  // adding them there would grow the sort menu and the column list,
+  // which the 28-key sort/column contract in
+  // docs/phase2-screener-notes.md forbids.
+  return new Set([...ADVANCED_FIELDS.map(([key]) => key), 'revenueTtmNum', 'sharesNum', 'epsNum', 'bvNum']);
+}
 function parseCustomFormula(formula) {
   const parsed = parseFormula(formula.expr, validFormulaFields());
   return parsed.ok ? { ...formula, ast: parsed.ast, error: null } : { ...formula, ast: null, error: parsed.error };
@@ -1607,7 +1674,12 @@ popoverEl.addEventListener('click', event => {
 let peTimer = null;
 ['#peMin', '#peMax'].forEach(selector => {
   document.querySelector(selector).addEventListener('input', () => { clearTimeout(peTimer); peTimer = setTimeout(refilter, 300); });
-  document.querySelector(selector).addEventListener('change', () => { resetPresetSelect(); refilter(); });
+  // No immediate refilter on change: it fires on blur, and a click on
+  // a filter pill lands between mousedown and click — an immediate
+  // refilter re-renders the pills in that gap and swallows the click
+  // (batch 2j, same race as the advanced value inputs). The input
+  // debounce above still refilters 300 ms after the last keystroke.
+  document.querySelector(selector).addEventListener('change', () => { resetPresetSelect(); });
 });
 ['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn', '#roce', '#debt', '#score', '#peg', '#ps', '#pfcf', '#fcfYield', '#roa', '#grossMargin', '#opMargin', '#netMargin', '#quickRatio', '#currentRatio', '#interestCoverage', '#revCagr3y', '#revCagr5y', '#epsCagr3y', '#epsCagr5y', '#fcfGrowth'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', () => {
@@ -1654,6 +1726,30 @@ function renderAdvancedGroup(group, path, depth) {
   const addGroupBtn = depth < 2 ? `<button class="button button-quiet" type="button" data-adv-add-group="${path}">+ Group</button>` : '';
   return `<div class="adv-group"><div class="adv-group-head"><label>Match <select data-adv-group-op="${path}" aria-label="Match all or any">${opOptions}</select></label>${removeBtn}</div>${children}<div class="adv-actions"><button class="button button-quiet" type="button" data-adv-add-rule="${path}">+ Rule</button>${addGroupBtn}</div></div>`;
 }
+// Percentage fields in the Advanced builder (batch 2j): the stored
+// value is a fraction (0.5 = 50%) but the user types a percentage
+// (50). These helpers are the only place the conversion happens, so
+// the stored tree, saved screens and evaluation all stay in fractions
+// while the input and the display show percent. A field that is not
+// listed here takes the number as typed.
+const PERCENT_FIELD_KEYS = ['changeNum', 'roeNum', 'roaNum', 'roceNum', 'growthNum', 'fcfYieldNum', 'divYieldNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'instPct', 'insiderPct'];
+function isPercentField(field) { return PERCENT_FIELD_KEYS.includes(field); }
+function ruleValueForDisplay(field, value) {
+  if (value == null) return '';
+  if (!isPercentField(field)) return String(value);
+  return String(Math.round(value * 100 * 10000) / 10000);
+}
+function ruleValueFromInput(field, raw) {
+  const parsed = parseFloat(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return isPercentField(field) ? parsed / 100 : parsed;
+}
+function convertRuleValueForField(value, fromField, toField) {
+  if (value == null) return null;
+  if (isPercentField(fromField) && !isPercentField(toField)) return value * 100;
+  if (!isPercentField(fromField) && isPercentField(toField)) return value / 100;
+  return value;
+}
 function renderAdvancedRule(rule, path) {
   const options = advancedFieldOptions(formulaColumns());
   const known = options.some(([key]) => key === rule.field);
@@ -1661,8 +1757,9 @@ function renderAdvancedRule(rule, path) {
     + (known ? '' : `<option value="${escapeHtml(rule.field)}" selected disabled>${rule.field.startsWith('formula:') ? 'Deleted formula' : escapeHtml(rule.field)}</option>`);
   const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
   const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
-  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="Max" value="${rule.value2 ?? ''}" aria-label="Maximum value" />` : '';
-  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="Value" value="${rule.value ?? ''}" aria-label="Value" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+  const pct = isPercentField(rule.field);
+  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="${pct ? 'Max %' : 'Max'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value2))}" aria-label="${pct ? 'Maximum value, in percent' : 'Maximum value'}" />` : '';
+  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="${pct ? 'Value %' : 'Value'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value))}" aria-label="${pct ? 'Value, in percent' : 'Value'}" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
 }
 function renderAdvancedFilters() {
   const container = document.querySelector('#advancedFilters');
@@ -1680,8 +1777,7 @@ let advTimer = null;
 function setAdvancedValue(path, key, raw, debounce) {
   const rule = advancedNodeAtPath(path);
   if (!rule) return;
-  const parsed = parseFloat(raw);
-  rule[key] = Number.isFinite(parsed) ? parsed : null;
+  rule[key] = ruleValueFromInput(rule.field, raw);
   resetPresetSelect();
   if (debounce) { clearTimeout(advTimer); advTimer = setTimeout(refilter, 300); }
   else refilter();
@@ -1702,13 +1798,19 @@ if (advContainer) {
     const groupOp = event.target.closest('[data-adv-group-op]');
     if (groupOp) { const group = advancedNodeAtPath(groupOp.dataset.advGroupOp); if (group) { group.op = groupOp.value; resetPresetSelect(); refilter(); } return; }
     const field = event.target.closest('[data-adv-field]');
-    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { rule.field = field.value; resetPresetSelect(); refilter(); } return; }
+    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { const fromField = rule.field; rule.field = field.value; rule.value = convertRuleValueForField(rule.value, fromField, rule.field); rule.value2 = convertRuleValueForField(rule.value2, fromField, rule.field); const row = field.closest('[data-adv-rule]'); if (row) { const vInput = row.querySelector('[data-adv-value]'); if (vInput) vInput.value = ruleValueForDisplay(rule.field, rule.value); const v2Input = row.querySelector('[data-adv-value2]'); if (v2Input) v2Input.value = ruleValueForDisplay(rule.field, rule.value2); } resetPresetSelect(); refilter(); } return; }
     const opRule = event.target.closest('[data-adv-op-rule]');
     if (opRule) { const rule = advancedNodeAtPath(opRule.dataset.advOpRule); if (rule) { rule.op = opRule.value; renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
     const value = event.target.closest('[data-adv-value]');
-    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, false); return; }
+    // Debounced, not immediate: the change fires on blur, and a click
+    // on a filter pill lands between mousedown and click. An immediate
+    // refilter here re-renders the pills in that gap, detaching the
+    // button under the mouse, so the first click on the pill did
+    // nothing (batch 2j). The input handler already debounces, so the
+    // refilter still lands 300 ms after the last keystroke.
+    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, true); return; }
     const value2 = event.target.closest('[data-adv-value2]');
-    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, false); }
+    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, true); }
   });
   advContainer.addEventListener('input', event => {
     const value = event.target.closest('[data-adv-value]');
@@ -1826,6 +1928,23 @@ document.querySelector('#addFormulaBtn').addEventListener('click', () => {
   refreshFormulas();
   showToast(`Formula "${finalName}" added. Turn it on in Configure columns to see it.`);
 });
+// Formula field picker (batch 2j): every friendly name, so a formula
+// can be built without guessing internal keys. The picker inserts the
+// friendly name, which normalizeFormulaExpr maps to the field key.
+(function initFormulaFieldPicker() {
+  const picker = document.querySelector('#formulaFieldPicker');
+  if (!picker) return;
+  picker.innerHTML = FORMULA_FIELD_ALIASES.map(([alias]) => `<option value="${escapeHtml(alias)}">${escapeHtml(alias)}</option>`).join('');
+})();
+document.querySelector('#insertFormulaField').addEventListener('click', () => {
+  const picker = document.querySelector('#formulaFieldPicker');
+  const exprInput = document.querySelector('#formulaExprInput');
+  if (!picker || !exprInput) return;
+  const alias = picker.value;
+  const cur = exprInput.value;
+  exprInput.value = cur + (cur && !/[\s(+\-*/]$/.test(cur) ? ' ' : '') + alias + ' ';
+  exprInput.focus();
+});
 document.querySelector('#formulaList').addEventListener('click', event => {
   const del = event.target.closest('[data-delete-formula]');
   if (!del) return;
@@ -1867,7 +1986,17 @@ async function loadOwnership() {
   if (ownershipLoaded || ownershipLoading) return;
   ownershipLoading = true;
   try {
-    const response = await fetch('data/top-holders.json', { cache: 'default' });
+    // A hung fetch left the note on "Loading ownership data…" with no
+    // error and no retry (batch 2j): 15 s, then the catch below shows
+    // the error state instead.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch('data/top-holders.json', { cache: 'default', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     if (!response.ok) throw new Error(`Ownership data unavailable: ${response.status}`);
     const data = await response.json();
     ownershipQuarter = data.label || data.quarter || '';
@@ -2178,8 +2307,32 @@ function showView(name) {
   if (name === 'watchlists') renderWatchlist();
   if (name === 'portfolio') renderPortfolio();
   if (name === 'discover') renderDiscover();
+  // Persist the view in the URL so a reload restores it (batch 2j).
+  // replaceState, not location.hash: switching views must not fill the
+  // Back-button history. A profile overwrites this with
+  // #profile-TICKER in openProfile (profile.js).
+  const hash = name === 'home' ? '' : `#${name}`;
+  history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   window.scrollTo(0, 0);
 }
+// Pure: the view a URL hash restores (batch 2j). Returns { view } for a
+// main view, { profile: ticker } for a profile, or null for home or an
+// unknown hash.
+function viewFromHash(hash) {
+  const raw = String(hash || '').replace(/^#/, '');
+  if (!raw) return null;
+  if (['screener', 'watchlists', 'portfolio', 'discover'].includes(raw)) return { view: raw };
+  const m = raw.match(/^profile-([A-Za-z0-9.\-]+)$/);
+  if (m) return { profile: m[1].toUpperCase() };
+  return null;
+}
+function restoreViewFromHash() {
+  const parsed = viewFromHash(location.hash);
+  if (!parsed) return;
+  if (parsed.view) showView(parsed.view);
+  else if (parsed.profile && window.openProfile) window.openProfile(parsed.profile);
+}
+window.addEventListener('hashchange', restoreViewFromHash);
 document.querySelector('#navHome').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#navScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
 document.querySelector('#navWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });

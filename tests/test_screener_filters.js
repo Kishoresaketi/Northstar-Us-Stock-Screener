@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup', 'isPercentField', 'ruleValueForDisplay', 'ruleValueFromInput', 'convertRuleValueForField', 'normalizeFormulaExpr', 'viewFromHash']) {
   eval(extract(name));
 }
 
@@ -71,6 +71,8 @@ function extractArrayLiteral(name) {
 const MISSING_GROUPS = eval('(' + extractArrayLiteral('MISSING_GROUPS') + ')');
 const CSV_COLUMNS = eval('(' + extractArrayLiteral('CSV_COLUMNS') + ')');
 const PRESET_SCREENS = eval('(' + extractArrayLiteral('PRESET_SCREENS') + ')');
+const PERCENT_FIELD_KEYS = eval('(' + extractArrayLiteral('PERCENT_FIELD_KEYS') + ')');
+const FORMULA_FIELD_ALIASES = eval('(' + extractArrayLiteral('FORMULA_FIELD_ALIASES') + ')');
 const PRESET_FILTER_DEFAULTS = eval('(' + extractObjectLiteral('PRESET_FILTER_DEFAULTS') + ')');
 const FILTER_RESETS = eval('(' + extractObjectLiteral('FILTER_RESETS') + ')');
 
@@ -282,7 +284,8 @@ for (const preset of PRESET_SCREENS) {
   for (const key of Object.keys(preset.filters)) {
     check(key in PRESET_FILTER_DEFAULTS, true, `preset ${preset.id} uses a known filter key (${key})`);
   }
-  check(typeof SORT_NUM[preset.sort.split('-')[0]], 'string', `preset ${preset.id} sorts by a known key`);
+  // Batch 2j: presets carry no sort any more — applying one preserves
+  // the current sort, so there is no sort key to validate here.
   check(passesFilters(generous, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), true, `generous stock passes preset ${preset.id}`);
   check(passesFilters(bare, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), false, `stock with missing values fails preset ${preset.id}`);
 }
@@ -503,5 +506,87 @@ check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 2, 0)), JSON.stringify(['
 check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 1, 1)), JSON.stringify(['a', 'b', 'c']), 'dropping a rule on itself changes nothing');
 check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 0, 9)), JSON.stringify(['b', 'c', 'a']), 'dropping on an unknown target moves to the end');
 check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 5, 0)), JSON.stringify(['a', 'b', 'c']), 'an unknown dragged index changes nothing');
+
+// --- Batch 2j, fix 3: an empty rule is inert everywhere ---
+const emptyRule = { type: 'rule', field: 'peNum', op: '>', value: null };
+check(evalRule(stock({ peNum: null }), emptyRule), true, 'empty rule passes a stock missing the value');
+check(evalRule(stock({ peNum: 5 }), emptyRule), true, 'empty rule passes a stock with the value');
+check(evalFilterGroup(stock({ peNum: null }), { type: 'group', op: 'and', children: [emptyRule] }), true, 'empty rule inside an AND group is inert');
+check(evalFilterGroup(stock({ peNum: null }), { type: 'group', op: 'or', children: [emptyRule, { type: 'rule', field: 'roeNum', op: '>', value: 0.9 }] }), true, 'empty rule inside an OR group is inert');
+check(evalRule(stock({ peNum: null }), { type: 'rule', field: 'peNum', op: 'between', value: 10, value2: null }), true, 'a between rule with no second value is inert');
+check(evalRule(stock({ peNum: null }), { type: 'rule', field: 'peNum', op: '>', value: 10 }), false, 'a valued rule still excludes a stock missing the value');
+
+// --- Batch 2j, fix 4: percentage rules are typed as percent, stored as fractions ---
+check(isPercentField('roeNum'), true, 'ROE is a percent field');
+check(isPercentField('peNum'), false, 'P/E is not a percent field');
+check(isPercentField('revCagr3yNum'), true, 'revenue CAGR 3Y is a percent field');
+check(isPercentField('instPct'), true, 'institutional ownership is a percent field');
+check(ruleValueFromInput('roeNum', '50'), 0.5, 'typing 50 for ROE stores 0.5');
+check(ruleValueFromInput('roeNum', '5'), 0.05, 'typing 5 for ROE stores 0.05');
+check(ruleValueFromInput('peNum', '15'), 15, 'typing 15 for P/E stores 15');
+check(ruleValueFromInput('roeNum', ''), null, 'an empty input stores no value');
+check(ruleValueFromInput('roeNum', 'abc'), null, 'a non-number stores no value');
+check(ruleValueForDisplay('roeNum', 0.5), '50', 'a stored 0.5 displays as 50');
+check(ruleValueForDisplay('peNum', 15), '15', 'a stored P/E displays as typed');
+check(ruleValueForDisplay('roeNum', null), '', 'a missing value displays empty');
+check(convertRuleValueForField(0.5, 'roeNum', 'peNum'), 50, 'switching ROE to P/E keeps the displayed 50');
+check(convertRuleValueForField(50, 'peNum', 'roeNum'), 0.5, 'switching P/E to ROE keeps the displayed 50');
+check(convertRuleValueForField(0.5, 'roeNum', 'roaNum'), 0.5, 'switching between two percent fields changes nothing');
+check(convertRuleValueForField(null, 'roeNum', 'peNum'), null, 'a missing value stays missing on field switch');
+// The old bug, end to end: ROE > 50 must mean over 50%, not over 5000%.
+check(evalRule(stock({ roeNum: 0.6 }), { type: 'rule', field: 'roeNum', op: '>', value: ruleValueFromInput('roeNum', '50') }), true, 'ROE 60% passes "more than 50"');
+check(evalRule(stock({ roeNum: 0.4 }), { type: 'rule', field: 'roeNum', op: '>', value: ruleValueFromInput('roeNum', '50') }), false, 'ROE 40% fails "more than 50"');
+
+// --- Batch 2j, fix 7: friendly formula field names ---
+const FORMULA_FIELDS_2J = new Set([...ADVANCED_FIELDS.map(([key]) => key), 'revenueTtmNum', 'sharesNum', 'epsNum', 'bvNum']);
+function formulaValue2j(expr, s) {
+  const parsed = parseFormula(expr, FORMULA_FIELDS_2J);
+  if (!parsed.ok) return `ERR:${parsed.error}`;
+  return evalFormulaAst(parsed.ast, s);
+}
+check(normalizeFormulaExpr('Revenue / Shares'), 'revenueTtmNum / sharesNum', 'Revenue / Shares maps to internal fields');
+check(normalizeFormulaExpr('Revenue CAGR 3Y'), 'revCagr3yNum', 'longest alias wins over Revenue');
+check(normalizeFormulaExpr('Revenue'), 'revenueTtmNum', 'bare Revenue maps to trailing revenue');
+check(normalizeFormulaExpr('Market cap / Price'), 'capNum / priceNum', 'Market cap / Price maps');
+check(normalizeFormulaExpr('P/E'), 'peNum', 'P/E maps');
+check(normalizeFormulaExpr('P/S'), 'psNum', 'P/S maps');
+check(normalizeFormulaExpr('P/FCF'), 'pfcfNum', 'P/FCF maps');
+check(normalizeFormulaExpr('FCF yield'), 'fcfYieldNum', 'FCF yield beats FCF');
+check(normalizeFormulaExpr('FCF'), 'fcfTtmNum', 'bare FCF maps to FCF (TTM)');
+check(normalizeFormulaExpr('pegNum / growthNum'), 'pegNum / growthNum', 'internal keys are never rewritten');
+check(normalizeFormulaExpr('revenue / shares'), 'revenueTtmNum / sharesNum', 'aliases match case-insensitively');
+check(normalizeFormulaExpr('Debt / equity'), 'debtNum', 'Debt / equity maps');
+check(normalizeFormulaExpr('1D change'), 'changeNum', '1D change maps');
+check(normalizeFormulaExpr('Score'), 'scoreNum', 'Score maps');
+check(formulaValue2j('Revenue / Shares', stock({ revenueTtmNum: 100e9, sharesNum: 2e9 })), 50, 'Revenue / Shares evaluates');
+check(formulaValue2j('P/E', stock({})), 20, 'P/E evaluates');
+check(formulaValue2j('Revenue CAGR 3Y', stock({})), 0.15, 'Revenue CAGR 3Y evaluates');
+check(formulaValue2j('peNum', stock({})), 20, 'internal keys still work');
+check(FORMULA_FIELD_ALIASES.length, 34, '34 friendly aliases cover every formula field');
+for (const [alias, internal] of FORMULA_FIELD_ALIASES) {
+  check(FORMULA_FIELDS_2J.has(internal), true, `alias ${alias} maps to a real field`);
+}
+
+// --- Batch 2j, fix 8: a hidden popover/toast must not render ---
+const fixesCss = fs.readFileSync(path.join(ROOT, 'fixes.css'), 'utf8');
+check(fixesCss.includes('.popover[hidden]{display:none}'), true, 'fixes.css hides a hidden popover');
+check(fixesCss.includes('.toast[hidden]{display:none}'), true, 'fixes.css hides a hidden toast');
+
+// --- Batch 2j, fix 9: the URL hash restores the view ---
+check(JSON.stringify(viewFromHash('#screener')), JSON.stringify({ view: 'screener' }), '#screener restores the screener');
+check(JSON.stringify(viewFromHash('#watchlists')), JSON.stringify({ view: 'watchlists' }), '#watchlists restores watchlists');
+check(JSON.stringify(viewFromHash('#portfolio')), JSON.stringify({ view: 'portfolio' }), '#portfolio restores the portfolio');
+check(JSON.stringify(viewFromHash('#discover')), JSON.stringify({ view: 'discover' }), '#discover restores discover');
+check(JSON.stringify(viewFromHash('#profile-NVDA')), JSON.stringify({ profile: 'NVDA' }), '#profile-NVDA restores the NVDA profile');
+check(JSON.stringify(viewFromHash('#profile-brk-b')), JSON.stringify({ profile: 'BRK-B' }), 'profile tickers keep their dash');
+check(viewFromHash(''), null, 'an empty hash restores nothing');
+check(viewFromHash('#home'), null, '#home restores nothing (home is the default)');
+check(viewFromHash('#unknown'), null, 'an unknown hash restores nothing');
+
+// --- Batch 2j, fix 10: presets carry no sort, so applying one keeps the current sort ---
+for (const preset of PRESET_SCREENS) {
+  check(Object.prototype.hasOwnProperty.call(preset, 'sort'), false, `preset ${preset.id} carries no sort`);
+}
+check(PRESET_SCREENS.length, 6, 'six predefined screens');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

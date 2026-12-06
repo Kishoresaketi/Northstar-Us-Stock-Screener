@@ -21,3 +21,12 @@
 .adv-drag-handle{cursor:grab;color:var(--muted);display:inline-flex;align-items:center;flex:0 0 auto}
 .adv-drag-handle svg{width:14px;height:14px}
 .adv-rule.drop-target{outline:2px dashed var(--accent);outline-offset:-2px}
+/* Batch 2j: a nested advanced group must not push past the filter
+   panel's right edge. The panel is a grid, so every level needs
+   min-width:0 — otherwise the group's min-content (the long "ANY of
+   these (OR)" select plus the Remove group button) overflows it. */
+#advancedFilters{min-width:0}
+.adv-group{min-width:0;max-width:100%}
+.adv-group-head{flex-wrap:wrap}
+.adv-group-head select{max-width:100%}
+.adv-rule select{max-width:100%}
