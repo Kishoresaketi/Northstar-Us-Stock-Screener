@@ -153,7 +153,7 @@ for (const id of ['holderGroupInstitutions', 'holderGroupInsiders', 'holderGroup
   check(html.includes(`id="${id}"`), `index.html must contain id="${id}"`);
 }
 check((html.match(/class="holder-group-head"/g) || []).length === 3, 'index.html must have exactly 3 holder-group-head buttons');
-check(html.includes('profile.js?v=17'), 'index.html must load profile.js?v=17');
+check(html.includes('profile.js?v=18'), 'index.html must load profile.js?v=18');
 check(src.includes("'.holder-group-head'"), 'profile.js must wire the holder-group-head buttons');
 check(src.includes("holder-group'") || src.includes('holder-group'), 'profile.js must toggle the holder-group open state');
 check(src.includes('holderPctInstitutions') && src.includes('holderPctInsiders') && src.includes('holderPctPublic'),

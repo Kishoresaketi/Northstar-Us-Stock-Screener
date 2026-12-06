@@ -887,6 +887,9 @@ function renderFinancialsUnavailable(message) {
 }
 async function loadChart(range, opts = {}) {
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
+  // A redraw replaces the chart under any visible hover tooltip, so hide
+  // it first (batch 2k); it reappears on the next pointer move.
+  hideChartHover();
   // Silent background refetches (the 60 s interval in live mode) must
   // not show the loader over the already-rendered chart (batch 2j):
   // the old code showed it on every call and a slow fetch left
@@ -930,6 +933,12 @@ async function loadChart(range, opts = {}) {
       return pts.length ? `<path class="${cls}" d="M${pts.join(' L')}"></path>` : '';
     };
     svg.innerHTML = `<path class="area" d="M0,300 L${coords.join(' L')} L1000,300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
+    // Price history (batch 2k): the hover scrub and the section below
+    // the chart both read the series that was just drawn.
+    chartHoverPoints = normalizeChartPoints(points);
+    chartHoverMin = min;
+    chartHoverSpan = span;
+    renderPriceHistory(points, range);
     const legend = document.querySelector('#chartLegend');
     if (legend) {
       const show50 = ma50.some(v => v != null);
@@ -946,6 +955,170 @@ async function loadChart(range, opts = {}) {
     // refetch must not surface an error over the good chart — the old
     // chart stays and the next interval retries.
     if (!opts.silent) loading.textContent = 'Price history unavailable right now.';
+  }
+}
+// --- Price history (batch 2k): the section below the chart and the
+// hover/scrub tooltip. Both read the series the chart just drew —
+// [timestamp, close] pairs, ascending, split-adjusted, dividends
+// excluded — so no extra fetch and no invented values. Pure helpers
+// (no DOM, no network) so the Node suites can test them directly.
+// Format a chart timestamp (seconds) as the trading date in the
+// market timezone: Yahoo daily stamps sit at 09:30 ET, so formatting
+// in America/New_York always lands on the trading day, never the
+// day before in the viewer's timezone.
+function fmtChartDate(ts) {
+  if (ts == null) return '—';
+  return new Date(Number(ts) * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+}
+// Normalize a chart series to [{ts, close}], ascending, with null or
+// non-finite closes dropped. Accepts the API's [ts, close] arrays and
+// {timestamp|ts|date, close} objects (renderTechnicals handles both).
+function normalizeChartPoints(points) {
+  const out = [];
+  for (const p of points || []) {
+    let ts = null, close = null;
+    if (Array.isArray(p)) { ts = p[0]; close = p[1]; }
+    else if (p && typeof p === 'object') { ts = p.timestamp != null ? p.timestamp : (p.ts != null ? p.ts : p.date); close = p.close; }
+    if (ts == null || close == null) continue;
+    ts = Number(ts); close = Number(close);
+    if (!Number.isFinite(ts) || !Number.isFinite(close)) continue;
+    out.push({ ts, close });
+  }
+  out.sort((a, b) => a.ts - b.ts);
+  return out;
+}
+// The price-history summary for a chart series. latest is the most
+// recent close; oneDayAgo is the previous trading day's close (only
+// when the series is daily — weekly 5y/10y ranges have no daily
+// close, so that row is null there); oneWeekAgo is the last close on
+// or before 7 calendar days before the latest close; nearMatches are
+// the past closes within bandPct of the latest close (default 0.5%),
+// most recent first, capped at 10, with nearTotal the full count.
+// Exact closes at a price are rare, so the band is what makes the
+// list useful — and the UI labels it. A series under two points
+// gives nulls and zero matches, never a guess.
+function priceHistorySummary(points, bandPct) {
+  const band = bandPct == null ? 0.005 : bandPct;
+  const series = normalizeChartPoints(points);
+  const empty = { latest: null, oneDayAgo: null, oneWeekAgo: null, nearMatches: [], nearTotal: 0, bandPct: band };
+  if (series.length < 2) return empty;
+  const latest = series[series.length - 1];
+  // Daily closes are ~1 day apart; weekly/monthly series are ~7/30.
+  // The median gap decides, so a holiday gap or two cannot flip it
+  // (same rule as isDailySeries, on the normalized series).
+  const gaps = [];
+  for (let i = 1; i < series.length; i++) gaps.push(series[i].ts - series[i - 1].ts);
+  gaps.sort((a, b) => a - b);
+  const daily = gaps.length > 0 && gaps[Math.floor(gaps.length / 2)] < 2.5 * 86400;
+  const oneDayAgo = daily ? series[series.length - 2] : null;
+  const weekAgoTs = latest.ts - 7 * 86400;
+  let oneWeekAgo = null;
+  for (let i = series.length - 2; i >= 0; i--) {
+    if (series[i].ts <= weekAgoTs) { oneWeekAgo = series[i]; break; }
+  }
+  const near = [];
+  if (latest.close > 0) {
+    for (let i = series.length - 2; i >= 0; i--) {
+      const p = series[i];
+      if (Math.abs(p.close - latest.close) / latest.close <= band) near.push(p);
+    }
+  }
+  return { latest, oneDayAgo, oneWeekAgo, nearMatches: near.slice(0, 10), nearTotal: near.length, bandPct: band };
+}
+// Index of the chart point nearest a viewBox x (0..1000). The chart
+// plots point i at x = i / (n - 1) * 1000, so this inverts it.
+function nearestChartIndex(count, xView) {
+  if (!count || count < 1) return -1;
+  if (count === 1) return 0;
+  return Math.max(0, Math.min(count - 1, Math.round(xView / 1000 * (count - 1))));
+}
+// The hover tooltip text for one chart point: the trading date and
+// the close, both formatted.
+function chartHoverLabel(point) {
+  if (!point) return null;
+  return { date: fmtChartDate(point.ts), price: fmtDollars(point.close) };
+}
+function chartRangeLabel(range) {
+  return { '1mo': '1 month', '6mo': '6 months', '1y': '1 year', '3y': '3 years', '5y': '5 years', '10y': '10 years', max: 'full history' }[range] || range;
+}
+// Render the price-history section below the chart from the series
+// that was just drawn. The 1-day and 1-week rows show the date, the
+// close and the move vs the latest close; the matches table lists the
+// past closes within 0.5% of the latest close, most recent first.
+function renderPriceHistory(points, range) {
+  const section = document.querySelector('#priceHistory');
+  if (!section) return;
+  const summary = priceHistorySummary(points);
+  const label = chartRangeLabel(range);
+  const body = document.querySelector('#priceHistoryBody');
+  const note = document.querySelector('#priceHistoryNote');
+  section.hidden = false;
+  if (!summary.latest) {
+    if (body) body.innerHTML = '<div><span>Recent prices</span><strong>—</strong><em>Not enough price history to show recent prices.</em></div>';
+    if (note) note.textContent = '';
+    emptyTable('priceHistoryTable', ['Date', 'Close'], 'No price history is available for this company.');
+    return;
+  }
+  const latest = summary.latest;
+  const row = (when, point, weeklyNote) => {
+    if (!point) return `<div><span>${when}</span><strong>—</strong><em>${weeklyNote || 'No close in the loaded history.'}</em></div>`;
+    const change = (point.close - latest.close) / latest.close;
+    return `<div><span>${when}</span><strong>${fmtChartDate(point.ts)} · ${fmtDollars(point.close)}</strong><em>${fmtSignedPct(change)} vs latest close</em></div>`;
+  };
+  if (body) {
+    body.innerHTML = row('1 trading day ago', summary.oneDayAgo, 'Weekly ranges have no daily closes, so there is no 1-day-ago price for this range.')
+      + row('1 week ago', summary.oneWeekAgo);
+  }
+  const bandPct = (summary.bandPct * 100).toFixed(1).replace(/\.0$/, '');
+  if (summary.nearTotal > 0) {
+    table('priceHistoryTable', ['Date', 'Close', 'vs latest close'], summary.nearMatches.map(p => [fmtChartDate(p.ts), fmtDollars(p.close), fmtSignedPct((p.close - latest.close) / latest.close)]));
+  } else {
+    emptyTable('priceHistoryTable', ['Date', 'Close', 'vs latest close'], `No past closes within ${bandPct}% of the latest close in the loaded ${label} history.`);
+  }
+  if (note) {
+    note.textContent = `From the loaded ${label} chart. "Within ${bandPct}%" means a past close within ${bandPct}% of the latest close (${fmtDollars(latest.close)}).`
+      + (summary.nearTotal > 10 ? ` Showing the 10 most recent of ${summary.nearTotal} matching closes.` : '');
+  }
+}
+// Chart hover/scrub (batch 2k): a crosshair line + dot on the price
+// line and a tooltip with the date and price at that point. The
+// overlays are siblings of the SVG inside .price-chart (positioned
+// by percentage, so preserveAspectRatio="none" scaling cannot skew
+// them), and they survive chart redraws — loadChart hides them on
+// redraw so a stale tooltip never sits on a new chart.
+let chartHoverPoints = null;
+let chartHoverMin = null;
+let chartHoverSpan = null;
+function hideChartHover() {
+  ['#chartCrosshair', '#chartCrosshairDot', '#chartTooltip'].forEach(id => { const el = document.querySelector(id); if (el) el.hidden = true; });
+}
+function showChartHover(event) {
+  const box = document.querySelector('.price-chart');
+  if (!box || !chartHoverPoints || chartHoverPoints.length < 2 || chartHoverMin == null || !chartHoverSpan) return;
+  const rect = box.getBoundingClientRect();
+  if (!rect.width) return;
+  const xView = (event.clientX - rect.left) / rect.width * 1000;
+  const idx = nearestChartIndex(chartHoverPoints.length, xView);
+  if (idx < 0) return;
+  const point = chartHoverPoints[idx];
+  const label = chartHoverLabel(point);
+  if (!label) return;
+  const leftPct = idx / (chartHoverPoints.length - 1) * 100;
+  // The chart plots y = 282 - ((value - min) / span * 242) in a
+  // 300-high viewBox, so the dot's top is that y as a percentage.
+  const topPct = (282 - ((point.close - chartHoverMin) / chartHoverSpan * 242)) / 300 * 100;
+  const line = document.querySelector('#chartCrosshair');
+  const dot = document.querySelector('#chartCrosshairDot');
+  const tip = document.querySelector('#chartTooltip');
+  if (line) { line.style.left = `${leftPct}%`; line.hidden = false; }
+  if (dot) { dot.style.left = `${leftPct}%`; dot.style.top = `${topPct}%`; dot.hidden = false; }
+  if (tip) {
+    document.querySelector('#chartTooltipDate').textContent = label.date;
+    document.querySelector('#chartTooltipPrice').textContent = label.price;
+    // Keep the tooltip inside the chart: it is ~120px wide, so clamp
+    // its centre to 10–90% of the width.
+    tip.style.left = `${Math.max(10, Math.min(90, leftPct))}%`;
+    tip.hidden = false;
   }
 }
 // 50/200-day moving averages of the share price. A value is the mean of
@@ -1154,6 +1327,20 @@ document.querySelector('#companyNav').addEventListener('click', event => {
 });
 document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); showView('screener'); });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });
+// Chart hover/scrub (batch 2k): moving along the chart shows the date
+// and price at that point — mouse hover on desktop, touch/drag on
+// mobile (the .price-chart touch-action: pan-y rule in profile.css
+// lets horizontal drags reach these handlers while vertical scrolling
+// still works). pointerup hides it only for touch: a mouse user keeps
+// the tooltip while hovering after the click.
+const chartBox = document.querySelector('.price-chart');
+if (chartBox) {
+  chartBox.addEventListener('pointermove', showChartHover);
+  chartBox.addEventListener('pointerdown', showChartHover);
+  chartBox.addEventListener('pointerleave', hideChartHover);
+  chartBox.addEventListener('pointercancel', hideChartHover);
+  chartBox.addEventListener('pointerup', event => { if (event.pointerType === 'touch') hideChartHover(); });
+}
 document.querySelector('#profitPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !profitData) return; renderProfit(button.dataset.period); });
 document.querySelector('#balancePeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderBalance(button.dataset.period); });
 document.querySelector('#cashflowPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderCashflow(button.dataset.period); });

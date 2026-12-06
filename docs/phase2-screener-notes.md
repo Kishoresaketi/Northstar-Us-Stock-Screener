@@ -518,3 +518,70 @@ new tests below unless marked "live check owed".
 - Python suite: **185 tests OK** (was 177). All 15 Node suites pass
   (the 14 from batch 2i plus test_popover.js); test_screener_filters
   557, test_profile_topholders 4679 (after the v=17 pin fix).
+
+## Batch 2k — chart price history (Dec 6, 2026)
+
+Kishore asked for ticker prices for 1 day and 1 week, the dates the
+stock traded at that price, below the chart — then added that moving
+along the chart should show the date at that particular price too.
+
+- **(a) Price-history section below the chart** (profile.js
+  `renderPriceHistory`, markup in index.html `#priceHistory`): from
+  the series the chart just drew (no extra fetch). Two rows — "1
+  trading day ago" and "1 week ago" (last close on or before 7
+  calendar days before the latest close), each with the date, the
+  close and the move vs the latest close — then a table of the past
+  closes within 0.5% of the latest close, most recent first (10
+  shown, total stated). The band is labelled in the note ("Within
+  0.5% means a past close within 0.5% of the latest close ($X)"),
+  and zero matches say so honestly instead of an empty table.
+  Weekly ranges (5y/10y) have no daily close, so the 1-day row
+  says so instead of showing the previous weekly point as a day.
+  Pure helper `priceHistorySummary` (normalizes `[ts, close]` or
+  `{timestamp, close}` shapes, drops null closes, sorts ascending);
+  `fmtChartDate` formats in America/New_York, since Yahoo daily
+  stamps sit at 09:30 ET and formatting in the viewer's timezone
+  could land on the wrong day.
+- **(b) Chart hover/scrub**: no hover interaction existed. A
+  crosshair line + dot on the price line and a dark tooltip with the
+  trading date and the close, following the pointer
+  (`pointermove`/`pointerdown` on `.price-chart`, `pointerleave` /
+  `pointercancel` hide, `pointerup` hides only for touch). The
+  overlays are HTML siblings of the SVG, positioned by percentage,
+  so `preserveAspectRatio="none"` scaling cannot skew them; the
+  tooltip centre is clamped to 10–90% so it stays inside the chart.
+  `touch-action: pan-y` on `.price-chart` lets horizontal drags
+  reach the handlers while vertical scrolling still works.
+  `loadChart` hides the hover on redraw and stores the drawn series
+  (`chartHoverPoints`/`chartHoverMin`/`chartHoverSpan`) so a stale
+  tooltip never sits on a new chart. `nearestChartIndex` inverts
+  the chart's x mapping (point i at x = i / (n - 1) * 1000).
+- Real-data spot check (no browser here): NVDA 1y — latest Nov 13,
+  2026 $162.85, 1 day ago Nov 12 $166.19, 1 week ago Nov 6 $186.64,
+  0 near matches (the sharp drop left no close within 0.5%); AAPL
+  1y — latest Nov 13 $356.27, 1 day ago Nov 12 $354.88, 1 week ago
+  Nov 6 $342.37, 2 near matches. NVDA 5y (weekly) — 1-day row
+  null, 1-week row Nov 6, as designed.
+- **Cache busts**: profile.js v=18, profile.css v=4 (index.html
+  updated); test_profile_topholders.js pinned version updated to
+  v=18.
+- **Direction note (Dec 6, from Kishore)**: focus on the Vercel
+  version; GitHub Pages is PAUSED until he says otherwise. This
+  batch changes only shared frontend files, so it works on both,
+  but live checks target the Vercel preview.
+
+## Tests
+
+- New `tests/test_price_history.js` — **74 checks**: fmtChartDate
+  (market-timezone dates), normalizeChartPoints (both shapes, nulls
+  dropped, sorted), priceHistorySummary on a 12-day fixture (1-day
+  and 1-week lookups, 5 in-band matches most-recent-first, the
+  0.49%-in / 0.51%-out boundary, the 10-match cap with total 14,
+  zero matches, weekly series with no 1-day row, <2 points, custom
+  1% band), nearestChartIndex (ends, middle, clamping, empty),
+  chartHoverLabel (date + price), chartRangeLabel, and wiring pins
+  (markup, CSS, loadChart hookup, pointer handlers, the 0.5% band
+  label, the honest empty-matches message).
+- Python suite: **185 tests OK**. All 16 Node suites pass (the 15
+  from batch 2j plus test_price_history.js); test_screener_filters
+  557, test_profile_topholders 4679 (after the v=18 pin fix).
