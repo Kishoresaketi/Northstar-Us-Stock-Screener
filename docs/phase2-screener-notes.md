@@ -152,3 +152,31 @@ columns, and included in CSV export.
   propagation, unknown field / empty / unbalanced / bad-character /
   trailing-operator errors, case-sensitive field names.
 - Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2e — custom result columns with drag-and-drop ordering (Dec 6, 2026)
+
+- **Ordered rendering**: result rows are now built by iterating an
+  ordered column list instead of a fixed template chain, and the table
+  header follows the same order (guarded so a no-change render does not
+  reshuffle the DOM). Column order is stored on this device only
+  (`northstar.v1.columnOrder`); a new column (a batch-2b opt-in or a new
+  formula) lands at the end until the user moves it, and a stored order
+  that names a removed column ignores the stale entry.
+- **Drag-and-drop**: rows in Configure columns are draggable; dropping
+  one on another moves it before that row, and the table re-renders in
+  the new order immediately. Pure helpers `applyColumnOrder` and
+  `moveColumn` carry the logic (dropping a column on itself is a no-op,
+  fixed after the first test run caught it).
+- **Styles**: grab cursor on draggable rows, dashed accent outline on
+  the drop target; styles.css v=6, app.js v=10.
+- **Not built**: Excel export (CSV only so far); formulas are not yet
+  fields in the Advanced filter builder, and not yet included in CSV
+  export.
+
+## Tests
+
+- `tests/test_screener_filters.js` now 405 checks: order application
+  (stored order, unknown keys last, stale keys dropped, empty order),
+  moves (before target, first-to-last, unknown target to end, self-drop
+  no-op, unknown dragged key).
+- Python suite: 160 tests OK. All 14 Node suites pass.

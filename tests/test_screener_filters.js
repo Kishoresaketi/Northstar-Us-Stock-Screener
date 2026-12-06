@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn']) {
   eval(extract(name));
 }
 
@@ -380,5 +380,18 @@ check(formulaValue('(peNum', stock({})).startsWith('ERR:'), true, 'unbalanced pa
 check(formulaValue('peNum @ 2', stock({})).startsWith('ERR:'), true, 'bad character is a parse error');
 check(formulaValue('peNum 20', stock({})).startsWith('ERR:'), true, 'two values in a row is a parse error');
 check(formulaValue('PE', stock({})).startsWith('ERR:Unknown field'), true, 'field names are case-sensitive');
+
+// --- Column ordering (batch 2e): drag-and-drop helpers ---
+const ORDER_COLS = [['price', 'Price'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE']];
+check(JSON.stringify(applyColumnOrder(ORDER_COLS, ['pe', 'price', 'cap', 'roe'])), JSON.stringify([['pe', 'P/E'], ['price', 'Price'], ['cap', 'Market cap'], ['roe', 'ROE']]), 'columns follow the stored order');
+check(JSON.stringify(applyColumnOrder(ORDER_COLS, ['roe'])), JSON.stringify([['roe', 'ROE'], ['price', 'Price'], ['cap', 'Market cap'], ['pe', 'P/E']]), 'keys missing from the order stay last, in original order');
+check(JSON.stringify(applyColumnOrder(ORDER_COLS, ['pe', 'gone', 'price'])), JSON.stringify([['pe', 'P/E'], ['price', 'Price'], ['cap', 'Market cap'], ['roe', 'ROE']]), 'stale order keys are dropped');
+check(JSON.stringify(applyColumnOrder(ORDER_COLS, [])), JSON.stringify(ORDER_COLS), 'empty order keeps the default order');
+check(JSON.stringify(applyColumnOrder([], ['pe'])), JSON.stringify([]), 'no columns, no order');
+check(JSON.stringify(moveColumn(['a', 'b', 'c', 'd'], 'd', 'b')), JSON.stringify(['a', 'd', 'b', 'c']), 'dragging a column lands it before the drop target');
+check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'a', 'c')), JSON.stringify(['b', 'a', 'c']), 'dragging the first column before the last');
+check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'b', 'missing')), JSON.stringify(['a', 'c', 'b']), 'dropping on an unknown target moves to the end');
+check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'b', 'b')), JSON.stringify(['a', 'b', 'c']), 'dropping a column on itself changes nothing');
+check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'missing', 'a')), JSON.stringify(['missing', 'a', 'b', 'c']), 'dragging an unknown key inserts it at the target');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

@@ -18,7 +18,7 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', formulas: 'northstar.v1.formulas' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', formulas: 'northstar.v1.formulas', columnOrder: 'northstar.v1.columnOrder' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
 let favorites = new Set(lsGet(LS_KEYS.favorites, []));
@@ -829,6 +829,55 @@ function computeFormulaValues() {
   }
 }
 
+// --- Column ordering (Phase 2 batch 2e): drag-and-drop in Configure
+// columns. Pure: applyColumnOrder sorts a [key, label] list by a stored
+// order (unknown keys last, in their original order; stale keys dropped),
+// and moveColumn moves one key to another key's position.
+function applyColumnOrder(cols, order) {
+  const rank = new Map(order.map((k, i) => [k, i]));
+  return [...cols].sort((a, b) => {
+    const ra = rank.has(a[0]) ? rank.get(a[0]) : Infinity;
+    const rb = rank.has(b[0]) ? rank.get(b[0]) : Infinity;
+    return ra - rb;
+  });
+}
+function moveColumn(order, draggedKey, targetKey) {
+  if (draggedKey === targetKey) return [...order];
+  const next = order.filter(k => k !== draggedKey);
+  const idx = next.indexOf(targetKey);
+  if (idx < 0) next.push(draggedKey);
+  else next.splice(idx, 0, draggedKey);
+  return next;
+}
+let columnOrder = lsGet(LS_KEYS.columnOrder, null);
+function currentColumnOrder() {
+  const keys = COLS.map(([k]) => k);
+  const stored = Array.isArray(columnOrder) ? columnOrder.filter(k => keys.includes(k)) : [];
+  return [...stored, ...keys.filter(k => !stored.includes(k))];
+}
+function orderedColumns() { return applyColumnOrder(COLS, currentColumnOrder()); }
+let lastHeadOrder = '';
+function applyColumnOrderToHead() {
+  const headRow = document.querySelector('thead tr');
+  if (!headRow) return;
+  const orderKey = orderedColumns().map(([k]) => k).join(',');
+  if (orderKey === lastHeadOrder) return;
+  lastHeadOrder = orderKey;
+  const lastTh = headRow.querySelector('th:last-child');
+  const byKey = new Map([...headRow.querySelectorAll('th[data-col]')].map(th => [th.dataset.col, th]));
+  for (const [key] of orderedColumns()) {
+    const th = byKey.get(key);
+    if (th) headRow.insertBefore(th, lastTh);
+  }
+}
+function columnCell(key, s) {
+  if (key === 'change') return `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`;
+  if (key === 'growth') return `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`;
+  if (key === 'score') return s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—';
+  if (key.startsWith('formula:')) return fmtFormulaValue(s[key]);
+  return escapeHtml(s[key]);
+}
+
 function renderRows() {
   const filters = activeFilters();
   const visible = filteredSortedStocks();
@@ -837,9 +886,11 @@ function renderRows() {
   const start = (currentPage - 1) * PAGE_SIZE;
   const page = visible.slice(start, start + PAGE_SIZE);
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
+  applyColumnOrderToHead();
+  const cols = orderedColumns();
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}${cell('ev', escapeHtml(s.ev))}${cell('ps', escapeHtml(s.ps))}${cell('pfcf', escapeHtml(s.pfcf))}${cell('fcfYield', escapeHtml(s.fcfYield))}${cell('peg', escapeHtml(s.peg))}${cell('roa', escapeHtml(s.roa))}${cell('grossMargin', escapeHtml(s.grossMargin))}${cell('opMargin', escapeHtml(s.opMargin))}${cell('netMargin', escapeHtml(s.netMargin))}${cell('quickRatio', escapeHtml(s.quickRatio))}${cell('currentRatio', escapeHtml(s.currentRatio))}${cell('interestCoverage', escapeHtml(s.interestCoverage))}${cell('revCagr3y', escapeHtml(s.revCagr3y))}${cell('revCagr5y', escapeHtml(s.revCagr5y))}${cell('epsCagr3y', escapeHtml(s.epsCagr3y))}${cell('epsCagr5y', escapeHtml(s.epsCagr5y))}${cell('fcfGrowth', escapeHtml(s.fcfGrowth))}${cell('fcfTtm', escapeHtml(s.fcfTtm))}${cell('netDebt', escapeHtml(s.netDebt))}${formulaColumns().map(([key]) => cell(key, fmtFormulaValue(s[key]))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cols.map(([key]) => cell(key, columnCell(key, s))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
   const missingNote = document.querySelector('#missingDataNote');
@@ -1270,9 +1321,42 @@ for (const [key] of COLS) {
 }
 if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
+function openConfigureColumns() {
+  openPopover(`<h3>Configure columns</h3><p class="popover-note">Choose which columns the results table shows. Drag a row to reorder the columns. Saved on this device.</p>${orderedColumns().map(([key, label]) => `<label class="popover-check" draggable="true" data-col-order="${key}"><input type="checkbox" data-col-toggle="${key}" ${visibleCols.has(key) ? 'checked' : ''} /> ${label}</label>`).join('')}<button class="button button-dark full" data-close-popover>Done</button>`);
+}
 document.querySelector('#configureColumnsBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
-  openPopover(`<h3>Configure columns</h3><p class="popover-note">Choose which columns the results table shows. Saved on this device.</p>${COLS.map(([key, label]) => `<label class="popover-check"><input type="checkbox" data-col-toggle="${key}" ${visibleCols.has(key) ? 'checked' : ''} /> ${label}</label>`).join('')}<button class="button button-dark full" data-close-popover>Done</button>`);
+  openConfigureColumns();
+});
+let draggedColKey = null;
+popoverEl.addEventListener('dragstart', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row) return;
+  draggedColKey = row.dataset.colOrder;
+  event.dataTransfer.effectAllowed = 'move';
+  try { event.dataTransfer.setData('text/plain', draggedColKey); } catch (error) { /* drag still works without payload */ }
+});
+popoverEl.addEventListener('dragover', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row || !draggedColKey) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  popoverEl.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  row.classList.add('drop-target');
+});
+popoverEl.addEventListener('drop', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row || !draggedColKey) return;
+  event.preventDefault();
+  columnOrder = moveColumn(currentColumnOrder(), draggedColKey, row.dataset.colOrder);
+  lsSet(LS_KEYS.columnOrder, columnOrder);
+  draggedColKey = null;
+  openConfigureColumns();
+  renderRows();
+});
+popoverEl.addEventListener('dragend', () => {
+  draggedColKey = null;
+  popoverEl.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
 });
 popoverEl.addEventListener('change', event => {
   const toggle = event.target.closest('[data-col-toggle]');
