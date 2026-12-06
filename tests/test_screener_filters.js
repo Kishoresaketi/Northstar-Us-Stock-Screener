@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup']) {
   eval(extract(name));
 }
 
@@ -451,5 +451,57 @@ check(formulaCsv.split('\n')[2].endsWith(','), true, 'CSV leaves a missing formu
 const formulaXlsx = Buffer.from(rowsToXlsx(formulaRows, formulaCols)).toString('utf8');
 check(formulaXlsx.includes('My Ratio'), true, 'Excel shared strings include the formula name');
 check(formulaXlsx.includes('<v>2.5</v>'), true, 'Excel carries the formula value as a number');
+
+// --- Advanced-rule missing counts + rule reordering (batch 2h) ---
+const advTree = { type: 'group', op: 'and', children: [
+  { type: 'rule', field: 'peNum', op: '>', value: 10 },
+  { type: 'group', op: 'or', children: [
+    { type: 'rule', field: 'roeNum', op: '>', value: 0.2 },
+    { type: 'rule', field: 'pegNum', op: '<', value: 1 },
+  ] },
+] };
+check(JSON.stringify(advancedRulePaths(advTree, '').map(([p]) => p)), JSON.stringify(['0', '1.0', '1.1']), 'rule paths list every rule with its dotted path');
+check(JSON.stringify(advancedRulePaths({ type: 'group', op: 'and', children: [] }, '')), JSON.stringify([]), 'an empty group has no rule paths');
+const replaced = replaceFieldRules(advTree, 'roeNum');
+check(replaced.children[1].children[0].type, 'group', 'replacing a field swaps in an always-true group');
+check(advTree.children[1].children[0].type, 'rule', 'replace does not mutate the original tree');
+check(evalFilterGroup(stock({ peNum: 20, roeNum: null, pegNum: null }), replaced), true, 'the replaced field no longer constrains');
+check(evalFilterGroup(stock({ peNum: 20, roeNum: null, pegNum: null }), advTree), false, 'the original tree still excludes the missing-value stock');
+function advFilters(tree, overrides) {
+  return Object.assign(baseFilters({}), { advanced: tree }, overrides || {});
+}
+const missStocks = [
+  stock({ ticker: 'A', peNum: 20, roeNum: 0.3 }),
+  stock({ ticker: 'B', peNum: null, roeNum: 0.3 }),
+  stock({ ticker: 'C', peNum: null, roeNum: 0.1 }),
+  stock({ ticker: 'D', peNum: 5, roeNum: 0.3 }),
+];
+const missTree = { type: 'group', op: 'and', children: [{ type: 'rule', field: 'peNum', op: '>', value: 10 }] };
+check(JSON.stringify(missingAdvancedCounts(missStocks, advFilters(missTree), missTree)), JSON.stringify({ peNum: 2 }), 'advanced count finds the two stocks hidden only by a missing P/E');
+const orTree = { type: 'group', op: 'or', children: [
+  { type: 'rule', field: 'peNum', op: '>', value: 10 },
+  { type: 'rule', field: 'roeNum', op: '>', value: 0.2 },
+] };
+const orStocks = [
+  stock({ ticker: 'A', peNum: null, roeNum: 0.3 }),
+  stock({ ticker: 'B', peNum: null, roeNum: 0.1 }),
+  stock({ ticker: 'C', peNum: 20, roeNum: null }),
+];
+check(JSON.stringify(missingAdvancedCounts(orStocks, advFilters(orTree), orTree)), JSON.stringify({ peNum: 1 }), 'OR: a stock passing via the other branch is not blamed on the missing value');
+const overlapFilters = advFilters(missTree, { peMin: 5 });
+check(JSON.stringify(missingAdvancedCounts(missStocks, overlapFilters, missTree)), JSON.stringify({ peNum: 2 }), 'a stock lacking P/E needed by both dropdown and rule is counted once, in the advanced bucket');
+check(JSON.stringify(missingFilterCounts(missStocks, overlapFilters)), JSON.stringify({}), 'the dropdown bucket stays empty when the advanced rule covers the same field');
+const inertTree = { type: 'group', op: 'and', children: [{ type: 'rule', field: 'peNum', op: '>', value: null }] };
+check(JSON.stringify(missingAdvancedCounts(missStocks, advFilters(inertTree), inertTree)), JSON.stringify({}), 'a rule with no value typed counts nothing');
+const twoRules = { type: 'group', op: 'and', children: [
+  { type: 'rule', field: 'peNum', op: '>', value: 10 },
+  { type: 'rule', field: 'peNum', op: '<', value: 30 },
+] };
+check(JSON.stringify(missingAdvancedCounts(missStocks, advFilters(twoRules), twoRules)), JSON.stringify({ peNum: 2 }), 'two rules on one field count each company once');
+check(JSON.stringify(moveChildInGroup(['a', 'b', 'c', 'd'], 1, 3)), JSON.stringify(['a', 'c', 'b', 'd']), 'dragging a rule lands it before the drop target');
+check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 2, 0)), JSON.stringify(['c', 'a', 'b']), 'dragging the last rule to the front');
+check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 1, 1)), JSON.stringify(['a', 'b', 'c']), 'dropping a rule on itself changes nothing');
+check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 0, 9)), JSON.stringify(['b', 'c', 'a']), 'dropping on an unknown target moves to the end');
+check(JSON.stringify(moveChildInGroup(['a', 'b', 'c'], 5, 0)), JSON.stringify(['a', 'b', 'c']), 'an unknown dragged index changes nothing');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

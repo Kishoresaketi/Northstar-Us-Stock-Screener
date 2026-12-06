@@ -18,3 +18,6 @@
 .formula-item .formula-error{color:var(--red)}
 .popover-check[draggable="true"]{cursor:grab}
 .popover-check.drop-target{outline:2px dashed var(--accent);outline-offset:-2px}
+.adv-drag-handle{cursor:grab;color:var(--muted);display:inline-flex;align-items:center;flex:0 0 auto}
+.adv-drag-handle svg{width:14px;height:14px}
+.adv-rule.drop-target{outline:2px dashed var(--accent);outline-offset:-2px}

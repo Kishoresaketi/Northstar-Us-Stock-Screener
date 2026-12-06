@@ -640,6 +640,63 @@ function countAdvancedRules(node) {
   if (node.type === 'group') return node.children.reduce((n, c) => n + countAdvancedRules(c), 0);
   return 0;
 }
+// --- Advanced-rule missing counts + rule reordering (Phase 2 batch 2h) ---
+// Paths are dotted child indexes from the root ('' = root, '0' = first
+// child). All three helpers are pure, so the Node tests can cover them.
+function advancedRulePaths(node, prefix) {
+  const out = [];
+  if (!node) return out;
+  if (node.type === 'rule') { out.push([prefix, node]); return out; }
+  if (node.type === 'group' && Array.isArray(node.children)) {
+    node.children.forEach((child, i) => {
+      out.push(...advancedRulePaths(child, prefix ? `${prefix}.${i}` : `${i}`));
+    });
+  }
+  return out;
+}
+function replaceFieldRules(node, field) {
+  if (!node) return node;
+  if (node.type === 'rule') return node.field === field ? emptyAdvancedGroup() : node;
+  if (node.type === 'group') return { ...node, children: node.children.map(child => replaceFieldRules(child, field)) };
+  return node;
+}
+function missingAdvancedCounts(stocks, filters, root) {
+  // For each field an active advanced rule needs, how many companies are
+  // excluded only because that value is missing: they pass with every
+  // rule on the field replaced by an always-true group, and fail the
+  // full filter set. The dropdown filter on the same field is reset too,
+  // so a stock lacking a value needed by both is attributed to the
+  // advanced bucket, not hidden from both counts. Replacing all rules
+  // on the field at once also covers two rules on one field, and the
+  // fail-the-full-set check keeps OR branches honest (a stock passing
+  // via another branch is never blamed on the missing value).
+  const fields = [...new Set(advancedRulePaths(root, '').filter(([, rule]) => rule.value != null).map(([, rule]) => rule.field))];
+  const counts = {};
+  for (const field of fields) {
+    const rest = { ...filters, advanced: replaceFieldRules(root, field) };
+    for (const group of MISSING_GROUPS) {
+      if (group.field === field) Object.assign(rest, group.reset);
+    }
+    let n = 0;
+    for (const stock of stocks) {
+      if (stock[field] == null && passesFilters(stock, rest) && !passesFilters(stock, filters)) n++;
+    }
+    if (n > 0) counts[field] = n;
+  }
+  return counts;
+}
+// Move one child within a group, before the child at toIdx (an unknown
+// target moves it to the end; dropping on itself changes nothing).
+function moveChildInGroup(children, fromIdx, toIdx) {
+  const next = [...children];
+  if (fromIdx < 0 || fromIdx >= next.length) return next;
+  const [item] = next.splice(fromIdx, 1);
+  let at = toIdx;
+  if (fromIdx < toIdx) at = toIdx - 1;
+  if (at < 0 || at >= next.length) next.push(item);
+  else next.splice(at, 0, item);
+  return next;
+}
 
 // --- Custom formulas (Phase 2 batch 2d): arithmetic over the numeric
 // fields, e.g. pegNum / growthNum. Pure: tokenizer + recursive descent
@@ -1047,6 +1104,10 @@ function renderRows() {
       const counts = missingFilterCounts(stocks, filters);
       const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity', peg: 'PEG', ps: 'P/S', pfcf: 'P/FCF', fcfYield: 'FCF yield', roa: 'ROA', grossMargin: 'gross margin', opMargin: 'operating margin', netMargin: 'net margin', quickRatio: 'quick ratio', currentRatio: 'current ratio', interestCoverage: 'interest coverage', revCagr3y: 'revenue CAGR 3Y', revCagr5y: 'revenue CAGR 5Y', epsCagr3y: 'EPS CAGR 3Y', epsCagr5y: 'EPS CAGR 5Y', fcfGrowth: 'FCF growth' };
       const parts = Object.entries(counts).map(([key, n]) => `${n} lack ${labels[key]}`);
+      const advCounts = missingAdvancedCounts(stocks, filters, advancedRoot);
+      const advLabels = {};
+      for (const [key, label] of advancedFieldOptions(formulaColumns())) advLabels[key] = label;
+      for (const [field, n] of Object.entries(advCounts)) parts.push(`${n} lack ${advLabels[field] || (field.startsWith('formula:') ? 'a deleted formula' : field)} (advanced filter)`);
       if (parts.length) {
         missingNote.hidden = false;
         missingNote.textContent = `Hidden because a needed value is missing, not because they failed the filter: ${parts.join(', ')}.`;
@@ -1601,7 +1662,7 @@ function renderAdvancedRule(rule, path) {
   const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
   const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
   const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="Max" value="${rule.value2 ?? ''}" aria-label="Maximum value" />` : '';
-  return `<div class="adv-rule"><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="Value" value="${rule.value ?? ''}" aria-label="Value" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="Value" value="${rule.value ?? ''}" aria-label="Value" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
 }
 function renderAdvancedFilters() {
   const container = document.querySelector('#advancedFilters');
@@ -1654,6 +1715,45 @@ if (advContainer) {
     if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, true); return; }
     const value2 = event.target.closest('[data-adv-value2]');
     if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, true); }
+  });
+  // Drag-and-drop rule reordering (batch 2h): within one group only.
+  // A drop on a rule in another group is ignored; the tree, the preset
+  // select and the results all refresh after a move.
+  let draggedRulePath = null;
+  advContainer.addEventListener('dragstart', event => {
+    const grip = event.target.closest('[data-adv-drag]');
+    if (!grip) return;
+    draggedRulePath = grip.dataset.advDrag;
+    event.dataTransfer.effectAllowed = 'move';
+    try { event.dataTransfer.setData('text/plain', draggedRulePath); } catch (error) { /* drag still works without payload */ }
+  });
+  advContainer.addEventListener('dragover', event => {
+    const row = event.target.closest('[data-adv-rule]');
+    if (!row || !draggedRulePath) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    advContainer.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    row.classList.add('drop-target');
+  });
+  advContainer.addEventListener('drop', event => {
+    const row = event.target.closest('[data-adv-rule]');
+    if (!row || !draggedRulePath) return;
+    event.preventDefault();
+    const fromParts = draggedRulePath.split('.');
+    const toParts = row.dataset.advRule.split('.');
+    if (fromParts.slice(0, -1).join('.') !== toParts.slice(0, -1).join('.')) { draggedRulePath = null; return; }
+    const parent = advancedNodeAtPath(fromParts.slice(0, -1).join('.'));
+    if (parent && parent.children) {
+      parent.children = moveChildInGroup(parent.children, Number(fromParts[fromParts.length - 1]), Number(toParts[toParts.length - 1]));
+      renderAdvancedFilters();
+      resetPresetSelect();
+      refilter();
+    }
+    draggedRulePath = null;
+  });
+  advContainer.addEventListener('dragend', () => {
+    draggedRulePath = null;
+    advContainer.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
   });
 }
 renderAdvancedFilters();

@@ -242,3 +242,36 @@ columns, and included in CSV export.
   in CSV (header, value, missing empty) and in Excel (shared string,
   number cell).
 - Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2h — advanced missing counts + drag-and-drop rule reordering (Dec 6, 2026)
+
+- **Missing-data counts break out advanced rules**: the "Hidden because
+  a needed value is missing" note now appends per-field advanced counts,
+  e.g. "2 lack P/E (advanced filter)". Pure `missingAdvancedCounts`
+  replaces every rule on a field with an always-true group and counts
+  stocks that pass with the replacement but fail the full filter set,
+  so OR branches stay honest (a stock passing via another branch is
+  never blamed on the missing value) and two rules on one field count
+  each company once. A dropdown filter on the same field is reset in
+  the comparison, so a stock lacking a value needed by both is
+  attributed to the advanced bucket, not hidden from both counts.
+- **Drag-and-drop rule reordering**: each rule row has a grip handle;
+  dragging it onto another rule in the same group moves it before that
+  row, and the tree, preset select and results refresh. Drops across
+  groups are ignored (paths only make sense within a group). Pure
+  `moveChildInGroup` carries the logic (self-drop no-op, unknown target
+  to the end).
+- **Styles**: grip handle + drop-target outline; styles.css v=7,
+  app.js v=13 (index.html bumped).
+- **Not built**: audit small items (batch 2i) — the two manual scripts
+  still reading the old 517 snapshot, L2–L10 low items, and the M1 Q3
+  13F refresh watch.
+
+## Tests
+
+- `tests/test_screener_filters.js` now 468 checks: rule paths,
+  field replacement without mutating the tree, advanced counts
+  (basic, OR honesty, dropdown overlap attribution, inert rules,
+  two rules on one field), rule moves (before target, last to front,
+  self-drop, unknown target, unknown index).
+- Python suite: 160 tests OK. All 14 Node suites pass.
