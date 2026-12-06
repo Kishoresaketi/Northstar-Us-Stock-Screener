@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions']) {
   eval(extract(name));
 }
 
@@ -428,5 +428,28 @@ check(xlsxEmpty.includes('<dimension ref="A1:AH1"/>'), true, 'empty export has a
 check(xlsxEmpty.includes('<row r="2">'), false, 'empty export has no data rows');
 const ampBytes = rowsToXlsx([{ ticker: 'CCC', name: 'A & B', sector: 'x', priceNum: 5 }]);
 check(Buffer.from(ampBytes).toString('utf8').includes('A &amp; B'), true, 'ampersand is XML-escaped in shared strings');
+
+// --- Formulas as Advanced fields and in exports (batch 2g) ---
+check(advancedFieldOptions([]).length, 31, 'field picker lists the 31 summary fields with no formulas');
+check(advancedFieldOptions([]).some(([k]) => k === 'peNum'), true, 'field picker includes P/E');
+check(JSON.stringify(advancedFieldOptions([['formula:f1', 'My Ratio']]).slice(-1)), JSON.stringify([['formula:f1', 'My Ratio']]), 'field picker appends formula fields');
+check(evalRule(stock({ 'formula:f1': 2.5 }), { type: 'rule', field: 'formula:f1', op: '>', value: 2 }), true, 'a formula rule passes when the value clears the threshold');
+check(evalRule(stock({ 'formula:f1': 1.5 }), { type: 'rule', field: 'formula:f1', op: '>', value: 2 }), false, 'a formula rule fails below the threshold');
+check(evalRule(stock({}), { type: 'rule', field: 'formula:f1', op: '>', value: 2 }), false, 'a missing formula value excludes the company');
+check(evalRule(stock({ 'formula:f1': 2.5 }), { type: 'rule', field: 'formula:f1', op: 'between', value: 2, value2: 3 }), true, 'between works on a formula field');
+check(JSON.stringify(exportColumns([])), JSON.stringify(CSV_COLUMNS), 'export columns are the CSV set with no formulas');
+check(exportColumns([['formula:f1', 'My Ratio']]).length, CSV_COLUMNS.length + 1, 'export columns append one per formula');
+const formulaRows = [
+  { ticker: 'AAA', name: 'Acme, Inc.', sector: 'technology', priceNum: 100, 'formula:f1': 2.5 },
+  { ticker: 'BBB', name: 'Beta', sector: 'energy', priceNum: null, 'formula:f1': null },
+];
+const formulaCols = exportColumns([['formula:f1', 'My Ratio']]);
+const formulaCsv = rowsToCsv(formulaRows, formulaCols);
+check(formulaCsv.split('\n')[0].endsWith('My Ratio'), true, 'CSV header ends with the formula name');
+check(formulaCsv.split('\n')[1].endsWith('2.5'), true, 'CSV carries the formula value');
+check(formulaCsv.split('\n')[2].endsWith(','), true, 'CSV leaves a missing formula value empty');
+const formulaXlsx = Buffer.from(rowsToXlsx(formulaRows, formulaCols)).toString('utf8');
+check(formulaXlsx.includes('My Ratio'), true, 'Excel shared strings include the formula name');
+check(formulaXlsx.includes('<v>2.5</v>'), true, 'Excel carries the formula value as a number');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

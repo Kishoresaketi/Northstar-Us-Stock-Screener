@@ -738,19 +738,33 @@ const CSV_COLUMNS = [
 // Advanced-filter field picker: every numeric CSV column (all of them are
 // real summary fields), in CSV order.
 const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
+// Advanced-filter field picker (batch 2g): the 31 numeric summary fields
+// plus one entry per valid custom formula, so a formula can be filtered
+// on like any other field. Pure: the caller passes formulaColumns().
+function advancedFieldOptions(formulaCols) {
+  return [...ADVANCED_FIELDS, ...(formulaCols || [])];
+}
 function csvCell(value) {
   if (value == null) return '';
   const text = String(value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
-function rowsToCsv(rows) {
-  const header = CSV_COLUMNS.map(([, label]) => csvCell(label)).join(',');
-  const lines = rows.map(row => CSV_COLUMNS.map(([key]) => csvCell(row[key])).join(','));
+// Export columns: the CSV set plus one column per valid custom formula
+// (batch 2g). Pure: the caller passes formulaColumns(); the default is
+// the CSV set alone, so a screen with no formulas exports exactly the
+// CSV columns.
+function exportColumns(formulaCols) {
+  return [...CSV_COLUMNS, ...(formulaCols || [])];
+}
+function rowsToCsv(rows, columns) {
+  const cols = columns || CSV_COLUMNS;
+  const header = cols.map(([, label]) => csvCell(label)).join(',');
+  const lines = rows.map(row => cols.map(([key]) => csvCell(row[key])).join(','));
   return [header, ...lines].join('\n');
 }
 function exportResultsCsv() {
   const rows = filteredSortedStocks();
-  const blob = new Blob([rowsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([rowsToCsv(rows, exportColumns(formulaColumns()))], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -883,7 +897,7 @@ function rowsToXlsx(rows, columns) {
 }
 function exportResultsXlsx() {
   const rows = filteredSortedStocks();
-  const bytes = rowsToXlsx(rows);
+  const bytes = rowsToXlsx(rows, exportColumns(formulaColumns()));
   const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -1580,7 +1594,10 @@ function renderAdvancedGroup(group, path, depth) {
   return `<div class="adv-group"><div class="adv-group-head"><label>Match <select data-adv-group-op="${path}" aria-label="Match all or any">${opOptions}</select></label>${removeBtn}</div>${children}<div class="adv-actions"><button class="button button-quiet" type="button" data-adv-add-rule="${path}">+ Rule</button>${addGroupBtn}</div></div>`;
 }
 function renderAdvancedRule(rule, path) {
-  const fieldOptions = ADVANCED_FIELDS.map(([key, label]) => `<option value="${key}" ${rule.field === key ? 'selected' : ''}>${label}</option>`).join('');
+  const options = advancedFieldOptions(formulaColumns());
+  const known = options.some(([key]) => key === rule.field);
+  const fieldOptions = options.map(([key, label]) => `<option value="${key}" ${rule.field === key ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')
+    + (known ? '' : `<option value="${escapeHtml(rule.field)}" selected disabled>${rule.field.startsWith('formula:') ? 'Deleted formula' : escapeHtml(rule.field)}</option>`);
   const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
   const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
   const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="Max" value="${rule.value2 ?? ''}" aria-label="Maximum value" />` : '';
@@ -1687,6 +1704,7 @@ function refreshFormulas() {
   computeFormulaValues();
   renderFormulaList();
   renderRows();
+  renderAdvancedFilters();
 }
 document.querySelector('#addFormulaBtn').addEventListener('click', () => {
   const nameInput = document.querySelector('#formulaNameInput');

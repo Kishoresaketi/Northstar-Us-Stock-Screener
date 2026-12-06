@@ -210,3 +210,35 @@ columns, and included in CSV export.
   Screen, bold header style, shared strings, number cells, missing
   values leave no cell, header-only dimension for an empty export.
 - Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2g — formulas in the Advanced builder and in exports (Dec 6, 2026)
+
+- **Formulas as filter fields**: the Advanced filter builder's field
+  picker now lists every valid custom formula after the 31 summary
+  fields, so a formula can be filtered on with any operator, including
+  between. `evalRule` needed no change: formula values already live on
+  the row as `formula:<id>`, so a missing formula value excludes the
+  company, same as every other field. The picker re-renders whenever
+  formulas change (add/delete), via a `renderAdvancedFilters()` call
+  in `refreshFormulas()`. A rule whose formula was deleted shows a
+  disabled "Deleted formula" option and fails closed; switching the
+  field to a live one restores it. Saved screens round-trip formula
+  rules unchanged (plain JSON).
+- **Formulas in exports**: `exportColumns(formulaCols)` appends one
+  column per valid formula to the CSV set, and both exporters use it,
+  so CSV and Excel now carry formula values (empty where missing).
+  `rowsToCsv` takes an optional columns argument, defaulting to the
+  CSV set, so existing exports are unchanged when no formulas exist.
+- **Styles**: app.js v=12 (index.html bumped); no styles.css change.
+- **Not built**: missing-data counts still do not break out
+  advanced-rule exclusions, and the builder still has no drag-and-drop
+  rule reordering (both are batch 2h).
+
+## Tests
+
+- `tests/test_screener_filters.js` now 451 checks: picker lists 31
+  fields with no formulas and appends formula fields, formula rules
+  pass/fail/missing/between, export column composition, formula values
+  in CSV (header, value, missing empty) and in Excel (shared string,
+  number cell).
+- Python suite: 160 tests OK. All 14 Node suites pass.
