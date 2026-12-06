@@ -1,7 +1,7 @@
 """Vercel serverless function: full fundamentals for one ticker.
 
-Real figures from SEC EDGAR company facts (10-K / 10-Q): ten years of
-annuals, twelve quarters, ten years of ratios, live metrics, and a peer
+Real figures from SEC EDGAR company facts (10-K / 10-Q): fifteen years of
+annuals, twelve quarters, fifteen years of ratios, live metrics, and a peer
 comparison. Nothing here is seeded or estimated.
 """
 

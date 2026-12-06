@@ -217,6 +217,27 @@ class TestFullerPLRows(unittest.TestCase):
         self.assertEqual(row24["pbt"], 189)
         self.assertEqual(row24["tax"], 38)
 
+    def test_derived_q4_carries_the_fiscal_year_end_date(self):
+        # The derived Q4 ends on the fiscal year-end date (the 10-K
+        # period end), so every quarter carries a reporting date.
+        out = self.statements()
+        q4 = next(q for q in out["quarterly"] if q["label"] == "Q4 FY2025")
+        self.assertEqual(q4["end"], "2025-12-31")
+
+    def test_statements_returns_fifteen_years(self):
+        # Sixteen annual years in the fixture: the cap keeps fifteen.
+        pts = {
+            "Revenues": [k10(f"{y}-12-31", 100 + y) for y in range(2010, 2026)],
+            "NetIncomeLoss": [k10(f"{y}-12-31", 10 + y) for y in range(2010, 2026)],
+        }
+        edgar.facts = lambda symbol: facts_for(pts)
+        out = edgar.statements("TEST")
+        self.assertEqual(len(out["annual"]), 15)
+        self.assertEqual(out["annual"][0]["fy"], 2011)
+        self.assertEqual(out["annual"][-1]["fy"], 2025)
+        # Annual rows carry shares outstanding (for P/S and P/B).
+        self.assertIn("shares", out["annual"][-1])
+
     def test_quarterly_fuller_rows(self):
         out = self.statements()
         q3 = next(q for q in out["quarterly"] if q["label"] == "Q3 FY2025")

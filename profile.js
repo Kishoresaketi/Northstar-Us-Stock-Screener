@@ -28,6 +28,33 @@ function escapeHtml(value) {
 }
 function table(id, headers, rows) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td class="${i && String(cell).startsWith('-') ? 'negative-text' : ''}">${cell && typeof cell === 'object' ? cell.html : escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
 function emptyTable(id, headers, message) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody><tr><td colspan="${headers.length}">${escapeHtml(message)}</td></tr></tbody>`; }
+// Statement tables (P&L, balance sheet, cash flow, ratios, quarterly):
+// the last rendered {headers, rows} per table, plus the user's search
+// filter and column sort. Search and sort re-render from the stored
+// rows, so a period switch (which rebuilds the table) is the only thing
+// that resets the sort; the search text survives it.
+const statementBuilt = {};
+const statementSort = {};
+const statementFilter = {};
+function applyStatementView(tableId) {
+  const built = statementBuilt[tableId];
+  if (!built) return;
+  let rows = filterStatementRows(built.rows, statementFilter[tableId] || '');
+  const sort = statementSort[tableId];
+  if (sort) rows = sortStatementRows(rows, sort.col, sort.dir);
+  table(tableId, built.headers, rows);
+  const el = document.querySelector(`#${tableId}`);
+  const ths = el && el.querySelectorAll ? el.querySelectorAll('thead th') : [];
+  ths.forEach((th, i) => {
+    if (!th.classList || !th.classList.toggle) return;
+    th.classList.toggle('sorted-asc', !!sort && sort.col === i && sort.dir === 1);
+    th.classList.toggle('sorted-desc', !!sort && sort.col === i && sort.dir === -1);
+  });
+}
+function storeStatementTable(tableId, built) {
+  statementBuilt[tableId] = built;
+  applyStatementView(tableId);
+}
 function fmtMillions(value) { return value == null ? '—' : `$${Math.round(value / 1e6).toLocaleString('en-US')}`; }
 function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
 function fmtPct(ratio) { return ratio == null ? '—' : `${(ratio * 100).toFixed(1)}%`; }
@@ -35,6 +62,128 @@ function fmtSignedPct(ratio) { return ratio == null ? '—' : `${ratio >= 0 ? '+
 function fmtNum(value, digits = 2) { return value == null ? '—' : Number(value).toFixed(digits); }
 function fmtDollars(value) { return value == null ? '—' : `$${Number(value).toFixed(2)}`; }
 function fmtDays(value) { return value == null ? '—' : Number(value).toFixed(1); }
+// A YYYY-MM-DD date as "Dec 30, 2023" (month names, no timezone shift).
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  if (!m) return String(iso);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}`;
+}
+// A displayed cell value back to a number for sorting ("$12,345" -> 1234,
+// "12.3%" -> 12.3, "-4.2%" -> -4.2, "—" -> null). Pure.
+function cellNumber(text) {
+  if (text == null) return null;
+  const s = String(text).trim();
+  if (s === '—' || s === '') return null;
+  const n = Number(s.replace(/[$,%]/g, '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+// Statement rows whose metric name contains the query (case-insensitive).
+// Pure: the search box filters by metric name only.
+function filterStatementRows(rows, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter(row => String(row[0]).toLowerCase().includes(q));
+}
+// Statement rows sorted by one column: column 0 alphabetically by metric
+// name, other columns numerically by the displayed value. Blanks ("—")
+// always sort last, in either direction. The "Period ended" row is a
+// header row, not a metric — it stays pinned at the top. Pure.
+function sortStatementRows(rows, col, dir) {
+  const pinned = rows.filter(row => String(row[0]) === 'Period ended');
+  const rest = rows.filter(row => String(row[0]) !== 'Period ended');
+  const copy = [...rest];
+  const val = row => col === 0 ? String(row[0]).toLowerCase() : cellNumber(row[col]);
+  copy.sort((a, b) => {
+    const va = val(a), vb = val(b);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    if (typeof va === 'string') return va < vb ? -dir : (va > vb ? dir : 0);
+    return (va - vb) * dir;
+  });
+  return [...pinned, ...copy];
+}
+// Historical valuation rows: one per fiscal year. The year-end close is
+// the nearest chart close to Dec 31 of the fiscal year (within 14 days,
+// else null — weekly chart points can leave a gap over the holidays).
+// P/E uses reported EPS; P/S and P/B use year-end shares outstanding.
+// Pure.
+function histValRows(annual, points) {
+  const pts = (points || []).filter(p => Array.isArray(p) && p[1] != null);
+  const yearEndClose = fy => {
+    const target = Date.UTC(fy, 11, 31) / 1000;
+    let best = null, bestDiff = Infinity;
+    for (const p of pts) {
+      const d = Math.abs(p[0] - target);
+      if (d < bestDiff) { bestDiff = d; best = p; }
+    }
+    return bestDiff <= 14 * 86400 ? best[1] : null;
+  };
+  return (annual || []).map(r => {
+    const close = yearEndClose(r.fy);
+    const revPerShare = (r.revenue != null && r.shares) ? r.revenue / r.shares : null;
+    const bvPerShare = (r.equity != null && r.shares) ? r.equity / r.shares : null;
+    return {
+      fy: r.fy, close,
+      pe: (close != null && r.eps > 0) ? close / r.eps : null,
+      ps: (close != null && revPerShare > 0) ? close / revPerShare : null,
+      pb: (close != null && bvPerShare > 0) ? close / bvPerShare : null,
+    };
+  });
+}
+// Earnings history: one row per reported quarter, newest first, with the
+// period-end date and YoY EPS growth vs the same quarter a year ago
+// (matched by label, so a missing quarter never pairs with the wrong
+// one). Pure.
+function earningsHistoryRows(quarterly) {
+  const qs = quarterly || [];
+  const byLabel = {};
+  for (const q of qs) byLabel[q.label] = q;
+  const yoyEps = q => {
+    const m = /^Q([1-4]) FY(\d{4})$/.exec(q.label || '');
+    if (!m) return null;
+    const prev = byLabel[`Q${m[1]} FY${Number(m[2]) - 1}`];
+    if (!prev || q.eps == null || prev.eps == null || prev.eps === 0) return null;
+    return (q.eps - prev.eps) / prev.eps;
+  };
+  return [...qs].reverse().map(q => ({
+    label: q.label, end: q.end || null,
+    revenue: q.revenue != null ? q.revenue : null,
+    netIncome: q.net_income != null ? q.net_income : null,
+    eps: q.eps != null ? q.eps : null, yoyEps: yoyEps(q),
+  }));
+}
+// Net-margin trend card: latest fiscal year vs five years earlier (or
+// the earliest year on file when fewer than six are reported). Pure.
+function marginTrendCard(annual) {
+  const rows = (annual || []).filter(r => r.net_income != null && r.revenue);
+  if (rows.length < 2) return null;
+  const margin = r => r.net_income / r.revenue;
+  const latest = rows[rows.length - 1];
+  const earlier = rows.length >= 6 ? rows[rows.length - 6] : rows[0];
+  const mNow = margin(latest), mThen = margin(earlier);
+  if (mNow == null || mThen == null) return null;
+  const text = mNow === mThen
+    ? `Net margin is ${fmtPct(mNow)} in FY${latest.fy}, unchanged from FY${earlier.fy}.`
+    : `Net margin moved from ${fmtPct(mThen)} in FY${earlier.fy} to ${fmtPct(mNow)} in FY${latest.fy}.`;
+  return ['Margin trend', text, mNow > mThen ? 'trending-up' : (mNow < mThen ? 'trending-down' : 'minus')];
+}
+// Growth-consistency card: how often revenue grew year over year across
+// the reported annual history. Pure.
+function growthConsistencyCard(annual) {
+  const rows = (annual || []).filter(r => r.revenue != null);
+  if (rows.length < 3) return null;
+  let up = 0, total = 0;
+  for (let i = 1; i < rows.length; i++) {
+    if (!rows[i - 1].revenue) continue;
+    total++;
+    if (rows[i].revenue > rows[i - 1].revenue) up++;
+  }
+  if (!total) return null;
+  return ['Growth consistency', `Revenue grew in ${up} of the last ${total} year-over-year comparisons.`, 'activity'];
+}
 
 // Shareholding (13F institutional ownership) lives in one quarterly file,
 // data/shareholding.json, and the top holders in data/top-holders.json,
@@ -307,6 +456,41 @@ function ttmFor(quarterly) {
   const sum = field => last4.every(q => q[field] != null) ? last4.reduce((a, q) => a + q[field], 0) : null;
   return { revenue: sum('revenue'), cogs: sum('cogs'), expenses: sum('expenses'), operating_income: sum('operating_income'), other_income: sum('other_income'), interest: sum('interest'), depreciation: sum('depreciation'), pbt: sum('pbt'), tax: sum('tax'), net_income: sum('net_income'), eps: sum('eps') };
 }
+// TTM cash flow: sum of the last four reported quarters. A figure is
+// null unless all four quarters report it — never estimated.
+function ttmCashflow(quarterly) {
+  const last4 = (quarterly || []).slice(-4);
+  if (last4.length < 4) return null;
+  const sum = field => last4.every(q => q[field] != null) ? last4.reduce((a, q) => a + q[field], 0) : null;
+  return { label: 'TTM', cfo: sum('cfo'), capex: sum('capex'), fcf: sum('fcf'), dividends: sum('dividends') };
+}
+// TTM ratios, recomputed from TTM flows over the latest quarter-end
+// balances (the same trailing basis as the half-yearly ratios). Null
+// when fewer than four quarters are reported.
+function ttmRatios(quarterly) {
+  const ttm = ttmFor(quarterly);
+  const latest = (quarterly || [])[(quarterly || []).length - 1];
+  if (!ttm || !latest) return null;
+  const ttmRev = ttm.revenue, ttmNi = ttm.net_income, ttmEbit = ttm.operating_income, ttmCogs = ttm.cogs;
+  const debtor_d = (latest.receivables != null && ttmRev) ? latest.receivables / ttmRev * 365 : null;
+  const inventory_d = (latest.inventory != null && ttmCogs) ? latest.inventory / ttmCogs * 365 : null;
+  const payable_d = (latest.payables != null && ttmCogs) ? latest.payables / ttmCogs * 365 : null;
+  return {
+    label: 'TTM',
+    opm: (ttmEbit != null && ttmRev) ? ttmEbit / ttmRev : null,
+    net_margin: (ttmNi != null && ttmRev) ? ttmNi / ttmRev : null,
+    roe: (ttmNi != null && latest.equity) ? ttmNi / latest.equity : null,
+    roce: (ttmEbit != null && latest.equity && latest.debt != null) ? ttmEbit / (latest.equity + latest.debt) : null,
+    debt_equity: (latest.debt != null && latest.equity) ? latest.debt / latest.equity : null,
+    current_ratio: (latest.curr_assets && latest.curr_liab) ? latest.curr_assets / latest.curr_liab : null,
+    asset_turnover: (ttmRev != null && latest.assets) ? ttmRev / latest.assets : null,
+    debtor_days: debtor_d,
+    inventory_days: inventory_d,
+    payable_days: payable_d,
+    working_capital_days: (latest.curr_assets != null && latest.curr_liab != null && ttmRev) ? (latest.curr_assets - latest.curr_liab) / ttmRev * 365 : null,
+    ccc: (debtor_d != null && inventory_d != null && payable_d != null) ? debtor_d + inventory_d - payable_d : null,
+  };
+}
 // Latest quarter vs the same quarter a year ago (YoY) and vs the prior
 // quarter (QoQ), from reported figures only. A growth figure is null
 // when either side is missing or the base is zero.
@@ -361,6 +545,25 @@ function profitRowsFor(period) {
       ['EPS diluted', ...halves.map(h => fmtDollars(h.eps))],
       ['Operating margin', ...halves.map(h => (h.operating_income != null && h.revenue) ? fmtPct(h.operating_income / h.revenue) : '—')]] };
   }
+  if (period === 'ttm') {
+    const ttm = ttmFor(quarterly);
+    if (!ttm) return null;
+    const col = field => fmtMillions(ttm[field]);
+    return { headers: ['Metric', 'TTM'], rows: [
+      ['Revenue', col('revenue')],
+      ...(has(quarterly, 'cogs') ? [['Cost of revenue', col('cogs')]] : []),
+      ...(has(quarterly, 'expenses') ? [['Expenses', col('expenses')]] : []),
+      ['Operating income', col('operating_income')],
+      ...(has(quarterly, 'other_income') ? [['Other income', col('other_income')]] : []),
+      ...(has(quarterly, 'interest') ? [['Interest', col('interest')]] : []),
+      ...(has(quarterly, 'depreciation') ? [['Depreciation', col('depreciation')]] : []),
+      ...(has(quarterly, 'pbt') ? [['Profit before tax', col('pbt')]] : []),
+      ...(has(quarterly, 'tax') ? [['Tax %', (ttm.tax != null && ttm.pbt) ? fmtPct(ttm.tax / ttm.pbt) : '—']] : []),
+      ['Net income', col('net_income')],
+      ['EPS diluted', fmtDollars(ttm.eps)],
+      ['Operating margin', (ttm.operating_income != null && ttm.revenue) ? fmtPct(ttm.operating_income / ttm.revenue) : '—'],
+    ]};
+  }
   if (!annual.length) return null;
   // The TTM column sits alongside the annual columns: the sum of the
   // last four reported quarters. Quarterly advertising is not reported,
@@ -384,18 +587,22 @@ function profitRowsFor(period) {
   ]};
 }
 function renderProfit(period) {
+  const years = (profitData && profitData.annual.length) || 10;
   const copy = {
-    yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. TTM is the sum of the last four reported quarters.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. TTM is the sum of the last four reported quarters.`],
     half: ['HALF-YEARLY', 'Half-year totals derived from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
     quarter: ['LAST 12 QUARTERS', 'Quarter-by-quarter operating performance, in USD millions.'],
+    ttm: ['TRAILING TWELVE MONTHS', 'Sum of the last four reported quarters, in USD millions.'],
   }[period];
   const eyebrow = document.querySelector('#profitEyebrow');
   const subtitle = document.querySelector('#profitSubtitle');
   if (eyebrow) eyebrow.textContent = copy[0];
   if (subtitle) subtitle.textContent = copy[1];
+  // A period switch rebuilds the columns, so any column sort is reset.
+  statementSort['profitTable'] = null;
   const built = profitRowsFor(period);
-  if (built) table('profitTable', built.headers, built.rows);
-  else emptyTable('profitTable', ['Metric'], period === 'yearly' ? 'No 10-K annuals filed yet for this company, so the ten-year history is not available.' : 'No complete periods reported for this company yet.');
+  if (built) storeStatementTable('profitTable', built);
+  else emptyTable('profitTable', ['Metric'], period === 'yearly' ? 'No 10-K annuals filed yet for this company, so the annual history is not available.' : 'No complete periods reported for this company yet.');
   document.querySelectorAll('#profitPeriodSwitch button').forEach(btn => btn.classList.toggle('selected', btn.dataset.period === period));
 }
 let periodData = null;
@@ -416,6 +623,13 @@ function balanceRowsFor(period) {
     const halves = halfYearly(quarterly);
     if (!halves.length) return null;
     return { headers: ['Metric', ...halves.map(h => h.label)], rows: rows(halves) };
+  }
+  if (period === 'ttm') {
+    // Balance-sheet figures are point-in-time, so the TTM view is the
+    // latest quarter-end balances.
+    const latest = quarterly[quarterly.length - 1];
+    if (!latest) return null;
+    return { headers: ['Metric', latest.label], rows: rows([latest]) };
   }
   if (!annual.length) return null;
   // The Latest Q column sits alongside the annual columns: the most
@@ -441,6 +655,11 @@ function cashflowRowsFor(period) {
     const halves = halfYearly(quarterly);
     if (!halves.length) return null;
     return { headers: ['Metric', ...halves.map(h => h.label)], rows: rows(halves) };
+  }
+  if (period === 'ttm') {
+    const ttm = ttmCashflow(quarterly);
+    if (!ttm) return null;
+    return { headers: ['Metric', 'TTM'], rows: rows([ttm]) };
   }
   if (!annual.length) return null;
   // The Latest Q column sits alongside the annual columns: the most
@@ -474,6 +693,11 @@ function ratiosRowsFor(period) {
     if (!halves.length) return null;
     return { headers: ['Ratio', ...halves.map(h => h.label)], rows: rows(halves) };
   }
+  if (period === 'ttm') {
+    const ttm = ttmRatios(quarterly);
+    if (!ttm) return null;
+    return { headers: ['Ratio', 'TTM'], rows: rows([ttm]) };
+  }
   if (!annual.length) return null;
   const built = rows(ratios);
   // Advertising expense only shows for filers that break it out in
@@ -488,16 +712,20 @@ function renderPeriodSection(period, tableId, switchId, eyebrowId, subtitleId, c
   const subtitleEl = document.querySelector(`#${subtitleId}`);
   if (eyebrowEl) eyebrowEl.textContent = eyebrow;
   if (subtitleEl) subtitleEl.textContent = subtitle;
+  // A period switch rebuilds the columns, so any column sort is reset.
+  statementSort[tableId] = null;
   const built = rowsFor(period);
-  if (built) table(tableId, built.headers, built.rows);
-  else emptyTable(tableId, [tableId === 'ratiosTable' ? 'Ratio' : 'Metric'], period === 'yearly' ? 'No 10-K annuals filed yet for this company, so the ten-year history is not available.' : 'No complete periods reported for this company yet.');
+  if (built) storeStatementTable(tableId, built);
+  else emptyTable(tableId, [tableId === 'ratiosTable' ? 'Ratio' : 'Metric'], period === 'yearly' ? 'No 10-K annuals filed yet for this company, so the annual history is not available.' : 'No complete periods reported for this company yet.');
   document.querySelectorAll(`#${switchId} button`).forEach(btn => btn.classList.toggle('selected', btn.dataset.period === period));
 }
 function renderBalance(period) {
+  const years = (periodData && periodData.annual.length) || 10;
   renderPeriodSection(period, 'balanceTable', 'balancePeriodSwitch', 'balanceEyebrow', 'balanceSubtitle', {
-    yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. Latest Q is the most recent reported quarter.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. Latest Q is the most recent reported quarter.`],
     half: ['HALF-YEARLY', 'Half-end balances from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
     quarter: ['LAST 12 QUARTERS', 'Quarter-end balances, in USD millions.'],
+    ttm: ['TRAILING TWELVE MONTHS', 'Balance-sheet figures are point-in-time, so TTM shows the latest quarter-end balances, in USD millions.'],
   }, balanceRowsFor);
 }
 // --- Earnings quality (Phase 8): one row per fiscal year (last five
@@ -683,17 +911,21 @@ async function renderTechnicals(data) {
   if (note) note.textContent = `Computed from the last year of daily closes (${closes.length} trading days, split-adjusted, dividends excluded). RSI above 70 is often read as overbought and below 30 as oversold; MACD above its signal line is often read as upward momentum. These are mechanical readings, not recommendations.`;
 }
 function renderCashflow(period) {
+  const years = (periodData && periodData.annual.length) || 10;
   renderPeriodSection(period, 'cashflowTable', 'cashflowPeriodSwitch', 'cashflowEyebrow', 'cashflowSubtitle', {
-    yearly: ['ANNUAL HISTORY', 'Last ten reported financial years, in USD millions. Latest Q is the most recent reported quarter.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. Latest Q is the most recent reported quarter.`],
     half: ['HALF-YEARLY', 'Half-year totals derived from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
     quarter: ['LAST 12 QUARTERS', 'Quarter-by-quarter cash flow, in USD millions.'],
+    ttm: ['TRAILING TWELVE MONTHS', 'Cash flow over the last four reported quarters, in USD millions.'],
   }, cashflowRowsFor);
 }
 function renderRatios(period) {
+  const years = (periodData && periodData.annual.length) || 10;
   renderPeriodSection(period, 'ratiosTable', 'ratiosPeriodSwitch', 'ratiosEyebrow', 'ratiosSubtitle', {
-    yearly: ['ANNUAL HISTORY', 'Efficiency, leverage, and returns across the last ten years.'],
+    yearly: ['ANNUAL HISTORY', `Efficiency, leverage, and returns across the last ${years} years.`],
     half: ['HALF-YEARLY', 'Half-year ratios from half-yearly flows and half-end balances. Returns and turnover use trailing flows (the current half plus the preceding half).'],
     quarter: ['LAST 12 QUARTERS', 'Quarterly ratios. Returns and turnover use trailing-twelve-month flows over the quarter-end balance.'],
+    ttm: ['TRAILING TWELVE MONTHS', 'Ratios from trailing-twelve-month flows over the latest quarter-end balances.'],
   }, ratiosRowsFor);
 }
 // Compound annual growth over a window of yearly values, oldest to
@@ -820,13 +1052,16 @@ function renderFinancials(data) {
 
   if (quarterly.length) {
     const labels = quarterly.map(q => q.label);
-    table('quarterlyTable', ['Metric', ...labels],
-      [['Revenue', ...quarterly.map(q => fmtMillions(q.revenue))],
-       ['Operating income', ...quarterly.map(q => fmtMillions(q.operating_income))],
-       ['Net income', ...quarterly.map(q => fmtMillions(q.net_income))],
-       ['EPS diluted', ...quarterly.map(q => fmtDollars(q.eps))],
-       ['Operating margin', ...quarterly.map(q => (q.operating_income != null && q.revenue) ? fmtPct(q.operating_income / q.revenue) : '—')]]);
+    storeStatementTable('quarterlyTable', { headers: ['Metric', ...labels], rows: [
+      ['Period ended', ...quarterly.map(q => fmtDate(q.end))],
+      ['Revenue', ...quarterly.map(q => fmtMillions(q.revenue))],
+      ['Operating income', ...quarterly.map(q => fmtMillions(q.operating_income))],
+      ['Net income', ...quarterly.map(q => fmtMillions(q.net_income))],
+      ['EPS diluted', ...quarterly.map(q => fmtDollars(q.eps))],
+      ['Operating margin', ...quarterly.map(q => (q.operating_income != null && q.revenue) ? fmtPct(q.operating_income / q.revenue) : '—')],
+    ]});
   } else {
+    delete statementBuilt['quarterlyTable'];
     emptyTable('quarterlyTable', ['Metric'], 'No quarterly filings reported for this company yet.');
   }
 
@@ -841,7 +1076,10 @@ function renderFinancials(data) {
   renderCashflow('yearly');
   renderRatios('yearly');
   renderGrowth(data);
+  renderEarningsHistory(data);
+  renderHistVal(data);
   loadShareholding(data.symbol);
+  loadInsiderTx(data.symbol);
   loadDocuments(data.symbol);
 }
 
@@ -870,20 +1108,106 @@ function renderSnapshot(profile, data) {
   const cashCard = latest && latest.fcf != null
     ? ['Capital returns', `Free cash flow was ${fmtMillions(latest.fcf)} in FY${latest.fy}.`, 'shield-alert']
     : ['Capital returns', 'Free cash flow is not reported in the company filings.', 'shield-alert'];
-  document.querySelector('#insightsGrid').innerHTML = [growthCard, returnsCard, cashCard].map(([title, text, icon]) => `<article class="insight-card"><i data-lucide="${icon}"></i><h3>${title}</h3><p>${text}</p></article>`).join('');
+  const extraCards = [marginTrendCard(annual), growthConsistencyCard(annual)].filter(Boolean);
+  document.querySelector('#insightsGrid').innerHTML = [growthCard, returnsCard, cashCard, ...extraCards].map(([title, text, icon]) => `<article class="insight-card"><i data-lucide="${icon}"></i><h3>${title}</h3><p>${text}</p></article>`).join('');
   lucide.createIcons();
 }
 function renderFinancialsUnavailable(message) {
   profitData = null;
   periodData = null;
+  // Drop any stored statement rows/sorts so a search or sort on the
+  // next profile cannot re-render stale rows into the emptied tables.
+  Object.keys(statementBuilt).forEach(k => delete statementBuilt[k]);
+  Object.keys(statementSort).forEach(k => delete statementSort[k]);
   const notesBox = document.querySelector('#dataNotes');
   if (notesBox) { notesBox.hidden = true; const notesList = document.querySelector('#dataNotesList'); if (notesList) notesList.innerHTML = ''; }
   const growthGrid = document.querySelector('#growthGrid');
   if (growthGrid) growthGrid.innerHTML = `<article class="insight-card"><h3>Growth</h3><p>${message}</p></article>`;
-  ['comparisonTable', 'quarterlyTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'documentsTable'].forEach(id => {
+  ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable'].forEach(id => {
     const el = document.querySelector(`#${id}`);
     if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
   });
+}
+// Earnings history (Phase 3): one row per reported quarter, newest
+// first, with the period-end date and YoY EPS growth. No estimates or
+// surprises are shown — no free estimates source exists.
+function renderEarningsHistory(data) {
+  const rows = earningsHistoryRows(data.quarterly || []);
+  if (!rows.length) {
+    emptyTable('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS diluted', 'YoY EPS'], 'No quarterly filings reported for this company yet.');
+    return;
+  }
+  table('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS diluted', 'YoY EPS'], rows.map(r => [
+    r.label, fmtDate(r.end), fmtMillions(r.revenue), fmtMillions(r.netIncome), fmtDollars(r.eps), r.yoyEps == null ? '—' : fmtSignedPct(r.yoyEps),
+  ]));
+  const note = document.querySelector('#earningsNote');
+  if (note) note.textContent = 'Reported diluted EPS per quarter, newest first. YoY compares with the same quarter a year ago. No analyst estimates are shown: no free estimates source is available.';
+}
+// Historical valuation (Phase 3): year-end P/E, P/S and P/B per fiscal
+// year, from the 10-year chart history and the annual filings. The
+// year-end close is the closest trading close to Dec 31; a blank
+// multiple means the inputs were not reported.
+async function renderHistVal(data) {
+  const note = document.querySelector('#histValNote');
+  const annual = data.annual || [];
+  if (!annual.length) {
+    emptyTable('histValTable', ['Fiscal year', 'Year-end close', 'P/E', 'P/S', 'P/B'], 'No annual filings reported for this company yet.');
+    if (note) note.textContent = '';
+    return;
+  }
+  let points = null;
+  try {
+    const chart = await NorthstarAPI.chart(data.symbol, '10y');
+    points = chart.points || [];
+  } catch (error) { /* history stays blank */ }
+  if (!points || !points.length) {
+    emptyTable('histValTable', ['Fiscal year', 'Year-end close', 'P/E', 'P/S', 'P/B'], 'No 10-year price history is available, so historical valuation multiples cannot be computed.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const rows = histValRows(annual, points);
+  table('histValTable', ['Fiscal year', 'Year-end close', 'P/E', 'P/S', 'P/B'], rows.map(r => [
+    `FY${r.fy}`, fmtDollars(r.close), r.pe == null ? '—' : fmtNum(r.pe, 1), r.ps == null ? '—' : fmtNum(r.ps, 1), r.pb == null ? '—' : fmtNum(r.pb, 1),
+  ]));
+  if (note) note.textContent = 'Year-end close is the closest trading close to Dec 31 of each fiscal year. P/E uses reported diluted EPS; P/S and P/B use year-end shares outstanding. A blank multiple means the inputs were not reported.';
+}
+// Insider transactions (Phase 3): recent Form 4 transactions from
+// data/insider-transactions.json (each top insider's most recent filing).
+// Fetched lazily like the shareholding data, with a 15 s timeout.
+let insiderTxData = null;
+let insiderTxLoaded = false;
+async function loadInsiderTx(symbol) {
+  const note = document.querySelector('#insiderTxNote');
+  const fetchWithTimeout = async (url) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    try {
+      return await fetch(url, { cache: 'no-store', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+  try {
+    if (!insiderTxLoaded) {
+      const response = await fetchWithTimeout('data/insider-transactions.json');
+      if (!response.ok) throw new Error('insider transactions unavailable');
+      insiderTxData = await response.json();
+      insiderTxLoaded = true;
+    }
+    const entry = insiderTxData.entries && insiderTxData.entries[symbol];
+    if (!entry || !entry.transactions.length) {
+      emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'No recent insider transactions reported for this company in the latest Form 4 filings.');
+      if (note) note.textContent = '';
+      return;
+    }
+    table('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], entry.transactions.map(t => [
+      fmtDate(t.date), t.owner, `${t.label} (${t.code})`, fmtShares(t.shares), fmtDollars(t.price), t.value == null ? '—' : fmtMillions(t.value), fmtShares(t.shares_after),
+    ]));
+    if (note) note.textContent = 'Transactions from each top insider\u2019s most recent Form 4 filing (SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
+  } catch (error) {
+    emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'Insider transaction data is still being built — check back soon.');
+    if (note) note.textContent = '';
+  }
 }
 async function loadChart(range, opts = {}) {
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
@@ -1345,6 +1669,45 @@ document.querySelector('#profitPeriodSwitch').addEventListener('click', event =>
 document.querySelector('#balancePeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderBalance(button.dataset.period); });
 document.querySelector('#cashflowPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderCashflow(button.dataset.period); });
 document.querySelector('#ratiosPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderRatios(button.dataset.period); });
+// Statement search, sort and collapse (Phase 3). The search inputs and
+// collapse buttons live in the section toolbars, outside the tables, so
+// they survive re-renders; the sort listener is delegated on the document
+// because each render rebuilds the table headers.
+// Search: filters statement rows by metric name. Sort: clicking a period
+// column header sorts by that period's displayed value (click again to
+// reverse, click the Metric column for alphabetical order). Collapse:
+// hides the statement panel.
+document.addEventListener('input', event => {
+  const input = event.target.closest ? event.target.closest('.stmt-search') : null;
+  if (!input || !input.dataset.table) return;
+  statementFilter[input.dataset.table] = input.value;
+  applyStatementView(input.dataset.table);
+});
+document.addEventListener('click', event => {
+  const th = event.target.closest ? event.target.closest('th') : null;
+  if (th) {
+    const tableEl = th.closest('table');
+    const tableId = tableEl && tableEl.id;
+    if (tableId && statementBuilt[tableId]) {
+      const col = [...th.parentNode.children].indexOf(th);
+      const current = statementSort[tableId];
+      statementSort[tableId] = (current && current.col === col)
+        ? { col, dir: -current.dir }
+        : { col, dir: col === 0 ? 1 : -1 };
+      applyStatementView(tableId);
+      return;
+    }
+  }
+  const collapse = event.target.closest ? event.target.closest('.stmt-collapse') : null;
+  if (collapse && collapse.dataset.table) {
+    const tableEl = document.querySelector(`#${collapse.dataset.table}`);
+    const wrap = tableEl ? tableEl.closest('.data-table-wrap') : null;
+    if (wrap) {
+      wrap.hidden = !wrap.hidden;
+      collapse.textContent = wrap.hidden ? 'Expand' : 'Collapse';
+    }
+  }
+});
 // Shareholding dropdowns: Institutions, Insiders and Public each open
 // their top-5 list like a dropdown; opening one closes the others.
 document.querySelectorAll('.holder-group-head').forEach(button => button.addEventListener('click', () => {

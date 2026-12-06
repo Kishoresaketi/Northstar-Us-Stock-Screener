@@ -529,7 +529,10 @@ def _quarterly_series(facts, concept, fallbacks=(), prefer=None):
         for q in qs:
             out.append({"fy": int(a["end"][:4]), "fp": q["fp"], "end": q["end"], "val": q["val"], "derived": False})
         if len(qs) == 3:
-            out.append({"fy": int(a["end"][:4]), "fp": "Q4", "end": None,
+            # The derived Q4 ends on the fiscal year-end date (the 10-K
+            # period end) — a reported fact, so the quarter carries a
+            # reporting date like every other quarter.
+            out.append({"fy": int(a["end"][:4]), "fp": "Q4", "end": a["end"],
                         "val": a["val"] - sum(q["val"] for q in qs), "derived": True})
         prev_end = a["end"]
     last_annual_year = int(annual[-1]["end"][:4]) if annual else 0
@@ -1102,7 +1105,7 @@ def metrics(symbol, price=None):
 
 
 def statements(symbol):
-    """Ten years of annuals, twelve quarters, and ten years of ratios."""
+    """Fifteen years of annuals, twelve quarters, and fifteen years of ratios."""
     data = facts(symbol)
 
     def annual(concepts, flow=True, prefer=None):
@@ -1141,7 +1144,7 @@ def statements(symbol):
     payables = annual(["AccountsPayableCurrent", "AccountsPayable"], flow=False)
     shares = {int(k[:4]): v for k, v in _shares_by_end(data).items()}
 
-    years = sorted(set(revenue) | set(net_income))[-10:]
+    years = sorted(set(revenue) | set(net_income))[-15:]
     annual_rows = []
     ratio_rows = []
     for fy in years:
@@ -1176,6 +1179,7 @@ def statements(symbol):
             # implied by the two reported figures — exact arithmetic,
             # like free cash flow, never an estimate.
             "expenses": (rev - ebit) if rev is not None and ebit is not None else None,
+            "shares": sh,
             "other_income": other_income.get(fy),
             "interest": interest.get(fy),
             "depreciation": depreciation.get(fy),

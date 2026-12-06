@@ -70,8 +70,15 @@ const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
   'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',
   'renderGrowth', 'edgarLinks', 'movingAverage', 'movingAverageSeries',
   'isDailySeries', 'cagrFor', 'roeAvgFor', 'ttmGrowthFor', 'priceCagrFor',
-  'cagrValues', 'growthCardsHtml'];
+  'cagrValues', 'growthCardsHtml', 'cellNumber', 'filterStatementRows',
+  'sortStatementRows', 'applyStatementView', 'storeStatementTable'];
 for (const name of fns) eval(extract(name));
+// Statement-table state lives at module level in profile.js; the
+// extracted render functions reference these bindings, so define them
+// here (Phase 3).
+const statementBuilt = {};
+const statementSort = {};
+const statementFilter = {};
 // halfYearly reads the field lists, which are consts in profile.js —
 // const/let never leak out of an eval, so put them on globalThis,
 // where the eval'd functions resolve them as bare identifiers.

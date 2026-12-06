@@ -56,8 +56,16 @@ global.document = {
 const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
   'fmtDollars', 'fmtDays', 'escapeHtml', 'table', 'emptyTable', 'halfYearly',
   'halfYearlyRatios', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
-  'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios'];
+  'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',
+  'cellNumber', 'filterStatementRows', 'sortStatementRows',
+  'applyStatementView', 'storeStatementTable'];
 for (const name of fns) eval(extract(name));
+// Statement-table state lives at module level in profile.js; the
+// extracted render functions reference these bindings, so define them
+// here (Phase 3).
+const statementBuilt = {};
+const statementSort = {};
+const statementFilter = {};
 // halfYearly reads the field lists, which are consts in profile.js —
 // const/let never leak out of an eval, so put them on globalThis,
 // where the eval'd functions resolve them as bare identifiers.

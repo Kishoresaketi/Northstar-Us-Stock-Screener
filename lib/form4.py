@@ -555,6 +555,104 @@ def parse_form4_xml(xml_bytes, symbol):
             "indirect_buckets": indirect_buckets}
 
 
+# Transaction codes on Form 4 (SEC instruction): the code plus a plain
+# reading. Direction comes from transactionAcquiredDisposedCode (A/D),
+# never from the code alone — a grant (A) is acquired, a sale (S) is
+# disposed, and a gift (G) is disposed even though no money changes hands.
+TX_CODE_LABELS = {
+    "P": "Open-market purchase",
+    "S": "Open-market sale",
+    "A": "Grant / award",
+    "M": "Exercise of derivative",
+    "C": "Conversion",
+    "X": "Exercise of in-the-money derivative",
+    "G": "Gift",
+    "D": "Disposition",
+    "F": "Tax withholding",
+    "J": "Other acquisition / disposition",
+    "I": "Discretionary transaction",
+    "W": "Acquisition / disposition by will",
+    "Z": "Deposit into trust / other",
+    "U": "Disposition under tender offer",
+    "V": "Voluntary transaction",
+    "E": "Expiration of derivative",
+    "H": "Exercise of out-of-the-money derivative",
+}
+
+
+def _parse_price(text):
+    """A per-share price as a float, or None when it is not a number."""
+    if not text:
+        return None
+    try:
+        return float(text.replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def parse_form4_transactions(xml_bytes, symbol):
+    """Transaction rows from one Form 4 XML for one ticker.
+
+    Returns a list of dicts, in document order, one per
+    nonDerivativeTransaction row whose security title names the ticker's
+    common stock (same title_matches rule as the holdings parser, so
+    options, RSUs and warrants never appear): {"date" (transaction
+    date, YYYY-MM-DD), "code" (transaction code), "label" (plain
+    reading of the code), "side" ("buy" / "sell" / "other", from the
+    acquired/disposed code), "shares" (int), "price" (float or None —
+    gifts and grants often carry no price), "value" (shares * price or
+    None), "shares_after" (shares owned after the transaction or
+    None)}. Rows without a transaction date or share count are skipped,
+    never guessed. Derivative-table rows are never parsed.
+    """
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return []
+    transactions = []
+    for elem in root.iter():
+        if _local(elem.tag) != "nonDerivativeTable":
+            continue
+        for row in elem:
+            if _local(row.tag) != "nonDerivativeTransaction":
+                continue
+            title = _descendant_text(row, "securityTitle", "value")
+            if not title_matches(title, symbol):
+                continue
+            date = _descendant_text(row, "transactionDate", "value")
+            code = _descendant_text(row, "transactionCoding",
+                                    "transactionCode")
+            shares = _parse_shares(_descendant_text(
+                row, "transactionAmounts", "transactionShares", "value"))
+            if not date or shares is None:
+                continue
+            price = _parse_price(_descendant_text(
+                row, "transactionAmounts", "transactionPricePerShare",
+                "value"))
+            # A zero price means no price was reported (gifts and some
+            # grants carry 0); a genuine trade never prices at zero.
+            if price == 0:
+                price = None
+            acquired = _descendant_text(
+                row, "transactionAmounts",
+                "transactionAcquiredDisposedCode", "value").upper()
+            side = {"A": "buy", "D": "sell"}.get(acquired, "other")
+            shares_after = _parse_shares(_descendant_text(
+                row, "postTransactionAmounts",
+                "sharesOwnedFollowingTransaction", "value"))
+            transactions.append({
+                "date": date,
+                "code": code or "",
+                "label": TX_CODE_LABELS.get(code, "Transaction"),
+                "side": side,
+                "shares": shares,
+                "price": price,
+                "value": (shares * price) if price is not None else None,
+                "shares_after": shares_after,
+            })
+    return transactions
+
+
 def _efts_page(issuer_cik, forms, start, end, offset):
     params = {
         "dateRange": "custom",
