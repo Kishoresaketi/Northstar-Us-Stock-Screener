@@ -191,4 +191,21 @@ checkContains(src, "chartBox.addEventListener('pointerleave', hideChartHover)", 
 checkContains(src, 'within 0.5% of the latest close', 'the section note labels the 0.5% band');
 checkContains(src, 'No past closes within', 'the empty-matches message is honest about finding nothing');
 
+// --- Batch 2l: the within-0.5% list renders dated entries when matches exist ---
+// The Dec 6 live check only saw NVDA, whose sharp drop left zero matches,
+// so the dated entries were never verified on any ticker. AAPL's real 1y
+// history has two: Nov 11 $355.63 and Nov 12 $354.88, against a Nov 13
+// close of $356.27.
+const aapl = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/chart/AAPL-1y.json'), 'utf8'));
+const aaplSummary = priceHistorySummary(aapl.points);
+check(aaplSummary.nearTotal, 2, 'AAPL has two past closes within 0.5% of the latest close');
+check(aaplSummary.nearMatches.length, 2, 'both AAPL matches are returned');
+check(fmtChartDate(aaplSummary.nearMatches[0].ts), 'Nov 12, 2026', 'the most recent AAPL match is Nov 12');
+checkClose(aaplSummary.nearMatches[0].close, 354.88, 'the Nov 12 AAPL close is $354.88');
+check(fmtChartDate(aaplSummary.nearMatches[1].ts), 'Nov 11, 2026', 'the older AAPL match is Nov 11');
+checkClose(aaplSummary.nearMatches[1].close, 355.63, 'the Nov 11 AAPL close is $355.63');
+check(fmtChartDate(aaplSummary.oneDayAgo.ts), 'Nov 12, 2026', 'AAPL 1 trading day ago is Nov 12');
+check(fmtChartDate(aaplSummary.oneWeekAgo.ts), 'Nov 6, 2026', 'AAPL 1 week ago is Nov 6');
+checkClose(aaplSummary.oneWeekAgo.close, 342.37, 'the Nov 6 AAPL close is $342.37');
+
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

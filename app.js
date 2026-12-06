@@ -430,6 +430,9 @@ function passesFilters(stock, filters) {
   // Same rule as every other filter: a missing value excludes, never guesses.
   if (filters.peg === '1' && !(stock.pegNum != null && stock.pegNum < 1)) return false;
   if (filters.peg === '2' && !(stock.pegNum != null && stock.pegNum < 2)) return false;
+  if (filters.peg === '5' && !(stock.pegNum != null && stock.pegNum < 5)) return false;
+  if (filters.peg === '10' && !(stock.pegNum != null && stock.pegNum < 10)) return false;
+  if (filters.peg === '20' && !(stock.pegNum != null && stock.pegNum < 20)) return false;
   if (filters.ps === '2' && !(stock.psNum != null && stock.psNum < 2)) return false;
   if (filters.ps === '5' && !(stock.psNum != null && stock.psNum < 5)) return false;
   if (filters.pfcf === '15' && !(stock.pfcfNum != null && stock.pfcfNum < 15)) return false;
@@ -529,6 +532,9 @@ function renderPills(filters) {
   if (filters.score === '90') pills.push(['score', 'Score: 90+']);
   if (filters.peg === '1') pills.push(['peg', 'PEG: < 1']);
   if (filters.peg === '2') pills.push(['peg', 'PEG: < 2']);
+  if (filters.peg === '5') pills.push(['peg', 'PEG: < 5']);
+  if (filters.peg === '10') pills.push(['peg', 'PEG: < 10']);
+  if (filters.peg === '20') pills.push(['peg', 'PEG: < 20']);
   if (filters.ps === '2') pills.push(['ps', 'P/S: < 2']);
   if (filters.ps === '5') pills.push(['ps', 'P/S: < 5']);
   if (filters.pfcf === '15') pills.push(['pfcf', 'P/FCF: < 15']);
@@ -1758,8 +1764,28 @@ function renderAdvancedRule(rule, path) {
   const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
   const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
   const pct = isPercentField(rule.field);
-  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="${pct ? 'Max %' : 'Max'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value2))}" aria-label="${pct ? 'Maximum value, in percent' : 'Maximum value'}" />` : '';
-  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="${pct ? 'Value %' : 'Value'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value))}" aria-label="${pct ? 'Value, in percent' : 'Value'}" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="${pct ? 'Max %' : 'Max'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value2))}" aria-label="${pct ? 'Maximum value, in percent' : 'Maximum value'}" /><span class="adv-pct-suffix" data-adv-pct="value2"${pct ? '' : ' hidden'}>%</span>` : '';
+  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="${pct ? 'e.g. 50%' : 'Value'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value))}" aria-label="${pct ? 'Value, in percent' : 'Value'}" /><span class="adv-pct-suffix" data-adv-pct="value"${pct ? '' : ' hidden'}>%</span>${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+}
+// Batch 2l: keep the % indicator in sync when a rule's field changes.
+// renderAdvancedRule sets the placeholder, aria-label and % suffix for
+// the field the rule starts on, but a field switch only patched the
+// input values, so the % vanished (live check, Dec 6). A placeholder
+// alone is not enough — it disappears once the user types — so the
+// suffix span stays visible next to the input for percent fields.
+function syncAdvancedRulePctUI(row, rule) {
+  const pct = isPercentField(rule.field);
+  const vInput = row.querySelector('[data-adv-value]');
+  if (vInput) {
+    vInput.placeholder = pct ? 'e.g. 50%' : 'Value';
+    vInput.setAttribute('aria-label', pct ? 'Value, in percent' : 'Value');
+  }
+  const v2Input = row.querySelector('[data-adv-value2]');
+  if (v2Input) {
+    v2Input.placeholder = pct ? 'Max %' : 'Max';
+    v2Input.setAttribute('aria-label', pct ? 'Maximum value, in percent' : 'Maximum value');
+  }
+  row.querySelectorAll('[data-adv-pct]').forEach(el => { el.hidden = !pct; });
 }
 function renderAdvancedFilters() {
   const container = document.querySelector('#advancedFilters');
@@ -1798,7 +1824,7 @@ if (advContainer) {
     const groupOp = event.target.closest('[data-adv-group-op]');
     if (groupOp) { const group = advancedNodeAtPath(groupOp.dataset.advGroupOp); if (group) { group.op = groupOp.value; resetPresetSelect(); refilter(); } return; }
     const field = event.target.closest('[data-adv-field]');
-    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { const fromField = rule.field; rule.field = field.value; rule.value = convertRuleValueForField(rule.value, fromField, rule.field); rule.value2 = convertRuleValueForField(rule.value2, fromField, rule.field); const row = field.closest('[data-adv-rule]'); if (row) { const vInput = row.querySelector('[data-adv-value]'); if (vInput) vInput.value = ruleValueForDisplay(rule.field, rule.value); const v2Input = row.querySelector('[data-adv-value2]'); if (v2Input) v2Input.value = ruleValueForDisplay(rule.field, rule.value2); } resetPresetSelect(); refilter(); } return; }
+    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { const fromField = rule.field; rule.field = field.value; rule.value = convertRuleValueForField(rule.value, fromField, rule.field); rule.value2 = convertRuleValueForField(rule.value2, fromField, rule.field); const row = field.closest('[data-adv-rule]'); if (row) { const vInput = row.querySelector('[data-adv-value]'); if (vInput) vInput.value = ruleValueForDisplay(rule.field, rule.value); const v2Input = row.querySelector('[data-adv-value2]'); if (v2Input) v2Input.value = ruleValueForDisplay(rule.field, rule.value2); syncAdvancedRulePctUI(row, rule); } resetPresetSelect(); refilter(); } return; }
     const opRule = event.target.closest('[data-adv-op-rule]');
     if (opRule) { const rule = advancedNodeAtPath(opRule.dataset.advOpRule); if (rule) { rule.op = opRule.value; renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
     const value = event.target.closest('[data-adv-value]');

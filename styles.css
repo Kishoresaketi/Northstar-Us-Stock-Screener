@@ -7,6 +7,7 @@
 .adv-rule{display:flex;gap:6px;align-items:center;margin:8px 0;flex-wrap:wrap}
 .adv-rule select,.adv-rule input{height:30px;border:1px solid var(--line);border-radius:3px;background:#fff;padding:0 8px;font:11px Inter;color:var(--ink);min-width:0;flex:1 1 60px}
 .adv-rule span{font-size:11px;color:var(--muted)}
+.adv-pct-suffix{flex:0 0 auto}
 .adv-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .adv-actions .button{height:30px}
 .filter-content input{height:30px;border:1px solid var(--line);border-radius:3px;background:#fff;padding:0 8px;font:11px Inter;color:var(--ink);width:100%}

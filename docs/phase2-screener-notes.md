@@ -7,7 +7,7 @@ columns, and included in CSV export.
 ## What was built
 
 - **15 new filter dropdowns** (app.js `passesFilters`, index.html):
-  Valuation: PEG (< 1, < 2), P/S (< 2, < 5), P/FCF (< 15, < 25),
+  Valuation: PEG (< 1, < 2; < 5, < 10, < 20 added in batch 2l), P/S (< 2, < 5), P/FCF (< 15, < 25),
   FCF yield (> 3%, > 5%). Profitability: ROA (> 10%, > 15%),
   gross margin (> 40%, > 60%), operating margin (> 15%, > 25%),
   net margin (> 10%, > 20%). Financial health: quick ratio (> 1, > 1.5),
@@ -585,3 +585,70 @@ along the chart should show the date at that particular price too.
 - Python suite: **185 tests OK**. All 16 Node suites pass (the 15
   from batch 2j plus test_price_history.js); test_screener_filters
   557, test_profile_topholders 4679 (after the v=18 pin fix).
+
+## Batch 2l — two small gaps from the live check (Dec 6, 2026)
+
+Fixes the two remaining gaps from the live Vercel preview check of
+batches 2j + 2k (Dec 6, 12:26-12:29 CST). Live re-verification owed
+after the push.
+
+- **Gap 1 — PEG dropdown had no "Under 20"**: the Valuation group
+  offered only Under 1 / Under 2, both strict deep-value cutoffs.
+  The dropdown now offers Under 1, 2, 5, 10 and 20. The filter logic
+  is hardcoded per value (batch 2b pattern), so the change touches
+  three places: the options in index.html, the `passesFilters`
+  branches in app.js, and the pill labels. Real-data check on the
+  regenerated summary (281 tickers carry PEG): Under 2 returns 204,
+  Under 5 returns 253, Under 10 returns 266, Under 20 returns 274 —
+  Under 20 returns substantially more than Under 2, as asked. Audit
+  of the other new-metric bands: every other dropdown already offers
+  two sensible cutoffs (P/S 2/5, P/FCF 15/25, FCF yield 3/5%,
+  ROA 10/15%, margins, ratios, CAGRs); PEG was the only plainly
+  too-narrow one, so no other band changed.
+- **Gap 2 — percentage rule input showed no % label**: batch 2j made
+  the input take percentages (50 means 50%) and set a "Value %"
+  placeholder at render time, but a rule starts on P/E (not a
+  percent field), and the field-change handler only patched the
+  input values — so switching the field to ROE left the placeholder
+  as "Value" and no % anywhere, which is exactly what the live
+  check saw. Fix: a persistent `<span class="adv-pct-suffix">%</span>`
+  after each value input (value and value2), shown for percent
+  fields and hidden otherwise, plus the placeholder "e.g. 50%" for
+  percent fields. New pure helper `syncAdvancedRulePctUI(row, rule)`
+  updates the placeholder, aria-label and suffix visibility, and the
+  field-change handler calls it after converting the stored values.
+  A placeholder alone is not enough — it disappears once the user
+  types — so the suffix stays visible. The stored value is still a
+  fraction (50 in, 0.5 stored), as 2j established. CSS:
+  `.adv-pct-suffix{flex:0 0 auto}` in styles.css.
+- **Within-0.5% list verified on real data**: the live check only
+  saw NVDA, whose sharp drop left zero matches, so the dated
+  entries were never verified on any ticker. The AAPL 1y history
+  has two: Nov 11 $355.63 and Nov 12 $354.88 against a Nov 13
+  close of $356.27. A new test reads the on-disk
+  `data/chart/AAPL-1y.json` and asserts both dated entries (most
+  recent first) plus the 1-day-ago (Nov 12) and 1-week-ago (Nov 6,
+  $342.37) rows, so the feature is proven to render matches when
+  they exist.
+- **Cache busts**: app.js v=16, styles.css v=9 (index.html updated);
+  profile.js v=18 unchanged.
+
+## Tests
+
+- `tests/test_screener_filters.js` now **593 checks** (was 557):
+  PEG bands (pass/fail per band, strict boundary at 20, missing
+  excluded), pill labels and dropdown options as wiring pins,
+  real-data counts from the regenerated summary (PEG 281, Under 2
+  = 204, Under 20 = 274), rendered rule HTML (percent field shows
+  the e.g. 50% placeholder and a visible % suffix; plain field
+  keeps the Value placeholder and a hidden suffix; between shows
+  both suffixes), and `syncAdvancedRulePctUI` on a stub row
+  (field switch to a percent field sets placeholder, aria-label
+  and unhides both suffixes; switching back reverses it). One
+  test failure during the batch caught a real markup bug: the
+  conditional `hidden` left a stray space before `>`, so the
+  suffix markup did not match — fixed by putting the space inside
+  the conditional (`${pct ? '' : ' hidden'}`).
+- `tests/test_price_history.js` now **83 checks** (was 74): the
+  AAPL real-data section above.
+- Python suite: **185 tests OK**. All 16 Node suites pass.

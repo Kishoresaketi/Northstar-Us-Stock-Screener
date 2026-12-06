@@ -50,9 +50,13 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup', 'isPercentField', 'ruleValueForDisplay', 'ruleValueFromInput', 'convertRuleValueForField', 'normalizeFormulaExpr', 'viewFromHash']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup', 'isPercentField', 'ruleValueForDisplay', 'ruleValueFromInput', 'convertRuleValueForField', 'normalizeFormulaExpr', 'viewFromHash', 'escapeHtml', 'renderAdvancedRule', 'syncAdvancedRulePctUI']) {
   eval(extract(name));
 }
+
+// renderAdvancedRule calls formulaColumns() for the field picker; the
+// stub returns no formulas, so the picker lists the 31 summary fields.
+function formulaColumns() { return []; }
 
 // MISSING_GROUPS, CSV_COLUMNS and PRESET_SCREENS are consts in app.js;
 // a const declared inside a direct eval does not leak, so extract the
@@ -588,5 +592,76 @@ for (const preset of PRESET_SCREENS) {
   check(Object.prototype.hasOwnProperty.call(preset, 'sort'), false, `preset ${preset.id} carries no sort`);
 }
 check(PRESET_SCREENS.length, 6, 'six predefined screens');
+
+// --- Batch 2l, gap 1: PEG dropdown offers Under 5 / 10 / 20, not just 1 / 2 ---
+check(passesFilters(stock({ pegNum: 4.5 }), baseFilters({ peg: '5' })), true, 'PEG 4.5 passes <5');
+check(passesFilters(stock({ pegNum: 4.5 }), baseFilters({ peg: '2' })), false, 'PEG 4.5 fails <2');
+check(passesFilters(stock({ pegNum: 8 }), baseFilters({ peg: '10' })), true, 'PEG 8 passes <10');
+check(passesFilters(stock({ pegNum: 8 }), baseFilters({ peg: '5' })), false, 'PEG 8 fails <5');
+check(passesFilters(stock({ pegNum: 15 }), baseFilters({ peg: '20' })), true, 'PEG 15 passes <20');
+check(passesFilters(stock({ pegNum: 15 }), baseFilters({ peg: '10' })), false, 'PEG 15 fails <10');
+check(passesFilters(stock({ pegNum: 20 }), baseFilters({ peg: '20' })), false, 'PEG exactly 20 fails <20 (strict)');
+check(passesFilters(stock({ pegNum: null }), baseFilters({ peg: '20' })), false, 'missing PEG excluded by <20');
+// Pills exist for the new bands (wiring pins on app.js source).
+check(src.includes("if (filters.peg === '5') pills.push(['peg', 'PEG: < 5']);"), true, 'PEG <5 has a pill');
+check(src.includes("if (filters.peg === '10') pills.push(['peg', 'PEG: < 10']);"), true, 'PEG <10 has a pill');
+check(src.includes("if (filters.peg === '20') pills.push(['peg', 'PEG: < 20']);"), true, 'PEG <20 has a pill');
+// The dropdown offers the new bands (wiring pin on index.html).
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+check(indexHtml.includes('<option value="5">Under 5</option>'), true, 'PEG dropdown offers Under 5');
+check(indexHtml.includes('<option value="10">Under 10</option>'), true, 'PEG dropdown offers Under 10');
+check(indexHtml.includes('<option value="20">Under 20</option>'), true, 'PEG dropdown offers Under 20');
+// Real data: Under 20 returns substantially more than Under 2.
+const summaryJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/fundamentals-summary.json'), 'utf8'));
+const pegValues = Object.values(summaryJson).map(t => t.peg).filter(v => v != null);
+check(pegValues.length, 281, 'real summary carries PEG for 281 tickers');
+check(pegValues.filter(v => v < 2).length, 204, 'real data: PEG Under 2 returns 204');
+check(pegValues.filter(v => v < 20).length, 274, 'real data: PEG Under 20 returns 274');
+
+// --- Batch 2l, gap 2: the % indicator is visible, including after a field switch ---
+const roeRuleHtml = renderAdvancedRule({ type: 'rule', field: 'roeNum', op: '>', value: 0.5, value2: null }, '0');
+check(roeRuleHtml.includes('placeholder="e.g. 50%"'), true, 'a percent rule input shows an e.g. 50% placeholder');
+check(roeRuleHtml.includes('<span class="adv-pct-suffix" data-adv-pct="value">%</span>'), true, 'a percent rule shows a visible % suffix');
+check(roeRuleHtml.includes('aria-label="Value, in percent"'), true, 'a percent rule input is labelled as percent');
+const peRuleHtml = renderAdvancedRule({ type: 'rule', field: 'peNum', op: '>', value: 15, value2: null }, '0');
+check(peRuleHtml.includes('placeholder="Value"'), true, 'a plain rule input keeps the Value placeholder');
+check(peRuleHtml.includes('<span class="adv-pct-suffix" data-adv-pct="value" hidden>%</span>'), true, 'a plain rule hides its % suffix');
+const roeBetweenHtml = renderAdvancedRule({ type: 'rule', field: 'roeNum', op: 'between', value: 0.1, value2: 0.3 }, '0');
+check(roeBetweenHtml.includes('placeholder="Max %"'), true, 'a percent between rule shows Max % on the second input');
+check(roeBetweenHtml.includes('<span class="adv-pct-suffix" data-adv-pct="value2">%</span>'), true, 'a percent between rule shows a % suffix on the second input');
+// Field switch: the % indicator follows the new field (the live bug: it did not).
+function fakeAdvInput() {
+  return { placeholder: '', value: '', setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; } };
+}
+function fakeAdvRow(vInput, v2Input, suffixes) {
+  return {
+    querySelector(sel) {
+      if (sel === '[data-adv-value]') return vInput;
+      if (sel === '[data-adv-value2]') return v2Input;
+      return null;
+    },
+    querySelectorAll(sel) { return sel === '[data-adv-pct]' ? suffixes : []; },
+  };
+}
+const vIn = fakeAdvInput();
+const v2In = fakeAdvInput();
+const suf = [{ hidden: true }, { hidden: true }];
+const fakeRow = fakeAdvRow(vIn, v2In, suf);
+syncAdvancedRulePctUI(fakeRow, { field: 'roeNum' });
+check(vIn.placeholder, 'e.g. 50%', 'switching to a percent field sets the e.g. 50% placeholder');
+check(vIn['aria-label'], 'Value, in percent', 'switching to a percent field sets the percent aria-label');
+check(v2In.placeholder, 'Max %', 'switching to a percent field sets the Max % placeholder');
+check(suf[0].hidden, false, 'switching to a percent field unhides the % suffix');
+check(suf[1].hidden, false, 'switching to a percent field unhides the second % suffix');
+syncAdvancedRulePctUI(fakeRow, { field: 'peNum' });
+check(vIn.placeholder, 'Value', 'switching back to a plain field restores the Value placeholder');
+check(vIn['aria-label'], 'Value', 'switching back to a plain field restores the plain aria-label');
+check(suf[0].hidden, true, 'switching back to a plain field hides the % suffix');
+check(suf[1].hidden, true, 'switching back to a plain field hides the second % suffix');
+// The suffix is styled, not stretched (wiring pin on styles.css).
+const stylesCss = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+check(stylesCss.includes('.adv-pct-suffix{flex:0 0 auto}'), true, 'styles.css keeps the % suffix from stretching');
+check(indexHtml.includes('app.js?v=16'), true, 'index.html loads app.js?v=16');
+check(indexHtml.includes('styles.css?v=9'), true, 'index.html loads styles.css?v=9');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);
