@@ -77,3 +77,42 @@ columns, and included in CSV export.
   quoting / empty-for-missing, and preset well-formedness plus a
   pass/fail fixture per preset.
 - Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2c — advanced AND/OR filters with nested groups (Dec 6, 2026)
+
+- **Query builder** ("Advanced filters" group in the panel): rules over any
+  of the 31 numeric fields (every CSV column except ticker/name/sector),
+  operators `>`, `>=`, `<`, `<=`, `=`, `between` (inclusive, reversed
+  bounds accepted). Rules nest in AND/OR groups up to two levels below
+  the root; each group has its own ALL/ANY switch. The tree is plain
+  JSON (`{ type: 'rule'|'group', ... }`), evaluated by pure
+  `evalRule` / `evalFilterGroup` in app.js, and it ANDs with the
+  dropdown filters. A rule with no value entered is inert until a value
+  is typed; a company missing the value a rule needs is excluded by
+  that rule. Unknown operators and malformed groups fail closed.
+- **Saved screens and presets round-trip the tree**: `currentScreenState`
+  deep-copies it, `applyScreenState` restores and re-renders it, and
+  applying a preset clears it. Changing any advanced rule returns the
+  preset select to Custom. An "Advanced: N rules" pill clears the tree.
+- **Bug fixed from batch 2b**: the pill-clear handler and Reset all only
+  knew the pre-2b filter keys, so clicking a pill for PEG, P/S, margins
+  or any other new filter did nothing and Reset all left the new selects
+  set. Both now go through one `FILTER_RESETS` table covering all 28
+  dropdown filters, so they cannot drift out of sync again. The Node
+  test asserts every key is covered.
+- **Styles**: `.adv-group` / `.adv-rule` / `.adv-actions` rules appended
+  to styles.css (bumped to v=4); app.js bumped to v=8.
+- **Not built**: missing-data counts do not break out advanced-rule
+  exclusions (the note counts only dropdown filters); the builder has no
+  drag-and-drop reordering of rules (add/remove only).
+
+## Tests
+
+- `tests/test_screener_filters.js` now 372 checks: rule operators and
+  boundaries, between (inclusive, reversed, one-ended inert), inert
+  empty rules, missing-value exclusion, unknown operator/field failing
+  closed, AND/OR/nested evaluation, rule counting, advanced rules ANDing
+  with dropdown filters in `passesFilters`, `FILTER_RESETS` coverage for
+  all 28 dropdown filters, preset defaults clearing advanced rules, and
+  the advanced field picker listing 31 real stock fields.
+- Python suite: 160 tests OK. All 14 Node suites pass.

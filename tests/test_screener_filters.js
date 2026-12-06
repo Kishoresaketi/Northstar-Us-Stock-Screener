@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup']) {
   eval(extract(name));
 }
 
@@ -72,6 +72,7 @@ const MISSING_GROUPS = eval('(' + extractArrayLiteral('MISSING_GROUPS') + ')');
 const CSV_COLUMNS = eval('(' + extractArrayLiteral('CSV_COLUMNS') + ')');
 const PRESET_SCREENS = eval('(' + extractArrayLiteral('PRESET_SCREENS') + ')');
 const PRESET_FILTER_DEFAULTS = eval('(' + extractObjectLiteral('PRESET_FILTER_DEFAULTS') + ')');
+const FILTER_RESETS = eval('(' + extractObjectLiteral('FILTER_RESETS') + ')');
 
 let checks = 0;
 function check(actual, expected, label) {
@@ -80,7 +81,7 @@ function check(actual, expected, label) {
 }
 
 function baseFilters(overrides) {
-  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any' }, overrides || {});
+  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: null }, overrides || {});
 }
 function stock(overrides) {
   return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8, scoreNum: 85, evNum: 55e9, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roaNum: 0.12, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9 }, overrides || {});
@@ -284,6 +285,69 @@ for (const preset of PRESET_SCREENS) {
   check(typeof SORT_NUM[preset.sort.split('-')[0]], 'string', `preset ${preset.id} sorts by a known key`);
   check(passesFilters(generous, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), true, `generous stock passes preset ${preset.id}`);
   check(passesFilters(bare, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), false, `stock with missing values fails preset ${preset.id}`);
+}
+
+// --- Advanced filters (batch 2c): rules, groups, nesting ---
+function rule(field, op, value, value2) { return { type: 'rule', field, op, value, value2: value2 === undefined ? null : value2 }; }
+function group(op, children) { return { type: 'group', op, children }; }
+check(evalRule(stock({}), rule('peNum', '>', 10)), true, 'P/E 20 > 10');
+check(evalRule(stock({}), rule('peNum', '>', 20)), false, 'P/E 20 is not > 20');
+check(evalRule(stock({}), rule('peNum', '>=', 20)), true, 'P/E 20 >= 20');
+check(evalRule(stock({}), rule('peNum', '<', 30)), true, 'P/E 20 < 30');
+check(evalRule(stock({}), rule('peNum', '<=', 20)), true, 'P/E 20 <= 20');
+check(evalRule(stock({}), rule('peNum', '=', 20)), true, 'P/E 20 equals 20');
+check(evalRule(stock({}), rule('peNum', '=', 21)), false, 'P/E 20 does not equal 21');
+check(evalRule(stock({}), rule('peNum', 'between', 10, 30)), true, 'P/E 20 is between 10 and 30');
+check(evalRule(stock({}), rule('peNum', 'between', 10, 20)), true, 'between bounds are inclusive');
+check(evalRule(stock({}), rule('peNum', 'between', 25, 30)), false, 'P/E 20 is not between 25 and 30');
+check(evalRule(stock({}), rule('peNum', 'between', 30, 10)), true, 'between accepts reversed bounds');
+check(evalRule(stock({}), rule('peNum', 'between', 10, null)), true, 'between with no max is inert until both ends are entered');
+check(evalRule(stock({}), rule('peNum', '>', null)), true, 'a rule with no value is inert');
+check(evalRule(stock({ peNum: null }), rule('peNum', '>', 10)), false, 'missing value is excluded by the rule');
+check(evalRule(stock({}), rule('peNum', '!=', 10)), false, 'unknown operator fails closed');
+check(evalRule(stock({}), { type: 'group', op: 'and', children: [] }), false, 'a group is not a rule');
+check(evalRule(stock({}), rule('noSuchField', '>', 10)), false, 'an unknown field excludes (missing value)');
+
+check(evalFilterGroup(stock({}), group('and', [])), true, 'empty group passes');
+check(evalFilterGroup(stock({}), group('and', [rule('peNum', '>', 10), rule('roeNum', '>', 0.15)])), true, 'AND passes when all rules pass');
+check(evalFilterGroup(stock({}), group('and', [rule('peNum', '>', 10), rule('roeNum', '>', 0.25)])), false, 'AND fails when one rule fails');
+check(evalFilterGroup(stock({}), group('or', [rule('peNum', '>', 25), rule('roeNum', '>', 0.15)])), true, 'OR passes when one rule passes');
+check(evalFilterGroup(stock({}), group('or', [rule('peNum', '>', 25), rule('roeNum', '>', 0.25)])), false, 'OR fails when no rule passes');
+check(evalFilterGroup(stock({}), group('and', [rule('peNum', '>', 10), group('or', [rule('roeNum', '>', 0.25), rule('growthNum', '>', 0.1)])])), true, 'nested OR inside AND passes');
+check(evalFilterGroup(stock({}), group('and', [rule('peNum', '>', 10), group('or', [rule('roeNum', '>', 0.25), rule('growthNum', '>', 0.2)])])), false, 'nested OR inside AND fails when its rules fail');
+check(evalFilterGroup(stock({}), group('xor', [rule('peNum', '>', 10)])), false, 'unknown group operator fails closed');
+check(evalFilterGroup(stock({}), null), false, 'null group fails closed');
+check(evalFilterGroup(stock({ peNum: null }), group('or', [rule('peNum', '>', 10), rule('roeNum', '>', 0.15)])), true, 'OR can pass on the other rule when one value is missing');
+
+check(countAdvancedRules(group('and', [])), 0, 'empty group has no rules');
+check(countAdvancedRules(group('and', [rule('peNum', '>', 10), group('or', [rule('roeNum', '>', 0.15), rule('growthNum', '>', 0.1)])])), 3, 'rule count recurses into nested groups');
+check(JSON.stringify(emptyAdvancedGroup()), JSON.stringify({ type: 'group', op: 'and', children: [] }), 'empty advanced group is an AND group with no children');
+
+// --- Advanced rules AND with the dropdown filters in passesFilters ---
+check(passesFilters(stock({}), baseFilters({ advanced: group('and', [rule('peNum', '<', 25)]) })), true, 'advanced rule passes with the dropdowns');
+check(passesFilters(stock({}), baseFilters({ advanced: group('and', [rule('peNum', '<', 15)]) })), false, 'advanced rule can exclude on its own');
+check(passesFilters(stock({}), baseFilters({ advanced: group('and', []) })), true, 'empty advanced group adds no constraint');
+check(passesFilters(stock({}), baseFilters({ advanced: null })), true, 'no advanced tree adds no constraint');
+check(passesFilters(stock({}), baseFilters({ roe: '15', advanced: group('and', [rule('peNum', '<', 10)]) })), false, 'advanced rule ANDs with a passing dropdown filter');
+check(passesFilters(stock({ roeNum: 0.1 }), baseFilters({ roe: '15', advanced: group('and', [rule('peNum', '<', 25)]) })), false, 'a failing dropdown filter still excludes with a passing advanced rule');
+
+// --- FILTER_RESETS (batch 2c fix): every dropdown filter clears, and
+// Reset all covers the batch-2b filters whose pills were dead before ---
+for (const key of ['cap', 'roe', 'growth', 'peMin', 'peMax', 'tech', 'divYield', 'instOwn', 'insiderOwn', 'roce', 'debt', 'score', 'peg', 'ps', 'pfcf', 'fcfYield', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth']) {
+  check(key in FILTER_RESETS, true, `FILTER_RESETS covers ${key}`);
+  check(Array.isArray(FILTER_RESETS[key]) && FILTER_RESETS[key].length === 2, true, `FILTER_RESETS[${key}] is a [selector, default] pair`);
+  check(FILTER_RESETS[key][0].startsWith('#'), true, `FILTER_RESETS[${key}] names a DOM id`);
+  check(key in baseFilters(), true, `FILTER_RESETS[${key}] maps to a real filter`);
+}
+check('advanced' in FILTER_RESETS, false, 'advanced rules clear through their own branch, not FILTER_RESETS');
+check(JSON.stringify(PRESET_FILTER_DEFAULTS.advanced), JSON.stringify({ type: 'group', op: 'and', children: [] }), 'applying a preset clears the advanced rules');
+
+// --- Advanced field picker: every field is a real stock field ---
+const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
+check(ADVANCED_FIELDS.length, 31, 'advanced picker offers 31 numeric fields');
+const sortFields = new Set(Object.values(SORT_NUM));
+for (const [key] of ADVANCED_FIELDS) {
+  check(sortFields.has(key) || ['divYieldNum', 'instPct', 'insiderPct'].includes(key), true, `advanced field ${key} is a real stock field`);
 }
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

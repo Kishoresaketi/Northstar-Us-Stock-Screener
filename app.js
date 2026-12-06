@@ -187,6 +187,7 @@ function activeFilters() {
     epsCagr3y: document.querySelector('#epsCagr3y').value,
     epsCagr5y: document.querySelector('#epsCagr5y').value,
     fcfGrowth: document.querySelector('#fcfGrowth').value,
+    advanced: advancedRoot,
   };
 }
 
@@ -446,6 +447,8 @@ function passesFilters(stock, filters) {
   if (filters.epsCagr5y === '15' && !(stock.epsCagr5yNum != null && stock.epsCagr5yNum > 0.15)) return false;
   if (filters.fcfGrowth === '10' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.10)) return false;
   if (filters.fcfGrowth === '20' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.20)) return false;
+  // Advanced rules AND with the dropdown filters above.
+  if (filters.advanced && !evalFilterGroup(stock, filters.advanced)) return false;
   if (ownershipLoaded) {
     if (filters.instOwn === '50' && !(stock.instPct != null && stock.instPct >= 0.5)) return false;
     if (filters.instOwn === '70' && !(stock.instPct != null && stock.instPct >= 0.7)) return false;
@@ -543,6 +546,8 @@ function renderPills(filters) {
   if (filters.epsCagr5y === '15') pills.push(['epsCagr5y', 'EPS CAGR 5Y: > 15%']);
   if (filters.fcfGrowth === '10') pills.push(['fcfGrowth', 'FCF growth: > 10%']);
   if (filters.fcfGrowth === '20') pills.push(['fcfGrowth', 'FCF growth: > 20%']);
+  const advCount = countAdvancedRules(filters.advanced);
+  if (advCount > 0) pills.push(['advanced', `Advanced: ${advCount} ${advCount === 1 ? 'rule' : 'rules'}`]);
   list.innerHTML = pills.map(([key, label]) =>
     `<button class="active-filter" data-clear-filter="${key}">${label} <i data-lucide="x"></i></button>`).join('');
   lucide.createIcons();
@@ -593,6 +598,44 @@ function visibleStocks() {
   return filteredSortedStocks();
 }
 
+// --- Advanced filters (Phase 2 batch 2c): AND/OR rules with nested
+// groups. The tree is plain JSON, so saved screens can store it.
+// A rule is { type: 'rule', field, op, value, value2 }; a group is
+// { type: 'group', op: 'and'|'or', children: [...] }. A rule with no
+// value entered is inert (no constraint yet); a company missing the
+// value a rule needs is excluded by that rule, same as every filter.
+function emptyAdvancedGroup() { return { type: 'group', op: 'and', children: [] }; }
+let advancedRoot = emptyAdvancedGroup();
+function evalRule(stock, rule) {
+  if (!rule || rule.type !== 'rule') return false;
+  const v = stock[rule.field];
+  if (v == null) return false;
+  if (rule.value == null) return true;
+  if (rule.op === 'between' && rule.value2 == null) return true;
+  switch (rule.op) {
+    case '>': return v > rule.value;
+    case '>=': return v >= rule.value;
+    case '<': return v < rule.value;
+    case '<=': return v <= rule.value;
+    case '=': return Math.abs(v - rule.value) <= 1e-9;
+    case 'between': return v >= Math.min(rule.value, rule.value2) && v <= Math.max(rule.value, rule.value2);
+    default: return false;
+  }
+}
+function evalFilterGroup(stock, group) {
+  if (!group || group.type !== 'group' || !Array.isArray(group.children)) return false;
+  if (group.children.length === 0) return true;
+  if (group.op === 'and') return group.children.every(child => child.type === 'group' ? evalFilterGroup(stock, child) : evalRule(stock, child));
+  if (group.op === 'or') return group.children.some(child => child.type === 'group' ? evalFilterGroup(stock, child) : evalRule(stock, child));
+  return false;
+}
+function countAdvancedRules(node) {
+  if (!node) return 0;
+  if (node.type === 'rule') return 1;
+  if (node.type === 'group') return node.children.reduce((n, c) => n + countAdvancedRules(c), 0);
+  return 0;
+}
+
 // --- CSV export (Phase 2): the full filtered result set, not just the
 // visible page, as raw numbers (empty where a value is missing). Pure.
 const CSV_COLUMNS = [
@@ -608,6 +651,9 @@ const CSV_COLUMNS = [
   ['interestCoverageNum', 'Interest coverage'], ['divYieldNum', 'Dividend yield'],
   ['instPct', 'Institutional ownership'], ['insiderPct', 'Insider ownership'], ['scoreNum', 'Score'],
 ];
+// Advanced-filter field picker: every numeric CSV column (all of them are
+// real summary fields), in CSV order.
+const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
 function csvCell(value) {
   if (value == null) return '';
   const text = String(value);
@@ -647,7 +693,7 @@ const PRESET_SCREENS = [
   { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' }, sort: 'fcfYield-desc' },
   { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' }, sort: 'debt-asc' },
 ];
-const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any' };
+const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: { type: 'group', op: 'and', children: [] } };
 function applyPreset(preset) {
   applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: preset.sort, sector: 'all', query: '' });
 }
@@ -826,37 +872,37 @@ document.querySelector('thead').addEventListener('click', event => {
   setSort(key, sortKey === key && sortDir === 'desc' ? 'asc' : 'desc');
   refilter();
 });
+// Every dropdown filter's control and neutral value, in one place, so a
+// pill clear and Reset all can never drift out of sync with the filters.
+// (Batch 2b added pills for the new filters without these branches, so
+// clicking one did nothing; this table fixes that.)
+const FILTER_RESETS = {
+  cap: ['#marketCap', 'all'], roe: ['#roe', 'all'], growth: ['#growth', 'any'],
+  peMin: ['#peMin', ''], peMax: ['#peMax', ''], tech: ['#techMove', 'any'],
+  divYield: ['#divYield', 'any'], instOwn: ['#instOwn', 'any'], insiderOwn: ['#insiderOwn', 'any'],
+  roce: ['#roce', 'any'], debt: ['#debt', 'any'], score: ['#score', 'any'],
+  peg: ['#peg', 'any'], ps: ['#ps', 'any'], pfcf: ['#pfcf', 'any'], fcfYield: ['#fcfYield', 'any'],
+  roa: ['#roa', 'any'], grossMargin: ['#grossMargin', 'any'], opMargin: ['#opMargin', 'any'],
+  netMargin: ['#netMargin', 'any'], quickRatio: ['#quickRatio', 'any'], currentRatio: ['#currentRatio', 'any'],
+  interestCoverage: ['#interestCoverage', 'any'], revCagr3y: ['#revCagr3y', 'any'],
+  revCagr5y: ['#revCagr5y', 'any'], epsCagr3y: ['#epsCagr3y', 'any'], epsCagr5y: ['#epsCagr5y', 'any'],
+  fcfGrowth: ['#fcfGrowth', 'any'],
+};
 document.querySelector('#activeFilterList').addEventListener('click', event => {
   const pill = event.target.closest('[data-clear-filter]');
   if (!pill) return;
   const key = pill.dataset.clearFilter;
-  if (key === 'cap') document.querySelector('#marketCap').value = 'all';
-  if (key === 'roe') document.querySelector('#roe').value = 'all';
-  if (key === 'growth') document.querySelector('#growth').value = 'any';
-  if (key === 'peMin') document.querySelector('#peMin').value = '';
-  if (key === 'peMax') document.querySelector('#peMax').value = '';
-  if (key === 'tech') document.querySelector('#techMove').value = 'any';
-  if (key === 'divYield') document.querySelector('#divYield').value = 'any';
-  if (key === 'instOwn') document.querySelector('#instOwn').value = 'any';
-  if (key === 'insiderOwn') document.querySelector('#insiderOwn').value = 'any';
-  if (key === 'roce') document.querySelector('#roce').value = 'any';
-  if (key === 'debt') document.querySelector('#debt').value = 'any';
-  if (key === 'score') document.querySelector('#score').value = 'any';
+  const reset = FILTER_RESETS[key];
+  if (reset) { const el = document.querySelector(reset[0]); if (el) el.value = reset[1]; }
+  if (key === 'advanced') { advancedRoot = emptyAdvancedGroup(); renderAdvancedFilters(); }
+  resetPresetSelect();
   refilter();
 });
 document.querySelector('#resetFilters').addEventListener('click', () => {
-  document.querySelector('#marketCap').value = 'all';
-  document.querySelector('#roe').value = 'all';
-  document.querySelector('#growth').value = 'any';
-  document.querySelector('#peMin').value = '';
-  document.querySelector('#peMax').value = '';
-  document.querySelector('#techMove').value = 'any';
-  document.querySelector('#divYield').value = 'any';
-  document.querySelector('#instOwn').value = 'any';
-  document.querySelector('#insiderOwn').value = 'any';
-  document.querySelector('#roce').value = 'any';
-  document.querySelector('#debt').value = 'any';
-  document.querySelector('#score').value = 'any';
+  for (const [selector, value] of Object.values(FILTER_RESETS)) { const el = document.querySelector(selector); if (el) el.value = value; }
+  advancedRoot = emptyAdvancedGroup();
+  renderAdvancedFilters();
+  resetPresetSelect();
   activeSector = 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === 'all'));
   setSort('cap', 'desc');
@@ -1173,6 +1219,91 @@ if (presetSelect) {
     showToast(`Applied screen "${preset.name}".`);
   });
 }
+
+// --- Advanced filter builder UI (Phase 2 batch 2c) ---
+// Renders the filter tree into #advancedFilters; paths are dotted child
+// indexes from the root ('' = root, '0' = first child, '1.2' = third child
+// of the second child). Groups nest at most two deep below the root.
+function advancedNodeAtPath(path) {
+  if (!path) return advancedRoot;
+  let node = advancedRoot;
+  for (const part of path.split('.')) {
+    node = node && node.children ? node.children[Number(part)] : null;
+    if (!node) return null;
+  }
+  return node;
+}
+function renderAdvancedGroup(group, path, depth) {
+  const opOptions = ['and', 'or'].map(op => `<option value="${op}" ${group.op === op ? 'selected' : ''}>${op === 'and' ? 'ALL of these (AND)' : 'ANY of these (OR)'}</option>`).join('');
+  const children = group.children.map((child, i) => {
+    const childPath = path ? `${path}.${i}` : `${i}`;
+    return child.type === 'group' ? renderAdvancedGroup(child, childPath, depth + 1) : renderAdvancedRule(child, childPath);
+  }).join('');
+  const removeBtn = path ? `<button class="button button-quiet" type="button" data-adv-remove-group="${path}">Remove group</button>` : '';
+  const addGroupBtn = depth < 2 ? `<button class="button button-quiet" type="button" data-adv-add-group="${path}">+ Group</button>` : '';
+  return `<div class="adv-group"><div class="adv-group-head"><label>Match <select data-adv-group-op="${path}" aria-label="Match all or any">${opOptions}</select></label>${removeBtn}</div>${children}<div class="adv-actions"><button class="button button-quiet" type="button" data-adv-add-rule="${path}">+ Rule</button>${addGroupBtn}</div></div>`;
+}
+function renderAdvancedRule(rule, path) {
+  const fieldOptions = ADVANCED_FIELDS.map(([key, label]) => `<option value="${key}" ${rule.field === key ? 'selected' : ''}>${label}</option>`).join('');
+  const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
+  const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
+  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="Max" value="${rule.value2 ?? ''}" aria-label="Maximum value" />` : '';
+  return `<div class="adv-rule"><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="Value" value="${rule.value ?? ''}" aria-label="Value" />${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+}
+function renderAdvancedFilters() {
+  const container = document.querySelector('#advancedFilters');
+  if (!container) return;
+  container.innerHTML = renderAdvancedGroup(advancedRoot, '', 0);
+  lucide.createIcons();
+}
+function removeAdvancedNode(path) {
+  const parts = path.split('.');
+  const index = Number(parts.pop());
+  const parent = advancedNodeAtPath(parts.join('.'));
+  if (parent && parent.children) { parent.children.splice(index, 1); renderAdvancedFilters(); resetPresetSelect(); refilter(); }
+}
+let advTimer = null;
+function setAdvancedValue(path, key, raw, debounce) {
+  const rule = advancedNodeAtPath(path);
+  if (!rule) return;
+  const parsed = parseFloat(raw);
+  rule[key] = Number.isFinite(parsed) ? parsed : null;
+  resetPresetSelect();
+  if (debounce) { clearTimeout(advTimer); advTimer = setTimeout(refilter, 300); }
+  else refilter();
+}
+const advContainer = document.querySelector('#advancedFilters');
+if (advContainer) {
+  advContainer.addEventListener('click', event => {
+    const addRule = event.target.closest('[data-adv-add-rule]');
+    if (addRule) { const group = advancedNodeAtPath(addRule.dataset.advAddRule); if (group) { group.children.push({ type: 'rule', field: 'peNum', op: '>', value: null, value2: null }); renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const addGroup = event.target.closest('[data-adv-add-group]');
+    if (addGroup) { const group = advancedNodeAtPath(addGroup.dataset.advAddGroup); if (group) { group.children.push(emptyAdvancedGroup()); renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const removeRule = event.target.closest('[data-adv-remove-rule]');
+    if (removeRule) { removeAdvancedNode(removeRule.dataset.advRemoveRule); return; }
+    const removeGroup = event.target.closest('[data-adv-remove-group]');
+    if (removeGroup) { removeAdvancedNode(removeGroup.dataset.advRemoveGroup); }
+  });
+  advContainer.addEventListener('change', event => {
+    const groupOp = event.target.closest('[data-adv-group-op]');
+    if (groupOp) { const group = advancedNodeAtPath(groupOp.dataset.advGroupOp); if (group) { group.op = groupOp.value; resetPresetSelect(); refilter(); } return; }
+    const field = event.target.closest('[data-adv-field]');
+    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { rule.field = field.value; resetPresetSelect(); refilter(); } return; }
+    const opRule = event.target.closest('[data-adv-op-rule]');
+    if (opRule) { const rule = advancedNodeAtPath(opRule.dataset.advOpRule); if (rule) { rule.op = opRule.value; renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const value = event.target.closest('[data-adv-value]');
+    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, false); return; }
+    const value2 = event.target.closest('[data-adv-value2]');
+    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, false); }
+  });
+  advContainer.addEventListener('input', event => {
+    const value = event.target.closest('[data-adv-value]');
+    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, true); return; }
+    const value2 = event.target.closest('[data-adv-value2]');
+    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, true); }
+  });
+}
+renderAdvancedFilters();
 document.querySelector('#applyFiltersBtn').addEventListener('click', () => {
   refilter();
   const count = filteredSortedStocks().length;
@@ -1227,7 +1358,7 @@ async function loadOwnership() {
 // --- Saved screens: store the current filter/sort/sector/search state ---
 function currentScreenState() {
   const f = activeFilters();
-  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
+  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, advanced: JSON.parse(JSON.stringify(advancedRoot)), sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
 }
 function applyScreenState(state) {
   const set = (selector, value, fallback) => { const el = document.querySelector(selector); if (el) el.value = value != null && value !== '' ? value : fallback; };
@@ -1259,6 +1390,8 @@ function applyScreenState(state) {
   set('#epsCagr3y', state.epsCagr3y, 'any');
   set('#epsCagr5y', state.epsCagr5y, 'any');
   set('#fcfGrowth', state.fcfGrowth, 'any');
+  advancedRoot = state.advanced ? JSON.parse(JSON.stringify(state.advanced)) : emptyAdvancedGroup();
+  renderAdvancedFilters();
   if (state.instOwn && state.instOwn !== 'any') loadOwnership();
   activeSector = state.sector || 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === activeSector));
