@@ -169,7 +169,7 @@ columns, and included in CSV export.
   fixed after the first test run caught it).
 - **Styles**: grab cursor on draggable rows, dashed accent outline on
   the drop target; styles.css v=6, app.js v=10.
-- **Not built**: Excel export (CSV only so far); formulas are not yet
+- **Not built**: Excel export — built in batch 2f (below); formulas are not yet
   fields in the Advanced filter builder, and not yet included in CSV
   export.
 
@@ -179,4 +179,34 @@ columns, and included in CSV export.
   (stored order, unknown keys last, stale keys dropped, empty order),
   moves (before target, first-to-last, unknown target to end, self-drop
   no-op, unknown dragged key).
+- Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2f — Excel export (Dec 6, 2026)
+
+- **Real .xlsx**: an "Export Excel" button next to Export CSV downloads
+  the full filtered result set as `northstar-screen-YYYY-MM-DD.xlsx`,
+  sheet "Screen". Same 34 columns and values as the CSV export; numbers
+  are real Excel numbers, a missing value is a blank cell, the header
+  row is bold.
+- **Dependency-free writer** (pure `xlsxCrc32` / `xlsxZip` /
+  `rowsToXlsx` in app.js): a ZIP with stored (uncompressed) entries
+  plus the minimal SpreadsheetML parts — content types, rels, workbook,
+  one worksheet, shared strings, styles. No SheetJS, no CDN, no build
+  step, so the export works offline on both Pages and Vercel. The
+  writer was cross-checked with Python's zipfile (all CRCs valid) and
+  the sheet XML parsed back: numbers land as numbers, the all-missing
+  row keeps only ticker/name/sector cells, special characters survive
+  XML escaping.
+- **Styles**: app.js v=11 (index.html bumped); no styles.css change.
+- **Not built**: formulas are not yet fields in the Advanced filter
+  builder, and not yet included in CSV/Excel export; both are the next
+  follow-up (batch 2g).
+
+## Tests
+
+- `tests/test_screener_filters.js` now 437 checks: CRC-32 standard
+  vector, column letters (A/Z/AA/AZ/BA/ZZ/AAA, 34 columns end at AH),
+  XML escaping, ZIP signature and all 7 parts present, sheet named
+  Screen, bold header style, shared strings, number cells, missing
+  values leave no cell, header-only dimension for an empty export.
 - Python suite: 160 tests OK. All 14 Node suites pass.

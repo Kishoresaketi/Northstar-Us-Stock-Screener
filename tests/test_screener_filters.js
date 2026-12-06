@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx']) {
   eval(extract(name));
 }
 
@@ -393,5 +393,40 @@ check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'a', 'c')), JSON.stringify(['b'
 check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'b', 'missing')), JSON.stringify(['a', 'c', 'b']), 'dropping on an unknown target moves to the end');
 check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'b', 'b')), JSON.stringify(['a', 'b', 'c']), 'dropping a column on itself changes nothing');
 check(JSON.stringify(moveColumn(['a', 'b', 'c'], 'missing', 'a')), JSON.stringify(['missing', 'a', 'b', 'c']), 'dragging an unknown key inserts it at the target');
+
+// --- Excel export (batch 2f): real .xlsx, dependency-free writer ---
+check(xlsxCrc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'CRC-32 matches the standard check value');
+check(xlsxCrc32(new TextEncoder().encode('')), 0, 'CRC-32 of empty input is zero');
+check(xlsxColumnLetter(1), 'A', 'column 1 is A');
+check(xlsxColumnLetter(26), 'Z', 'column 26 is Z');
+check(xlsxColumnLetter(27), 'AA', 'column 27 is AA');
+check(xlsxColumnLetter(52), 'AZ', 'column 52 is AZ');
+check(xlsxColumnLetter(53), 'BA', 'column 53 is BA');
+check(xlsxColumnLetter(702), 'ZZ', 'column 702 is ZZ');
+check(xlsxColumnLetter(703), 'AAA', 'column 703 is AAA');
+check(xlsxColumnLetter(CSV_COLUMNS.length), 'AH', '34 export columns end at AH');
+check(xlsxEscapeXml('A & B <C> "D"'), 'A &amp; B &lt;C&gt; &quot;D&quot;', 'XML escaping covers & < > and quotes');
+const xlsxBytes = rowsToXlsx(csvRows);
+check(xlsxBytes instanceof Uint8Array, true, 'xlsx output is a Uint8Array');
+check(xlsxBytes[0] === 0x50 && xlsxBytes[1] === 0x4B && xlsxBytes[2] === 0x03 && xlsxBytes[3] === 0x04, true, 'xlsx output starts with the ZIP local-file signature');
+const xlsxText = Buffer.from(xlsxBytes).toString('utf8');
+for (const part of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml', 'xl/sharedStrings.xml', 'xl/styles.xml']) {
+  check(xlsxText.includes(part), true, `xlsx contains ${part}`);
+}
+check(xlsxText.includes('<sheet name="Screen" sheetId="1"'), true, 'workbook names the sheet Screen');
+check(xlsxText.includes('<c r="A1" s="1" t="s">'), true, 'header cells use the bold style');
+check(xlsxText.includes('Acme, Inc.'), true, 'a company name lands in the shared strings');
+check(xlsxText.includes('Beta &quot;Quotes&quot; Co'), true, 'quotes are XML-escaped in shared strings');
+check(xlsxText.includes('<c r="D2"><v>100</v></c>'), true, 'price is a real Excel number cell');
+check(xlsxText.includes('<c r="L2"><v>1.5</v></c>'), true, 'PEG is a real Excel number cell');
+const row3 = xlsxText.slice(xlsxText.indexOf('<row r="3">'), xlsxText.indexOf('</row>', xlsxText.indexOf('<row r="3">')));
+check(row3.includes('r="A3"') && row3.includes('r="B3"') && row3.includes('r="C3"'), true, 'the all-missing row keeps its ticker, name and sector cells');
+check(row3.includes('r="D3"'), false, 'the all-missing row has no price cell');
+check(xlsxText.includes('<dimension ref="A1:AH3"/>'), true, 'dimension covers the header plus two data rows');
+const xlsxEmpty = Buffer.from(rowsToXlsx([])).toString('utf8');
+check(xlsxEmpty.includes('<dimension ref="A1:AH1"/>'), true, 'empty export has a header-only dimension');
+check(xlsxEmpty.includes('<row r="2">'), false, 'empty export has no data rows');
+const ampBytes = rowsToXlsx([{ ticker: 'CCC', name: 'A & B', sector: 'x', priceNum: 5 }]);
+check(Buffer.from(ampBytes).toString('utf8').includes('A &amp; B'), true, 'ampersand is XML-escaped in shared strings');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

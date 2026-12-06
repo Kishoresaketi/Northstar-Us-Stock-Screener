@@ -762,6 +762,140 @@ function exportResultsCsv() {
   showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to CSV.`);
 }
 
+// --- Excel export (Phase 2 batch 2f): a real .xlsx of the full filtered
+// result set, built by a dependency-free writer (ZIP with stored entries
+// plus the minimal SpreadsheetML parts). Same columns and values as the
+// CSV export; numbers are real Excel numbers, a missing value is a blank
+// cell, and the header row is bold. Pure: rowsToXlsx returns a
+// Uint8Array, so the Node tests can check the ZIP structure.
+function xlsxEscapeXml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function xlsxCrc32(bytes) {
+  let table = xlsxCrc32.table;
+  if (!table) {
+    table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    xlsxCrc32.table = table;
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) crc = table[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function xlsxColumnLetter(n) {
+  let letters = '';
+  while (n > 0) { const r = (n - 1) % 26; letters = String.fromCharCode(65 + r) + letters; n = Math.floor((n - 1) / 26); }
+  return letters;
+}
+function xlsxZip(entries) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBytes = enc.encode(entry.name);
+    const data = entry.data;
+    const crc = xlsxCrc32(data);
+    const header = new DataView(new ArrayBuffer(30));
+    header.setUint32(0, 0x04034b50, true);
+    header.setUint16(4, 20, true);
+    header.setUint16(6, 0x0800, true);
+    header.setUint16(8, 0, true);
+    header.setUint16(10, 0, true);
+    header.setUint16(12, 0x21, true);
+    header.setUint32(14, crc, true);
+    header.setUint32(18, data.length, true);
+    header.setUint32(22, data.length, true);
+    header.setUint16(26, nameBytes.length, true);
+    header.setUint16(28, 0, true);
+    parts.push(new Uint8Array(header.buffer), nameBytes, data);
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(10, 0, true);
+    dir.setUint16(12, 0, true);
+    dir.setUint16(14, 0x21, true);
+    dir.setUint32(16, crc, true);
+    dir.setUint32(20, data.length, true);
+    dir.setUint32(24, data.length, true);
+    dir.setUint16(28, nameBytes.length, true);
+    dir.setUint32(42, offset, true);
+    central.push(new Uint8Array(dir.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralStart = offset;
+  let centralSize = 0;
+  for (const chunk of central) centralSize += chunk.length;
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, centralStart, true);
+  const out = new Uint8Array(offset + centralSize + 22);
+  let pos = 0;
+  for (const chunk of [...parts, ...central, new Uint8Array(end.buffer)]) { out.set(chunk, pos); pos += chunk.length; }
+  return out;
+}
+function rowsToXlsx(rows, columns) {
+  const cols = columns || CSV_COLUMNS;
+  const enc = new TextEncoder();
+  const strings = new Map();
+  const shared = (text) => {
+    const key = String(text);
+    if (!strings.has(key)) strings.set(key, strings.size);
+    return strings.get(key);
+  };
+  const headerCells = cols.map(([, label], i) => `<c r="${xlsxColumnLetter(i + 1)}1" s="1" t="s"><v>${shared(label)}</v></c>`).join('');
+  const bodyRows = rows.map((row, ri) => {
+    const cells = [];
+    cols.forEach(([key], i) => {
+      const v = row[key];
+      const ref = xlsxColumnLetter(i + 1) + (ri + 2);
+      if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}"><v>${v}</v></c>`);
+      else if (typeof v === 'string' && v !== '') cells.push(`<c r="${ref}" t="s"><v>${shared(v)}</v></c>`);
+    });
+    return `<row r="${ri + 2}">${cells.join('')}</row>`;
+  }).join('');
+  const lastCol = xlsxColumnLetter(cols.length);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${lastCol}${rows.length + 1}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetData><row r="1">${headerCells}</row>${bodyRows}</sheetData></worksheet>`;
+  const sharedXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.size}" uniqueCount="${strings.size}">${[...strings.keys()].map(s => `<si><t xml:space="preserve">${xlsxEscapeXml(s)}</t></si>`).join('')}</sst>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Screen" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return xlsxZip([
+    { name: '[Content_Types].xml', data: enc.encode(contentTypes) },
+    { name: '_rels/.rels', data: enc.encode(rels) },
+    { name: 'xl/workbook.xml', data: enc.encode(workbook) },
+    { name: 'xl/_rels/workbook.xml.rels', data: enc.encode(workbookRels) },
+    { name: 'xl/worksheets/sheet1.xml', data: enc.encode(sheet) },
+    { name: 'xl/sharedStrings.xml', data: enc.encode(sharedXml) },
+    { name: 'xl/styles.xml', data: enc.encode(styles) },
+  ]);
+}
+function exportResultsXlsx() {
+  const rows = filteredSortedStocks();
+  const bytes = rowsToXlsx(rows);
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `northstar-screen-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to Excel.`);
+}
+
 // --- Predefined screens (Phase 2): only combinations the summary data
 // supports honestly. Three more were considered and left out on purpose:
 // improving margins (no prior-period margins in the summary), insider
@@ -1410,6 +1544,7 @@ let peTimer = null;
 
 // --- CSV export + predefined screens (Phase 2 batch 2b) ---
 document.querySelector('#exportCsvBtn').addEventListener('click', exportResultsCsv);
+document.querySelector('#exportXlsxBtn').addEventListener('click', exportResultsXlsx);
 const presetSelect = document.querySelector('#presetScreen');
 function resetPresetSelect() { if (presetSelect) presetSelect.value = 'custom'; }
 if (presetSelect) {
