@@ -11,9 +11,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from api.financials import get_financials
 from api.fundamentals import get_fundamentals
 from api.search import search_companies
+import lib.validate as validate  # L2: shared ticker/query validator (NS-02)
 
 CACHE_SECONDS = 15
-quote_cache = {"timestamp": 0, "symbols": "", "quotes": []}
+quote_cache = {"timestamp": 0, "symbols": "", "quotes": [], "failed": []}
 
 
 def get_quote(symbol):
@@ -57,13 +58,32 @@ def get_chart(symbol, period):
 
 
 class Server(SimpleHTTPRequestHandler):
+    # L2: the same security headers Vercel sends (see vercel.json), so the
+    # local preview is not less protected than the deployed site. Added in
+    # end_headers so they land on API and static responses alike. The
+    # page carries no inline scripts, styles, or event handlers, so the
+    # CSP below does not break it (verified: 0 style=/onclick= in
+    # index.html).
+    def end_headers(self):
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' "
+            "https://fonts.googleapis.com; font-src 'self' "
+            "https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'; "
+            "frame-ancestors 'none'; upgrade-insecure-requests")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        super().end_headers()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/search":
             query = urllib.parse.parse_qs(parsed.query)
             text = query.get("q", [""])[0]
-            if not text.strip():
-                self.send_error(400, "Provide a search query")
+            if not validate.is_valid_search_query(text):
+                self.send_error(400, "Invalid search query")
                 return
             try:
                 body = json.dumps({"results": search_companies(text)}).encode()
@@ -81,8 +101,8 @@ class Server(SimpleHTTPRequestHandler):
         if parsed.path == "/api/financials":
             query = urllib.parse.parse_qs(parsed.query)
             symbol = query.get("symbol", [""])[0].upper()
-            if not symbol:
-                self.send_error(400, "Provide a symbol")
+            if not validate.is_valid_symbol(symbol):
+                self.send_error(400, "Invalid symbol")
                 return
             try:
                 data = get_financials(symbol)
@@ -104,12 +124,19 @@ class Server(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/fundamentals":
             query = urllib.parse.parse_qs(parsed.query)
-            symbols = query.get("symbols", [""])[0]
+            raw = query.get("symbols", [""])[0]
+            if len(raw) > validate.MAX_QUERY_CHARS:
+                self.send_error(400, "Symbol list too long")
+                return
+            symbols = validate.parse_symbols(raw)
             if not symbols:
                 self.send_error(400, "Provide at least one symbol")
                 return
+            if len(symbols) > validate.MAX_SYMBOLS:
+                self.send_error(400, "At most 25 symbols per request")
+                return
             try:
-                data = get_fundamentals(symbols.split(","))
+                data = get_fundamentals(symbols)
             except Exception:
                 self.send_error(503, "Fundamentals service temporarily unavailable")
                 return
@@ -126,7 +153,7 @@ class Server(SimpleHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             symbol = query.get("symbol", [""])[0].upper()
             period = query.get("range", ["1y"])[0]
-            if not symbol.isalnum() or period not in {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}:
+            if not validate.is_valid_symbol(symbol) or period not in {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}:
                 self.send_error(400, "Invalid chart request")
                 return
             try:
@@ -145,32 +172,45 @@ class Server(SimpleHTTPRequestHandler):
         if parsed.path != "/api/quotes":
             return super().do_GET()
 
-        symbols = urllib.parse.parse_qs(parsed.query).get("symbols", [""])[0]
-        symbols = ",".join(symbol.upper() for symbol in symbols.split(",") if symbol.isalnum())
+        raw = urllib.parse.parse_qs(parsed.query).get("symbols", [""])[0]
+        if len(raw) > validate.MAX_QUERY_CHARS:
+            self.send_error(400, "Symbol list too long")
+            return
+        symbols = validate.parse_symbols(raw)
         if not symbols:
             self.send_error(400, "Provide at least one symbol")
             return
+        if len(symbols) > validate.MAX_SYMBOLS:
+            self.send_error(400, "At most 25 symbols per request")
+            return
+        key = ",".join(symbols)
 
         now = time.time()
-        if quote_cache["symbols"] == symbols and now - quote_cache["timestamp"] < CACHE_SECONDS:
+        if quote_cache["symbols"] == key and now - quote_cache["timestamp"] < CACHE_SECONDS:
             quotes = quote_cache["quotes"]
+            failed = quote_cache.get("failed", [])
             cached = True
         else:
             quotes = []
+            failed = []
             with ThreadPoolExecutor(max_workers=3) as executor:
-                futures = {executor.submit(get_quote, symbol): symbol for symbol in symbols.split(",")}
+                futures = {executor.submit(get_quote, symbol): symbol for symbol in symbols}
                 for future in as_completed(futures):
                     try:
                         quotes.append(future.result())
                     except Exception:
-                        pass
+                        failed.append(futures[future])
             if not quotes:
                 self.send_error(503, "Quote service temporarily unavailable")
                 return
-            quote_cache.update({"timestamp": now, "symbols": symbols, "quotes": quotes})
+            quote_cache.update({"timestamp": now, "symbols": key, "quotes": quotes,
+                                "failed": failed})
             cached = False
 
-        body = json.dumps({"quotes": quotes, "updatedAt": int(quote_cache["timestamp"]), "cached": cached}).encode()
+        body = json.dumps({"quotes": quotes, "failed": sorted(failed),
+                           "partial": bool(failed),
+                           "updatedAt": int(quote_cache["timestamp"]),
+                           "cached": cached}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")

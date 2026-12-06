@@ -54,7 +54,7 @@ let summaryLoaded = false;
 let summaryAsOf = '';
 async function loadSummary() {
   try {
-    const response = await fetch('data/fundamentals-summary.json', { cache: 'no-store' });
+    const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
     if (!response.ok) return;
     const lastModified = response.headers.get('last-modified');
     if (lastModified) summaryAsOf = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
@@ -560,7 +560,7 @@ function renderPills(filters) {
 
 async function loadUniverse() {
   try {
-    const response = await fetch('data/search-index.json', { cache: 'no-store' });
+    const response = await fetch('data/search-index.json', { cache: 'default' });
     if (!response.ok) throw new Error(`Universe list unavailable: ${response.status}`);
     const index = await response.json();
     stocks = index.map(entry => ({
@@ -1867,7 +1867,7 @@ async function loadOwnership() {
   if (ownershipLoaded || ownershipLoading) return;
   ownershipLoading = true;
   try {
-    const response = await fetch('data/top-holders.json', { cache: 'no-store' });
+    const response = await fetch('data/top-holders.json', { cache: 'default' });
     if (!response.ok) throw new Error(`Ownership data unavailable: ${response.status}`);
     const data = await response.json();
     ownershipQuarter = data.label || data.quarter || '';
@@ -2192,7 +2192,7 @@ document.querySelector('#homeFooterPortfolio').addEventListener('click', event =
 document.querySelectorAll('.mobile-nav button').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 document.querySelector('#homeCardScreens').addEventListener('click', () => showView('screener'));
 document.querySelector('#homeCardFundamentals').addEventListener('click', () => window.openProfile?.('NVDA'));
-document.querySelector('#homeCardValuation').addEventListener('click', () => showView('screener'));
+document.querySelector('#homeCardValuation').addEventListener('click', () => window.openProfile?.('NVDA', 'valuation'));
 document.querySelector('#homeFooterWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#homeFooterDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 function renderWatchlist() {

@@ -987,7 +987,7 @@ function startProfileRefresh() {
 function stopProfileRefresh() {
   if (profileTimer) { clearInterval(profileTimer); profileTimer = null; }
 }
-window.openProfile = async function(symbol) {
+window.openProfile = async function(symbol, section) {
   profileSymbol = symbol; ma50Value = null; ma200Value = null; const profile = profileFor(symbol); const stock = stocks.find(item => item.ticker === symbol);
   document.querySelector('#detailDrawer')?.classList.remove('open'); document.querySelector('#scrim').classList.remove('open'); showView('profile');
   profileInitial.textContent = symbol[0]; profileName.textContent = profile.name; profileTicker.textContent = `${symbol} · ${profile.sector}`; chartTitle.textContent = `${symbol} share price`;
@@ -1018,6 +1018,10 @@ window.openProfile = async function(symbol) {
     }
   }
   window.scrollTo(0, 0);
+  // L9: a caller may ask for a section (e.g. the home "Valuation & risk"
+  // card opens the profile's valuation section). Scroll after the
+  // financials render, so the section's position is final.
+  if (section) document.getElementById(section)?.scrollIntoView();
 };
 // --- Peer set toggle (Phase 2): Closest peers (from the peer map via the
 // API) or Sector peers (same sector, largest by market cap, from the

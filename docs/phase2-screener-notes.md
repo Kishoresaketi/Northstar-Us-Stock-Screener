@@ -263,9 +263,64 @@ columns, and included in CSV export.
   to the end).
 - **Styles**: grip handle + drop-target outline; styles.css v=7,
   app.js v=13 (index.html bumped).
-- **Not built**: audit small items (batch 2i) — the two manual scripts
-  still reading the old 517 snapshot, L2–L10 low items, and the M1 Q3
-  13F refresh watch.
+## Batch 2i — audit small items (Dec 6, 2026)
+
+- **L5 scripts now read the full universe**: `scripts/build_cik_map.py`
+  main() and `scripts/rebuild_financials.py:245` both use
+  `lib.edgar.universe()` (all_listed.json, 5,530 tickers) instead of the
+  old `scripts/universe/universe.json` 517 snapshot. The dead
+  `UNIVERSE_PATH` constant is gone from build_cik_map.py.
+- **L2 local server hardened**: server.py reuses lib/validate.py on every
+  endpoint — /api/search takes the 50-char query check, /api/financials
+  and /api/chart take is_valid_symbol (BRK.B now works locally, where
+  isalnum() rejected it), /api/fundamentals and /api/quotes take
+  parse_symbols with the 25-symbol cap and 400s, mirroring the Vercel
+  handlers. The local quotes response now reports `failed`/`partial`
+  like api/quotes.py. Security headers (the exact set from vercel.json:
+  CSP, nosniff, X-Frame-Options DENY, Referrer-Policy) are added in an
+  end_headers override, so they land on API and static responses alike;
+  index.html carries no inline scripts, styles, or event handlers, so
+  the CSP does not break it.
+- **L3 quotes report failures**: api/quotes.py get_quotes now returns
+  (quotes, failed, updated_at, cached) and the response carries
+  `failed` and `partial`, mirroring api/fundamentals.py. A symbol whose
+  quote cannot be read shows as unknown instead of silently dropping.
+  The failed list is cached with the quotes, so a cache hit reports it
+  too.
+- **L4 EDGAR retries**: lib/edgar.py _get_json retries 3 times with
+  2**attempt backoff on 429/5xx and transport failures, mirroring
+  lib/thirteenf._get; non-retryable errors still raise immediately.
+- **L6 docs**: new SECURITY.md (private reporting via GitHub Security
+  Advisories; what the app does/does not do; rate limits; headers) and
+  a Tests section in README.md (unittest discover + the node loop).
+- **L7 neutral placeholders**: index.html no longer ships hardcoded
+  Vistra values — resultCount "—", resultRange "Loading…", profile
+  name/ticker/price/change "—", "Last updated just now" → "Loading…".
+  The live values are set by JS on load.
+- **L9 home card 03 fixed**: "Valuation & risk" now opens the NVDA
+  profile scrolled to its Valuation section (openProfile takes an
+  optional section id and scrolls after the financials render, so the
+  position is final) instead of the screener, which never delivered
+  what the card promises.
+- **L10 short cache**: the four `cache: 'no-store'` fetches
+  (api-client.js getJSON, app.js fundamentals-summary, search-index,
+  top-holders) now use `cache: 'default'`, so the browser reuses the
+  file until the server says it changed (Last-Modified). The static
+  data is rebuilt hourly and a few minutes of staleness is fine.
+- **L1 already fixed** (verified, no change): test_profile_topholders.js
+  expects profile.js?v=15, index.html loads v=15, suite passes.
+- **L8 left as-is** (audit: harmless): profile.js companyProfiles map
+  (VST/AAPL/MSFT/NVDA/GOOGL/LLY/JPM/XOM) is a pre-load placeholder only;
+  real values come from the API.
+- **M1 Q3 13F (read-only check)**: the gate says Q3 2026 is due —
+  `scripts/refresh_shareholding_if_due.py --dry-run` prints "on disk
+  2026-06-30, latest complete 2026-09-30 (Q3 2026)". The local
+  data/shareholding.json is still Q2 because the local data/ snapshot
+  is stale. Main's head is still 497bd47d (Dec 6, 01:39 UTC) — no commit
+  from the 02:07 UTC full run yet, so whether the Q3 refresh landed is
+  unknown from here; check the Actions tab. Nothing forced.
+- **Cache busts**: app.js v=14, profile.js v=16 (test expectation
+  updated), api-client.js v=1 (first versioning; it changed).
 
 ## Tests
 
@@ -274,4 +329,4 @@ columns, and included in CSV export.
   (basic, OR honesty, dropdown overlap attribution, inert rules,
   two rules on one field), rule moves (before target, last to front,
   self-drop, unknown target, unknown index).
-- Python suite: 160 tests OK. All 14 Node suites pass.
+- Python suite: 177 tests OK. All 14 Node suites pass.

@@ -41,22 +41,27 @@ def get_quote(symbol):
 
 
 def get_quotes(symbols):
+    """(quotes, failed, updated_at, cached). A symbol whose quote cannot
+    be read is listed in `failed` — mirroring api/fundamentals.py — so the
+    caller shows it as unknown instead of silently dropping it (L3)."""
     now = time.time()
     key = ",".join(symbols)
     if _cache["symbols"] == key and now - _cache["timestamp"] < CACHE_SECONDS:
-        return _cache["quotes"], _cache["timestamp"], True
+        return _cache["quotes"], _cache.get("failed", []), _cache["timestamp"], True
     quotes = []
+    failed = []
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {executor.submit(get_quote, symbol): symbol for symbol in symbols}
         for future in as_completed(futures):
             try:
                 quotes.append(future.result())
             except Exception:
-                pass
+                failed.append(futures[future])
     if not quotes:
         raise RuntimeError("Quote service temporarily unavailable")
-    _cache.update({"timestamp": now, "symbols": key, "quotes": quotes})
-    return quotes, now, False
+    _cache.update({"timestamp": now, "symbols": key, "quotes": quotes,
+                   "failed": failed})
+    return quotes, failed, now, False
 
 
 def _client_ip(handler):
@@ -103,11 +108,13 @@ class handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "At most 25 symbols per request"})
             return
         try:
-            quotes, updated_at, cached = get_quotes(symbols)
+            quotes, failed, updated_at, cached = get_quotes(symbols)
         except Exception:
             self._send(503, {"error": "Quote service temporarily unavailable"})
             return
-        self._send(200, {"quotes": quotes, "updatedAt": int(updated_at), "cached": cached})
+        self._send(200, {"quotes": quotes, "failed": sorted(failed),
+                         "partial": bool(failed),
+                         "updatedAt": int(updated_at), "cached": cached})
 
     def _send(self, status, obj, extra_headers=None):
         body = json.dumps(obj).encode()

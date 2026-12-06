@@ -26,9 +26,11 @@ Data notes (learned the hard way, 2026-11-16):
 """
 
 import gzip
+import http.client
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -232,13 +234,36 @@ _facts_cache = {}
 _price_cache = {}
 
 
-def _get_json(url):
-    request = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(request, timeout=10) as response:
-        raw = response.read()
-        if response.headers.get("Content-Encoding") == "gzip":
-            raw = gzip.decompress(raw)
-        return json.loads(raw)
+def _get_json(url, tries=3):
+    """GET JSON with retries on 429/5xx and transport failures (L4).
+
+    SEC/EDGAR occasionally truncates a response or drops the connection;
+    a single attempt turned a transient blip into a lost ticker. Mirrors
+    lib/thirteenf._get: 2**attempt backoff, last error re-raised.
+    """
+    last = None
+    for attempt in range(tries):
+        request = urllib.request.Request(url, headers=UA)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                raw = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    raw = gzip.decompress(raw)
+                return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code in (429, 500, 502, 503, 504) and attempt < tries - 1:
+                time.sleep(2 ** attempt)
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError,
+                http.client.HTTPException, ConnectionError) as exc:
+            last = exc
+            if attempt < tries - 1:
+                time.sleep(2 ** attempt)
+                continue
+            raise
+    raise last
 
 
 def tickers():

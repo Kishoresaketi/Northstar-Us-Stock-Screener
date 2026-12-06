@@ -241,9 +241,7 @@ def main():
             shutil.rmtree(args.backup)
         shutil.copytree(DATA, args.backup)
         print(f"backup: {args.backup} ({len(os.listdir(args.backup))} files)")
-        universe = json.load(open(os.path.join(
-            ROOT, "scripts", "universe", "universe.json"), encoding="utf-8"))
-        symbols = sorted(universe)
+        symbols = sorted(edgar.universe())
         print(f"rebuilding {len(symbols)} tickers with {args.workers} workers...")
         failed = []
         done = 0

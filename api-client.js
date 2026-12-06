@@ -11,7 +11,11 @@ const NorthstarAPI = (() => {
   const staticMode = window.location.hostname.endsWith('github.io') || params.get('static') === '1';
 
   async function getJSON(url) {
-    const response = await fetch(url, { cache: 'no-store' });
+    // L10: default cache, so the browser reuses the file until the server
+    // says it changed (Last-Modified). The static data is rebuilt hourly
+    // and a few minutes of staleness is fine; no-store re-downloaded the
+    // whole summary on every navigation.
+    const response = await fetch(url, { cache: 'default' });
     if (!response.ok) {
       const error = new Error(`Request failed: ${response.status}`);
       error.status = response.status;

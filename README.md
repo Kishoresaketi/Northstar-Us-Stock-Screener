@@ -132,6 +132,22 @@ Then open <http://127.0.0.1:4175>. The local server serves the site and the
 `/api/quotes`, `/api/chart`, `/api/financials`, `/api/fundamentals`, and
 `/api/search` endpoints used by the front end.
 
+## Tests
+
+Python (standard library only; no network access — network calls are
+monkeypatched):
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+JavaScript (plain `node`, no dependencies — each suite extracts the pure
+functions it tests from the front-end files):
+
+```sh
+for f in tests/test_*.js; do node "$f"; done
+```
+
 ## Deploy (Vercel)
 
 The site is static plus five Python serverless functions in `api/`:
