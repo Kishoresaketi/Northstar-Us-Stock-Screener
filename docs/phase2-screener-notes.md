@@ -116,3 +116,39 @@ columns, and included in CSV export.
   all 28 dropdown filters, preset defaults clearing advanced rules, and
   the advanced field picker listing 31 real stock fields.
 - Python suite: 160 tests OK. All 14 Node suites pass.
+
+## Batch 2d — custom formulas and custom ratios (Dec 6, 2026)
+
+- **Formula engine** (pure `parseFormula` / `evalFormulaAst` in app.js):
+  tokenizer plus recursive-descent parser for `+ - * / ( )`, unary
+  minus, decimal numbers and field references (any of the 31 numeric
+  summary fields). Precedence and parentheses behave as expected.
+  Unknown fields are rejected at parse time; a missing value or a
+  division by zero evaluates to no value, never a guess and never
+  Infinity; null propagates through arithmetic.
+- **Management UI** ("Custom formulas" group in the panel): name plus
+  expression, inline parse errors, one list row per formula with a live
+  "N of 5,530 have a value" count and a delete button. Names must be
+  unique. Stored on this device only (`northstar.v1.formulas`). A
+  formula whose expression no longer parses is kept with its error but
+  gets no column, so bad data never breaks the table.
+- **Columns and sorting**: each valid formula becomes an opt-in result
+  column (Configure columns) and a pair of Sort menu entries, both
+  rebuilt whenever formulas change. Values recompute after the summary
+  loads and after live quote refreshes (price/change feed formula
+  inputs). A custom ratio is just a formula that divides two fields.
+- **Note**: during this batch the formula block was first inserted in
+  the wrong place (inside the pill-clear handler) by an ambiguous edit;
+  it was moved with a script to after the advanced-builder startup call
+  and the handler verified restored. Lesson: when an edit target is not
+  unique, anchor on a longer unique context instead of a one-liner.
+- **Not built**: formulas are not yet fields in the Advanced filter
+  builder, and not yet included in CSV export; both are follow-ups.
+
+## Tests
+
+- `tests/test_screener_filters.js` now 395 checks: parser precedence,
+  parentheses, unary minus, decimals, division by zero, null
+  propagation, unknown field / empty / unbalanced / bad-character /
+  trailing-operator errors, case-sensitive field names.
+- Python suite: 160 tests OK. All 14 Node suites pass.

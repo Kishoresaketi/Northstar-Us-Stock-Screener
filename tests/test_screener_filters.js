@@ -46,11 +46,11 @@ function extractObjectLiteral(name) {
   }
   throw new Error(`unbalanced braces in ${name}`);
 }
-const SORT_NUM = eval('(' + extractObjectLiteral('SORT_NUM') + ')');
+const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst']) {
   eval(extract(name));
 }
 
@@ -349,5 +349,36 @@ const sortFields = new Set(Object.values(SORT_NUM));
 for (const [key] of ADVANCED_FIELDS) {
   check(sortFields.has(key) || ['divYieldNum', 'instPct', 'insiderPct'].includes(key), true, `advanced field ${key} is a real stock field`);
 }
+
+// --- Custom formulas (batch 2d): parse + evaluate ---
+const FORMULA_FIELDS = new Set(['peNum', 'roeNum', 'growthNum', 'pegNum', 'capNum', 'priceNum']);
+function formulaValue(expr, s) {
+  const parsed = parseFormula(expr, FORMULA_FIELDS);
+  if (!parsed.ok) return `ERR:${parsed.error}`;
+  return evalFormulaAst(parsed.ast, s);
+}
+check(parseFormula('peNum + 1', FORMULA_FIELDS).ok, true, 'valid formula parses');
+check(parseFormula('peNum +', FORMULA_FIELDS).ok, false, 'invalid formula fails to parse');
+check(evalFormulaAst(null, stock({})), null, 'null AST evaluates to no value');
+check(formulaValue('peNum', stock({})), 20, 'a bare field evaluates');
+check(formulaValue('peNum + 5', stock({})), 25, 'addition');
+check(formulaValue('peNum * 2 + 1', stock({})), 41, 'multiplication binds tighter than addition');
+check(formulaValue('(peNum + 5) * 2', stock({})), 50, 'parentheses override precedence');
+check(formulaValue('peNum / growthNum', stock({})), 20 / 0.15, 'division of two fields');
+check(formulaValue('-peNum', stock({})), -20, 'unary minus');
+check(formulaValue('roeNum * 5', stock({})), 1, 'field times a number');
+check(formulaValue('2.5 * peNum', stock({})), 50, 'decimal numbers');
+check(formulaValue('peNum - roeNum', stock({})), 19.8, 'subtraction of two fields');
+check(formulaValue('peNum / 0', stock({})), null, 'division by zero gives no value');
+check(formulaValue('peNum / peNum', stock({ peNum: 0 })), null, 'zero divided by zero gives no value');
+check(formulaValue('pegNum', stock({ pegNum: null })), null, 'missing field gives no value');
+check(formulaValue('pegNum + peNum', stock({ pegNum: null })), null, 'null propagates through arithmetic');
+check(formulaValue('nope', stock({})).startsWith('ERR:Unknown field'), true, 'unknown field is a parse error');
+check(formulaValue('', stock({})).startsWith('ERR:'), true, 'empty formula is a parse error');
+check(formulaValue('peNum +', stock({})).startsWith('ERR:'), true, 'trailing operator is a parse error');
+check(formulaValue('(peNum', stock({})).startsWith('ERR:'), true, 'unbalanced parenthesis is a parse error');
+check(formulaValue('peNum @ 2', stock({})).startsWith('ERR:'), true, 'bad character is a parse error');
+check(formulaValue('peNum 20', stock({})).startsWith('ERR:'), true, 'two values in a row is a parse error');
+check(formulaValue('PE', stock({})).startsWith('ERR:Unknown field'), true, 'field names are case-sensitive');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

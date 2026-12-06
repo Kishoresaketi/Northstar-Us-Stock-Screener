@@ -18,7 +18,7 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', formulas: 'northstar.v1.formulas' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
 let favorites = new Set(lsGet(LS_KEYS.favorites, []));
@@ -111,6 +111,8 @@ async function loadSummary() {
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
     summaryLoaded = true;
+    computeFormulaValues();
+    renderFormulaList();
     // Five-factor scores (Phase 6): computed from this summary snapshot,
     // sector-relative, with confidence shown in the Score column.
     computeScores(stocks, scoreWeights);
@@ -153,7 +155,10 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum' };
+const BASE_SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum' };
+// Custom formulas add sort keys of the form 'formula:<id>'; SORT_NUM is
+// rebuilt with them by refreshFormulas() (batch 2d).
+let SORT_NUM = { ...BASE_SORT_NUM };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -636,6 +641,85 @@ function countAdvancedRules(node) {
   return 0;
 }
 
+// --- Custom formulas (Phase 2 batch 2d): arithmetic over the numeric
+// fields, e.g. pegNum / growthNum. Pure: tokenizer + recursive descent
+// parser, then an evaluator. A missing value or division by zero gives
+// null, never a guess and never Infinity. Unknown fields are rejected
+// at parse time, so a formula can only name a real summary field.
+function parseFormula(expr, validFields) {
+  const tokens = [];
+  const re = /\s*([A-Za-z][A-Za-z0-9]*|\d+(?:\.\d+)?|\.\d+|[+\-*/()])/y;
+  let pos = 0;
+  const text = String(expr || '');
+  while (pos < text.length) {
+    re.lastIndex = pos;
+    const m = re.exec(text);
+    if (!m) return { ok: false, error: `Unexpected character "${text[pos]}"` };
+    pos = re.lastIndex;
+    const raw = m[1];
+    if (/^\d/.test(raw) || raw.startsWith('.')) tokens.push({ t: 'num', v: parseFloat(raw) });
+    else if (/^[+\-*/()]$/.test(raw)) tokens.push({ t: 'op', v: raw });
+    else tokens.push({ t: 'field', name: raw });
+  }
+  if (!tokens.length) return { ok: false, error: 'Formula is empty' };
+  let i = 0;
+  const peek = () => tokens[i] && tokens[i].t === 'op' ? tokens[i].v : null;
+  const next = () => tokens[i++];
+  function parseExpr() {
+    let node = parseTerm();
+    while (peek() === '+' || peek() === '-') { const op = next().v; node = { t: 'bin', op, l: node, r: parseTerm() }; }
+    return node;
+  }
+  function parseTerm() {
+    let node = parseFactor();
+    while (peek() === '*' || peek() === '/') { const op = next().v; node = { t: 'bin', op, l: node, r: parseFactor() }; }
+    return node;
+  }
+  function parseFactor() {
+    const tok = next();
+    if (!tok) throw new Error('Unexpected end of formula');
+    if (tok.t === 'num') return { t: 'num', v: tok.v };
+    if (tok.t === 'field') {
+      if (!validFields.has(tok.name)) throw new Error(`Unknown field "${tok.name}"`);
+      return { t: 'field', name: tok.name };
+    }
+    if (tok.t === 'op' && tok.v === '(') {
+      const node = parseExpr();
+      const close = next();
+      if (!close || close.t !== 'op' || close.v !== ')') throw new Error('Missing closing parenthesis');
+      return node;
+    }
+    if (tok.t === 'op' && tok.v === '-') return { t: 'neg', x: parseFactor() };
+    throw new Error(`Unexpected "${tok.v}"`);
+  }
+  try {
+    const ast = parseExpr();
+    if (i < tokens.length) return { ok: false, error: `Unexpected "${tokens[i].v || tokens[i].name}"` };
+    return { ok: true, ast };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+function evalFormulaAst(ast, stock) {
+  if (!ast) return null;
+  switch (ast.t) {
+    case 'num': return ast.v;
+    case 'field': { const v = stock[ast.name]; return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+    case 'neg': { const v = evalFormulaAst(ast.x, stock); return v == null ? null : -v; }
+    case 'bin': {
+      const l = evalFormulaAst(ast.l, stock);
+      const r = evalFormulaAst(ast.r, stock);
+      if (l == null || r == null) return null;
+      if (ast.op === '+') return l + r;
+      if (ast.op === '-') return l - r;
+      if (ast.op === '*') return l * r;
+      if (ast.op === '/') return r === 0 ? null : l / r;
+      return null;
+    }
+    default: return null;
+  }
+}
+
 // --- CSV export (Phase 2): the full filtered result set, not just the
 // visible page, as raw numbers (empty where a value is missing). Pure.
 const CSV_COLUMNS = [
@@ -728,6 +812,23 @@ function renderPager(totalPages) {
   pager.innerHTML = `<button data-page="prev" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Previous page"><i data-lucide="chevron-left"></i></button>${buttons}<button data-page="next" ${currentPage >= totalPages ? 'disabled' : ''} aria-label="Next page"><i data-lucide="chevron-right"></i></button>`;
 }
 
+function fmtFormulaValue(v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const abs = Math.abs(v);
+  if (abs >= 1000) return v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  if (abs >= 100) return v.toFixed(1);
+  return v.toFixed(2);
+}
+// Recompute every custom formula for every stock (5,530 x a few formulas
+// is trivial). Called after the summary loads, after live quotes refresh
+// (price/change feed formula inputs), and whenever formulas change.
+function computeFormulaValues() {
+  const formulas = validCustomFormulas();
+  for (const stock of stocks) {
+    for (const formula of formulas) stock[`formula:${formula.id}`] = evalFormulaAst(formula.ast, stock);
+  }
+}
+
 function renderRows() {
   const filters = activeFilters();
   const visible = filteredSortedStocks();
@@ -738,7 +839,7 @@ function renderRows() {
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}${cell('ev', escapeHtml(s.ev))}${cell('ps', escapeHtml(s.ps))}${cell('pfcf', escapeHtml(s.pfcf))}${cell('fcfYield', escapeHtml(s.fcfYield))}${cell('peg', escapeHtml(s.peg))}${cell('roa', escapeHtml(s.roa))}${cell('grossMargin', escapeHtml(s.grossMargin))}${cell('opMargin', escapeHtml(s.opMargin))}${cell('netMargin', escapeHtml(s.netMargin))}${cell('quickRatio', escapeHtml(s.quickRatio))}${cell('currentRatio', escapeHtml(s.currentRatio))}${cell('interestCoverage', escapeHtml(s.interestCoverage))}${cell('revCagr3y', escapeHtml(s.revCagr3y))}${cell('revCagr5y', escapeHtml(s.revCagr5y))}${cell('epsCagr3y', escapeHtml(s.epsCagr3y))}${cell('epsCagr5y', escapeHtml(s.epsCagr5y))}${cell('fcfGrowth', escapeHtml(s.fcfGrowth))}${cell('fcfTtm', escapeHtml(s.fcfTtm))}${cell('netDebt', escapeHtml(s.netDebt))}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}${cell('ev', escapeHtml(s.ev))}${cell('ps', escapeHtml(s.ps))}${cell('pfcf', escapeHtml(s.pfcf))}${cell('fcfYield', escapeHtml(s.fcfYield))}${cell('peg', escapeHtml(s.peg))}${cell('roa', escapeHtml(s.roa))}${cell('grossMargin', escapeHtml(s.grossMargin))}${cell('opMargin', escapeHtml(s.opMargin))}${cell('netMargin', escapeHtml(s.netMargin))}${cell('quickRatio', escapeHtml(s.quickRatio))}${cell('currentRatio', escapeHtml(s.currentRatio))}${cell('interestCoverage', escapeHtml(s.interestCoverage))}${cell('revCagr3y', escapeHtml(s.revCagr3y))}${cell('revCagr5y', escapeHtml(s.revCagr5y))}${cell('epsCagr3y', escapeHtml(s.epsCagr3y))}${cell('epsCagr5y', escapeHtml(s.epsCagr5y))}${cell('fcfGrowth', escapeHtml(s.fcfGrowth))}${cell('fcfTtm', escapeHtml(s.fcfTtm))}${cell('netDebt', escapeHtml(s.netDebt))}${formulaColumns().map(([key]) => cell(key, fmtFormulaValue(s[key]))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
   const missingNote = document.querySelector('#missingDataNote');
@@ -830,6 +931,7 @@ async function refreshQuotes() {
       stock.changeNum = quote.changePercent;
     });
     lastQuotesAt = new Date(updatedAt * 1000);
+    computeFormulaValues();
     renderRows();
     setMarketStatus('Delayed · Yahoo Finance', `Updated ${marketTime(lastQuotesAt)} ET`);
     evaluateAlerts(quotes);
@@ -894,7 +996,9 @@ document.querySelector('#activeFilterList').addEventListener('click', event => {
   const key = pill.dataset.clearFilter;
   const reset = FILTER_RESETS[key];
   if (reset) { const el = document.querySelector(reset[0]); if (el) el.value = reset[1]; }
-  if (key === 'advanced') { advancedRoot = emptyAdvancedGroup(); renderAdvancedFilters(); }
+  if (key === 'advanced') { advancedRoot = emptyAdvancedGroup(); renderAdvancedFilters();
+
+}
   resetPresetSelect();
   refilter();
 });
@@ -1138,18 +1242,31 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt']];
+const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt']];
+// Custom formulas (batch 2d): stored on this device, each a [key, name]
+// column pair. A formula whose expression no longer parses is kept in
+// the list with its error but gets no column, so bad data never breaks
+// the table. Columns are rebuilt by refreshFormulas().
+let customFormulas = lsGet(LS_KEYS.formulas, []);
+function validFormulaFields() { return new Set(ADVANCED_FIELDS.map(([key]) => key)); }
+function parseCustomFormula(formula) {
+  const parsed = parseFormula(formula.expr, validFormulaFields());
+  return parsed.ok ? { ...formula, ast: parsed.ast, error: null } : { ...formula, ast: null, error: parsed.error };
+}
+function validCustomFormulas() { return customFormulas.map(parseCustomFormula).filter(f => f.ast); }
+function formulaColumns() { return validCustomFormulas().map(f => [`formula:${f.id}`, f.name]); }
+let COLS = [...BASE_COLS, ...formulaColumns()];
 // Batch-2b metric columns are opt-in: they stay hidden until the user
 // turns them on in Configure columns, so the table does not widen for
 // everyone the day the metrics land.
 const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt']);
-let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.filter(([key]) => !OPT_IN_COLS.has(key)).map(([key]) => key)));
+let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.filter(([key]) => !OPT_IN_COLS.has(key) && !key.startsWith('formula:')).map(([key]) => key)));
 // A new column shows by default; a column the user hides stays hidden.
 // The seen set tells the two apart, so a hidden column is never re-added.
 const seenCols = new Set(lsGet(LS_KEYS.columnsSeen, []));
 let seenUpdated = false;
 for (const [key] of COLS) {
-  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; if (!OPT_IN_COLS.has(key)) visibleCols.add(key); }
+  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; if (!OPT_IN_COLS.has(key) && !key.startsWith('formula:')) visibleCols.add(key); }
 }
 if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
@@ -1304,6 +1421,88 @@ if (advContainer) {
   });
 }
 renderAdvancedFilters();
+
+// --- Custom formulas UI (Phase 2 batch 2d) ---
+function renderFormulaList() {
+  const list = document.querySelector('#formulaList');
+  if (!list) return;
+  const parsed = customFormulas.map(parseCustomFormula);
+  if (!parsed.length) { list.innerHTML = '<p class="filter-note">No custom formulas yet.</p>'; return; }
+  list.innerHTML = parsed.map(f => {
+    const count = f.ast ? stocks.filter(s => s[`formula:${f.id}`] != null).length : 0;
+    return `<div class="formula-item"><div><b>${escapeHtml(f.name)}</b><span>${escapeHtml(f.expr)}</span>${f.error ? `<span class="formula-error">${escapeHtml(f.error)}</span>` : `<span>${count} of ${stocks.length || 5530} have a value</span>`}</div><button class="icon-button" type="button" data-delete-formula="${escapeHtml(f.id)}" aria-label="Delete ${escapeHtml(f.name)}">×</button></div>`;
+  }).join('');
+}
+function refreshFormulas() {
+  const cols = formulaColumns();
+  COLS = [...BASE_COLS, ...cols];
+  SORT_NUM = { ...BASE_SORT_NUM };
+  for (const [key] of cols) SORT_NUM[key] = key;
+  const headRow = document.querySelector('thead tr');
+  if (headRow) {
+    headRow.querySelectorAll('th[data-formula-col]').forEach(th => th.remove());
+    const lastTh = headRow.querySelector('th:last-child');
+    for (const [key, label] of cols) {
+      const th = document.createElement('th');
+      th.dataset.col = key;
+      th.dataset.sort = key;
+      th.setAttribute('data-formula-col', '');
+      th.innerHTML = `${escapeHtml(label)} <span class="sort-ind"></span>`;
+      headRow.insertBefore(th, lastTh);
+    }
+  }
+  const sortSelect = document.querySelector('#sortSelect');
+  if (sortSelect) {
+    sortSelect.querySelectorAll('option[data-formula-sort]').forEach(o => o.remove());
+    for (const [key, label] of cols) {
+      for (const dir of ['desc', 'asc']) {
+        const opt = document.createElement('option');
+        opt.value = `${key}-${dir}`;
+        opt.textContent = `${label} ${dir === 'desc' ? '↓' : '↑'}`;
+        opt.setAttribute('data-formula-sort', '');
+        sortSelect.appendChild(opt);
+      }
+    }
+    sortSelect.value = `${sortKey}-${sortDir}`;
+  }
+  computeFormulaValues();
+  renderFormulaList();
+  renderRows();
+}
+document.querySelector('#addFormulaBtn').addEventListener('click', () => {
+  const nameInput = document.querySelector('#formulaNameInput');
+  const exprInput = document.querySelector('#formulaExprInput');
+  const errorEl = document.querySelector('#formulaError');
+  const name = (nameInput.value || '').trim();
+  const expr = (exprInput.value || '').trim();
+  const fail = msg => { if (errorEl) { errorEl.hidden = false; errorEl.textContent = msg; } };
+  if (!expr) { fail('Enter a formula first.'); return; }
+  const parsed = parseFormula(expr, validFormulaFields());
+  if (!parsed.ok) { fail(parsed.error); return; }
+  const finalName = name || `Formula ${customFormulas.length + 1}`;
+  if (customFormulas.some(f => f.name === finalName)) { fail(`A formula named "${finalName}" already exists.`); return; }
+  customFormulas = [...customFormulas, { id: `f${Date.now().toString(36)}`, name: finalName, expr }];
+  lsSet(LS_KEYS.formulas, customFormulas);
+  nameInput.value = '';
+  exprInput.value = '';
+  if (errorEl) errorEl.hidden = true;
+  refreshFormulas();
+  showToast(`Formula "${finalName}" added. Turn it on in Configure columns to see it.`);
+});
+document.querySelector('#formulaList').addEventListener('click', event => {
+  const del = event.target.closest('[data-delete-formula]');
+  if (!del) return;
+  const id = del.dataset.deleteFormula;
+  const removed = customFormulas.find(f => f.id === id);
+  customFormulas = customFormulas.filter(f => f.id !== id);
+  lsSet(LS_KEYS.formulas, customFormulas);
+  visibleCols.delete(`formula:${id}`);
+  saveColumns();
+  if (sortKey === `formula:${id}`) setSort('cap', 'desc');
+  refreshFormulas();
+  if (removed) showToast(`Formula "${removed.name}" deleted.`);
+});
+refreshFormulas();
 document.querySelector('#applyFiltersBtn').addEventListener('click', () => {
   refilter();
   const count = filteredSortedStocks().length;
