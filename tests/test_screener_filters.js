@@ -32,16 +32,31 @@ function extract(name) {
 
 // Free variables the extracted functions read from app.js scope.
 let ownershipLoaded = false;
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum' };
+// SORT_NUM is read from app.js, not copied here: the test must fail if
+// a sort key is added to the app without a matching summary field, or
+// vice versa.
+function extractObjectLiteral(name) {
+  const start = src.indexOf(`const ${name} = {`);
+  if (start < 0) throw new Error(`const ${name} not found in app.js`);
+  let i = src.indexOf('{', start);
+  let depth = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') { depth--; if (depth === 0) return src.slice(src.indexOf('{', start), i + 1); }
+  }
+  throw new Error(`unbalanced braces in ${name}`);
+}
+const SORT_NUM = eval('(' + extractObjectLiteral('SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts']) {
+for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell']) {
   eval(extract(name));
 }
 
-// MISSING_GROUPS is a const in app.js; a const declared inside a direct
-// eval does not leak, so extract the array literal and assign it here.
+// MISSING_GROUPS, CSV_COLUMNS and PRESET_SCREENS are consts in app.js;
+// a const declared inside a direct eval does not leak, so extract the
+// array literals and assign them here.
 function extractArrayLiteral(name) {
   const start = src.indexOf(`const ${name} = [`);
   if (start < 0) throw new Error(`const ${name} not found in app.js`);
@@ -54,6 +69,9 @@ function extractArrayLiteral(name) {
   throw new Error(`unbalanced brackets in ${name}`);
 }
 const MISSING_GROUPS = eval('(' + extractArrayLiteral('MISSING_GROUPS') + ')');
+const CSV_COLUMNS = eval('(' + extractArrayLiteral('CSV_COLUMNS') + ')');
+const PRESET_SCREENS = eval('(' + extractArrayLiteral('PRESET_SCREENS') + ')');
+const PRESET_FILTER_DEFAULTS = eval('(' + extractObjectLiteral('PRESET_FILTER_DEFAULTS') + ')');
 
 let checks = 0;
 function check(actual, expected, label) {
@@ -62,10 +80,10 @@ function check(actual, expected, label) {
 }
 
 function baseFilters(overrides) {
-  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any' }, overrides || {});
+  return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any' }, overrides || {});
 }
 function stock(overrides) {
-  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8 }, overrides || {});
+  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8, scoreNum: 85, evNum: 55e9, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roaNum: 0.12, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9 }, overrides || {});
 }
 
 // --- P/E range: bounds inclusive, missing P/E excluded, never guessed ---
@@ -155,5 +173,117 @@ ownershipLoaded = false;
 check(JSON.stringify(missingFilterCounts([stock({ instPct: null })], baseFilters({ instOwn: '50' }))), JSON.stringify({}), 'no ownership missing-count before ownership loads');
 ownershipLoaded = true;
 check(JSON.stringify(missingFilterCounts([stock({ instPct: null }), stock({ instPct: 0.6 })], baseFilters({ instOwn: '50' }))), JSON.stringify({ instOwn: 1 }), 'missing institutional pct counted once loaded');
+
+// --- Small cap (Phase 2 batch 2b): under $2B ---
+check(passesFilters(stock({ capNum: 1e9 }), baseFilters({ cap: 'small' })), true, 'small cap passes small');
+check(passesFilters(stock({ capNum: 5e9 }), baseFilters({ cap: 'small' })), false, 'mid cap fails small');
+check(passesFilters(stock({ capNum: null }), baseFilters({ cap: 'small' })), false, 'missing cap excluded by small filter');
+
+// --- Batch 2b valuation filters: PEG, P/S, P/FCF, FCF yield ---
+check(passesFilters(stock({ pegNum: 0.8 }), baseFilters({ peg: '1' })), true, 'PEG 0.8 passes <1');
+check(passesFilters(stock({ pegNum: 1.5 }), baseFilters({ peg: '1' })), false, 'PEG 1.5 fails <1');
+check(passesFilters(stock({ pegNum: 1.5 }), baseFilters({ peg: '2' })), true, 'PEG 1.5 passes <2');
+check(passesFilters(stock({ pegNum: null }), baseFilters({ peg: '1' })), false, 'missing PEG excluded by PEG filter');
+check(passesFilters(stock({ psNum: 1.5 }), baseFilters({ ps: '2' })), true, 'P/S 1.5 passes <2');
+check(passesFilters(stock({ psNum: 3 }), baseFilters({ ps: '2' })), false, 'P/S 3 fails <2');
+check(passesFilters(stock({ psNum: 3 }), baseFilters({ ps: '5' })), true, 'P/S 3 passes <5');
+check(passesFilters(stock({ pfcfNum: 12 }), baseFilters({ pfcf: '15' })), true, 'P/FCF 12 passes <15');
+check(passesFilters(stock({ pfcfNum: 20 }), baseFilters({ pfcf: '15' })), false, 'P/FCF 20 fails <15');
+check(passesFilters(stock({ pfcfNum: 20 }), baseFilters({ pfcf: '25' })), true, 'P/FCF 20 passes <25');
+check(passesFilters(stock({ fcfYieldNum: 0.06 }), baseFilters({ fcfYield: '5' })), true, '6% FCF yield passes >5%');
+check(passesFilters(stock({ fcfYieldNum: 0.04 }), baseFilters({ fcfYield: '5' })), false, '4% FCF yield fails >5%');
+check(passesFilters(stock({ fcfYieldNum: 0.04 }), baseFilters({ fcfYield: '3' })), true, '4% FCF yield passes >3%');
+check(passesFilters(stock({ fcfYieldNum: null }), baseFilters({ fcfYield: '3' })), false, 'missing FCF yield excluded');
+
+// --- Batch 2b profitability filters: ROA and margins ---
+check(passesFilters(stock({ roaNum: 0.12 }), baseFilters({ roa: '10' })), true, 'ROA 12% passes >10%');
+check(passesFilters(stock({ roaNum: 0.08 }), baseFilters({ roa: '10' })), false, 'ROA 8% fails >10%');
+check(passesFilters(stock({ grossMarginNum: 0.5 }), baseFilters({ grossMargin: '40' })), true, 'gross margin 50% passes >40%');
+check(passesFilters(stock({ grossMarginNum: 0.3 }), baseFilters({ grossMargin: '40' })), false, 'gross margin 30% fails >40%');
+check(passesFilters(stock({ grossMarginNum: 0.65 }), baseFilters({ grossMargin: '60' })), true, 'gross margin 65% passes >60%');
+check(passesFilters(stock({ grossMarginNum: null }), baseFilters({ grossMargin: '40' })), false, 'missing gross margin excluded');
+check(passesFilters(stock({ opMarginNum: 0.2 }), baseFilters({ opMargin: '15' })), true, 'operating margin 20% passes >15%');
+check(passesFilters(stock({ opMarginNum: 0.1 }), baseFilters({ opMargin: '15' })), false, 'operating margin 10% fails >15%');
+check(passesFilters(stock({ netMarginNum: 0.15 }), baseFilters({ netMargin: '10' })), true, 'net margin 15% passes >10%');
+check(passesFilters(stock({ netMarginNum: 0.05 }), baseFilters({ netMargin: '10' })), false, 'net margin 5% fails >10%');
+
+// --- Batch 2b health filters: quick, current, interest coverage ---
+check(passesFilters(stock({ quickRatioNum: 1.2 }), baseFilters({ quickRatio: '1' })), true, 'quick ratio 1.2 passes >1');
+check(passesFilters(stock({ quickRatioNum: 0.8 }), baseFilters({ quickRatio: '1' })), false, 'quick ratio 0.8 fails >1');
+check(passesFilters(stock({ quickRatioNum: 1.6 }), baseFilters({ quickRatio: '1.5' })), true, 'quick ratio 1.6 passes >1.5');
+check(passesFilters(stock({ currentRatioNum: 1.8 }), baseFilters({ currentRatio: '1.5' })), true, 'current ratio 1.8 passes >1.5');
+check(passesFilters(stock({ currentRatioNum: 1.2 }), baseFilters({ currentRatio: '1.5' })), false, 'current ratio 1.2 fails >1.5');
+check(passesFilters(stock({ currentRatioNum: 2.5 }), baseFilters({ currentRatio: '2' })), true, 'current ratio 2.5 passes >2');
+check(passesFilters(stock({ interestCoverageNum: 4 }), baseFilters({ interestCoverage: '3' })), true, 'interest coverage 4x passes >3x');
+check(passesFilters(stock({ interestCoverageNum: 2 }), baseFilters({ interestCoverage: '3' })), false, 'interest coverage 2x fails >3x');
+check(passesFilters(stock({ interestCoverageNum: 6 }), baseFilters({ interestCoverage: '5' })), true, 'interest coverage 6x passes >5x');
+check(passesFilters(stock({ interestCoverageNum: null }), baseFilters({ interestCoverage: '3' })), false, 'missing interest coverage excluded');
+
+// --- Batch 2b growth filters: revenue/EPS CAGRs and FCF growth ---
+check(passesFilters(stock({ revCagr3yNum: 0.15 }), baseFilters({ revCagr3y: '10' })), true, 'revenue CAGR 3Y 15% passes >10%');
+check(passesFilters(stock({ revCagr3yNum: 0.05 }), baseFilters({ revCagr3y: '10' })), false, 'revenue CAGR 3Y 5% fails >10%');
+check(passesFilters(stock({ revCagr3yNum: 0.25 }), baseFilters({ revCagr3y: '20' })), true, 'revenue CAGR 3Y 25% passes >20%');
+check(passesFilters(stock({ revCagr5yNum: 0.12 }), baseFilters({ revCagr5y: '10' })), true, 'revenue CAGR 5Y 12% passes >10%');
+check(passesFilters(stock({ revCagr5yNum: 0.18 }), baseFilters({ revCagr5y: '15' })), true, 'revenue CAGR 5Y 18% passes >15%');
+check(passesFilters(stock({ revCagr5yNum: 0.12 }), baseFilters({ revCagr5y: '15' })), false, 'revenue CAGR 5Y 12% fails >15%');
+check(passesFilters(stock({ epsCagr3yNum: 0.15 }), baseFilters({ epsCagr3y: '10' })), true, 'EPS CAGR 3Y 15% passes >10%');
+check(passesFilters(stock({ epsCagr3yNum: 0.25 }), baseFilters({ epsCagr3y: '20' })), true, 'EPS CAGR 3Y 25% passes >20%');
+check(passesFilters(stock({ epsCagr5yNum: 0.12 }), baseFilters({ epsCagr5y: '10' })), true, 'EPS CAGR 5Y 12% passes >10%');
+check(passesFilters(stock({ fcfGrowthNum: 0.15 }), baseFilters({ fcfGrowth: '10' })), true, 'FCF growth 15% passes >10%');
+check(passesFilters(stock({ fcfGrowthNum: 0.05 }), baseFilters({ fcfGrowth: '10' })), false, 'FCF growth 5% fails >10%');
+check(passesFilters(stock({ fcfGrowthNum: 0.25 }), baseFilters({ fcfGrowth: '20' })), true, 'FCF growth 25% passes >20%');
+check(passesFilters(stock({ revCagr3yNum: null }), baseFilters({ revCagr3y: '10' })), false, 'missing revenue CAGR excluded');
+
+// --- Sorting by the new metrics (batch 2b): missing values still last ---
+sortKey = 'peg'; sortDir = 'asc';
+check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', pegNum: 2 }), stock({ ticker: 'A', pegNum: null }), stock({ ticker: 'C', pegNum: 0.5 })]))), JSON.stringify(['C', 'B', 'A']), 'PEG asc, missing last');
+sortKey = 'revCagr3y'; sortDir = 'desc';
+check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', revCagr3yNum: 0.1 }), stock({ ticker: 'A', revCagr3yNum: 0.3 }), stock({ ticker: 'C', revCagr3yNum: null })]))), JSON.stringify(['A', 'B', 'C']), 'revenue CAGR 3Y desc, missing last');
+// Every new sort key maps to a real summary field.
+for (const key of ['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt']) {
+  check(typeof SORT_NUM[key], 'string', `SORT_NUM has ${key}`);
+  check(SORT_NUM[key].endsWith('Num'), true, `${key} maps to a numeric field`);
+}
+
+// --- Coverage and missing counts cover the new fields ---
+const cov2 = computeCoverage([stock({ pegNum: 1.2, revCagr3yNum: null }), stock({ pegNum: null, revCagr3yNum: 0.2 }), stock({ pegNum: 2, revCagr3yNum: 0.1 })]);
+check(cov2.pegNum, 2, 'coverage counts PEG present in 2 of 3');
+check(cov2.revCagr3yNum, 2, 'coverage counts revenue CAGR 3Y present in 2 of 3');
+check(JSON.stringify(missingFilterCounts([stock({ pegNum: null }), stock({ pegNum: 0.5 })], baseFilters({ peg: '1' }))), JSON.stringify({ peg: 1 }), 'missing PEG counted for the PEG filter');
+
+// --- CSV export (batch 2b): header, quoting, empty for missing ---
+const csvRows = [
+  { ticker: 'AAA', name: 'Acme, Inc.', sector: 'technology', priceNum: 100, changeNum: 1.5, capNum: 50e9, evNum: 55e9, peNum: 20, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roeNum: 0.2, roaNum: 0.12, growthNum: 0.15, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9, roceNum: 0.18, debtNum: 0.8, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, scoreNum: 85 },
+  { ticker: 'BBB', name: 'Beta "Quotes" Co', sector: 'energy', priceNum: null, changeNum: null, capNum: null, evNum: null, peNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roeNum: null, roaNum: null, growthNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null, fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, roceNum: null, debtNum: null, grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null, interestCoverageNum: null, divYieldNum: null, instPct: null, insiderPct: null, scoreNum: null },
+];
+const csv = rowsToCsv(csvRows);
+const csvLines = csv.split('\n');
+check(csvLines.length, 3, 'CSV has a header plus one line per row');
+check(csvLines[0].startsWith('Ticker,Name,Sector,Price,'), true, 'CSV header starts with Ticker, Name, Sector, Price');
+check(csvLines[0].includes('PEG'), true, 'CSV header includes PEG');
+check(csvLines[0].includes('Revenue CAGR 3Y'), true, 'CSV header includes revenue CAGR 3Y');
+check(csvLines[1].includes('"Acme, Inc."'), true, 'CSV quotes a name containing a comma');
+check(csvLines[1].includes('1.5'), true, 'CSV carries the raw PEG value');
+check(csvLines[2].startsWith('BBB,"Beta ""Quotes"" Co",energy'), true, 'CSV doubles quotes inside a quoted name');
+check(csvLines[2].split(',').every((cell, i) => i < 3 || cell === ''), true, 'CSV leaves missing numbers empty');
+check(rowsToCsv([]).split('\n').length, 1, 'CSV of no rows is just the header');
+check(csvCell('plain'), 'plain', 'csvCell leaves plain text alone');
+check(csvCell(null), '', 'csvCell renders null as empty');
+
+// --- Predefined screens (batch 2b): well-formed, and a stock that
+// satisfies every one of them passes each preset's filters ---
+check(PRESET_SCREENS.length, 6, 'six predefined screens');
+const presetIds = new Set(PRESET_SCREENS.map(p => p.id));
+check(presetIds.size, PRESET_SCREENS.length, 'preset ids are unique');
+const generous = stock({ capNum: 1e9, pegNum: 0.8, psNum: 1.5, pfcfNum: 12, fcfYieldNum: 0.06, roeNum: 0.3, roaNum: 0.2, growthNum: 0.25, revCagr3yNum: 0.25, revCagr5yNum: 0.2, epsCagr3yNum: 0.25, epsCagr5yNum: 0.2, fcfGrowthNum: 0.25, roceNum: 0.25, debtNum: 0.4, grossMarginNum: 0.65, opMarginNum: 0.3, netMarginNum: 0.25, quickRatioNum: 2, currentRatioNum: 2.5, interestCoverageNum: 6 });
+const bare = stock({ capNum: null, pegNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, roeNum: null, roaNum: null, growthNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null, fcfGrowthNum: null, roceNum: null, debtNum: null, grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null, interestCoverageNum: null });
+for (const preset of PRESET_SCREENS) {
+  for (const key of Object.keys(preset.filters)) {
+    check(key in PRESET_FILTER_DEFAULTS, true, `preset ${preset.id} uses a known filter key (${key})`);
+  }
+  check(typeof SORT_NUM[preset.sort.split('-')[0]], 'string', `preset ${preset.id} sorts by a known key`);
+  check(passesFilters(generous, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), true, `generous stock passes preset ${preset.id}`);
+  check(passesFilters(bare, Object.assign({}, PRESET_FILTER_DEFAULTS, preset.filters)), false, `stock with missing values fails preset ${preset.id}`);
+}
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

@@ -1,0 +1,79 @@
+# Phase 2 screener notes — batch 2b (Dec 5, 2026)
+
+Frontend for the batch-2a metrics (17 new ratios plus FCF TTM and net debt).
+All 19 summary fields are now filterable, sortable, shown as opt-in
+columns, and included in CSV export.
+
+## What was built
+
+- **15 new filter dropdowns** (app.js `passesFilters`, index.html):
+  Valuation: PEG (< 1, < 2), P/S (< 2, < 5), P/FCF (< 15, < 25),
+  FCF yield (> 3%, > 5%). Profitability: ROA (> 10%, > 15%),
+  gross margin (> 40%, > 60%), operating margin (> 15%, > 25%),
+  net margin (> 10%, > 20%). Financial health: quick ratio (> 1, > 1.5),
+  current ratio (> 1.5, > 2), interest coverage (> 3x, > 5x).
+  Growth: revenue CAGR 3Y/5Y, EPS CAGR 3Y/5Y, FCF growth
+  (> 10%, > 20% each; 5Y CAGRs also offer > 15%).
+  Every filter follows the standing rule: a missing value excludes the
+  company, never guesses. Each new select starts disabled and turns on
+  only once the summary carries coverage for its field (same pattern as
+  ROCE / debt). Missing-data counts, active-filter pills and the coverage
+  notes cover the new fields too.
+- **Small cap** added to the market-cap filter (under $2B), needed by the
+  profitable-small-caps preset.
+- **Sort by any metric**: all 19 new fields added to `SORT_NUM` and to the
+  sort dropdown (28 sort keys total). Missing values still sort last.
+- **19 new result columns** (EV, P/S, P/FCF, FCF yield, PEG, ROA, gross,
+  operating and net margin, quick and current ratio, interest coverage,
+  revenue CAGR 3Y/5Y, EPS CAGR 3Y/5Y, FCF growth, FCF TTM, net debt).
+  They are **opt-in**: hidden by default in Configure columns, so the
+  table does not widen for everyone the day the metrics land. The
+  `COLS` / `data-col` / `data-sort` / sort-option sets are all 28 and
+  equal; the Node test guards this indirectly via `SORT_NUM`.
+- **CSV export**: an Export CSV button downloads the full filtered result
+  set (not just the visible page) as raw numbers, empty where a value is
+  missing, filename `northstar-screen-YYYY-MM-DD.csv`. Pure `rowsToCsv`
+  is covered by the Node tests (header, comma/quoting, empty for missing).
+- **6 predefined screens** (a select at the top of the filters panel;
+  applying one resets every other filter to neutral, so it means exactly
+  what its description says): High growth, Undervalued growth,
+  High-quality compounders, Profitable small caps, High free cash flow,
+  Low debt. Changing any filter by hand returns the select to Custom.
+- **Saved screens**: `currentScreenState` / `applyScreenState` now round-trip
+  all new filters (previously they would have silently dropped them), and
+  each saved screen has a Duplicate button (copies as "<name> copy").
+  Applying a saved screen and saving under a new name remains the edit path.
+
+## Left out, and why
+
+- **EV filter**: enterprise value is a sortable, exportable column, but
+  there is no EV filter control; the market-cap filter already covers
+  size selection. A min/max EV input can be added later if wanted.
+- **Improving margins preset**: needs prior-period margins, which are not
+  in the summary. Either add prior-TTM margins to `metrics()` or leave
+  the preset out. Left out, with the reason shown in the UI note.
+- **Insider buying preset**: blocked, no transaction feed (holdings only).
+  Needs `build_insiders.py` wired into a pipeline first (audit M8).
+- **Institutional accumulation preset**: needs position changes, i.e. a
+  second 13F quarter. Blocked until the Q3 2026 13F refresh lands (M1).
+- **Forward P/E, EV/EBITDA, short interest, SBC / dilution, dividend
+  growth**: no source in the free pipeline (forward P/E and EV/EBITDA
+  need analyst estimates / EBITDA; short interest needs a FINRA feed;
+  SBC and dilution have no parsed source; dividend growth needs
+  multi-year payout history). Recorded in the coverage note on the page;
+  they need a licensed/paid provider or a new pipeline, never fabrication.
+- **Excel export**: CSV only in this batch; .xlsx (SheetJS or a
+  server-side writer) is a later batch.
+- **AND/OR nested-group query builder, custom formulas / custom ratios,
+  drag-and-drop column ordering**: still to build (the query builder is
+  the biggest remaining Phase 2 item).
+
+## Tests
+
+- `tests/test_screener_filters.js` now 190 checks (was ~120): new
+  thresholds, missing-value exclusion, small cap, sorting by PEG and
+  revenue CAGR 3Y, `SORT_NUM` read from app.js instead of copied (drift
+  guard), coverage and missing counts for the new fields, CSV header /
+  quoting / empty-for-missing, and preset well-formedness plus a
+  pass/fail fixture per preset.
+- Python suite: 160 tests OK. All 14 Node suites pass.

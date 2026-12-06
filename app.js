@@ -69,6 +69,16 @@ async function loadSummary() {
       stock.divYieldNum = v.divYield ?? null;
       stock.roceNum = v.roce ?? null; stock.debtNum = v.debtEquity ?? null;
       stock.epsNum = v.epsTtm ?? null; stock.bvNum = v.bookValue ?? null;
+      // Phase 2 batch 2a metrics: valuation, margins, health, CAGRs.
+      stock.evNum = v.ev ?? null; stock.psNum = v.ps ?? null;
+      stock.pfcfNum = v.pfcf ?? null; stock.fcfYieldNum = v.fcfYield ?? null;
+      stock.pegNum = v.peg ?? null; stock.roaNum = v.roa ?? null;
+      stock.grossMarginNum = v.grossMargin ?? null; stock.opMarginNum = v.opMargin ?? null;
+      stock.netMarginNum = v.netMargin ?? null; stock.quickRatioNum = v.quickRatio ?? null;
+      stock.currentRatioNum = v.currentRatio ?? null; stock.interestCoverageNum = v.interestCoverage ?? null;
+      stock.revCagr3yNum = v.revCagr3y ?? null; stock.revCagr5yNum = v.revCagr5y ?? null;
+      stock.epsCagr3yNum = v.epsCagr3y ?? null; stock.epsCagr5yNum = v.epsCagr5y ?? null;
+      stock.fcfGrowthNum = v.fcfGrowth ?? null; stock.fcfTtmNum = v.fcfTtm ?? null; stock.netDebtNum = v.netDebt ?? null;
       if (stock.divYieldNum != null) divYieldCount += 1;
       // Show the summary values at once; the live refresh corrects price/change.
       if (stock.cap === '—') stock.cap = fmtCap(v.cap);
@@ -77,6 +87,26 @@ async function loadSummary() {
       if (stock.growth === '—') stock.growth = v.growth != null ? `${v.growth >= 0 ? '+' : ''}${(v.growth * 100).toFixed(1)}%` : '—';
       if (stock.roce === '—') stock.roce = v.roce != null ? `${(v.roce * 100).toFixed(1)}%` : '—';
       if (stock.debt === '—') stock.debt = v.debtEquity != null ? v.debtEquity.toFixed(2) : '—';
+      if (stock.ev === '—') stock.ev = fmtCap(v.ev);
+      if (stock.ps === '—') stock.ps = v.ps != null ? v.ps.toFixed(1) : '—';
+      if (stock.pfcf === '—') stock.pfcf = v.pfcf != null ? v.pfcf.toFixed(1) : '—';
+      if (stock.fcfYield === '—') stock.fcfYield = v.fcfYield != null ? `${(v.fcfYield * 100).toFixed(1)}%` : '—';
+      if (stock.peg === '—') stock.peg = v.peg != null ? v.peg.toFixed(2) : '—';
+      if (stock.roa === '—') stock.roa = v.roa != null ? `${(v.roa * 100).toFixed(1)}%` : '—';
+      if (stock.grossMargin === '—') stock.grossMargin = v.grossMargin != null ? `${(v.grossMargin * 100).toFixed(1)}%` : '—';
+      if (stock.opMargin === '—') stock.opMargin = v.opMargin != null ? `${(v.opMargin * 100).toFixed(1)}%` : '—';
+      if (stock.netMargin === '—') stock.netMargin = v.netMargin != null ? `${(v.netMargin * 100).toFixed(1)}%` : '—';
+      if (stock.quickRatio === '—') stock.quickRatio = v.quickRatio != null ? v.quickRatio.toFixed(2) : '—';
+      if (stock.currentRatio === '—') stock.currentRatio = v.currentRatio != null ? v.currentRatio.toFixed(2) : '—';
+      if (stock.interestCoverage === '—') stock.interestCoverage = v.interestCoverage != null ? v.interestCoverage.toFixed(1) : '—';
+      const pctSigned = x => x != null ? `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%` : '—';
+      if (stock.revCagr3y === '—') stock.revCagr3y = pctSigned(v.revCagr3y);
+      if (stock.revCagr5y === '—') stock.revCagr5y = pctSigned(v.revCagr5y);
+      if (stock.epsCagr3y === '—') stock.epsCagr3y = pctSigned(v.epsCagr3y);
+      if (stock.epsCagr5y === '—') stock.epsCagr5y = pctSigned(v.epsCagr5y);
+      if (stock.fcfGrowth === '—') stock.fcfGrowth = pctSigned(v.fcfGrowth);
+      if (stock.fcfTtm === '—') stock.fcfTtm = fmtCap(v.fcfTtm);
+      if (stock.netDebt === '—') stock.netDebt = fmtCap(v.netDebt);
       if (stock.price === '—' && v.price != null) stock.price = `$${Number(v.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
@@ -92,11 +122,12 @@ async function loadSummary() {
     const total = stocks.length;
     const cov = (field) => `${coverage[field] ?? 0} of ${total}`;
     const fundCov = document.querySelector('#fundamentalsCoverage');
-    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · ROE ${cov('roeNum')} · revenue growth ${cov('growthNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')}. Companies missing a value are excluded by that filter, never guessed.`;
+    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · PEG ${cov('pegNum')} · P/S ${cov('psNum')} · P/FCF ${cov('pfcfNum')} · FCF yield ${cov('fcfYieldNum')} · ROE ${cov('roeNum')} · ROA ${cov('roaNum')} · revenue growth ${cov('growthNum')} · revenue CAGR 3Y ${cov('revCagr3yNum')} · EPS CAGR 3Y ${cov('epsCagr3yNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')} · gross margin ${cov('grossMarginNum')} · operating margin ${cov('opMarginNum')} · net margin ${cov('netMarginNum')} · quick ratio ${cov('quickRatioNum')} · current ratio ${cov('currentRatioNum')} · interest coverage ${cov('interestCoverageNum')}. Companies missing a value are excluded by that filter, never guessed.`;
     const coverageNote = document.querySelector('#coverageNote');
-    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, ROE ${cov('roeNum')}, revenue growth ${cov('growthNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E, PEG and EV/EBITDA (no analyst estimates or enterprise-value data in the pipeline), RSI and moving averages (not computed as screener filters; RSI and MACD are shown on company profiles), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
+    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, PEG ${cov('pegNum')}, P/S ${cov('psNum')}, P/FCF ${cov('pfcfNum')}, FCF yield ${cov('fcfYieldNum')}, ROE ${cov('roeNum')}, ROA ${cov('roaNum')}, revenue growth ${cov('growthNum')}, revenue and EPS CAGRs ${cov('revCagr3yNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, gross, operating and net margins ${cov('grossMarginNum')}, quick and current ratios ${cov('quickRatioNum')}, interest coverage ${cov('interestCoverageNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E and EV/EBITDA (no analyst estimates; EBITDA is not in the pipeline), short interest, share-based compensation and dilution (no parsed source), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
     // ROCE / debt filters: only usable once the summary carries the data.
-    for (const [id, field, label] of [['#roce', 'roceNum', 'Return on capital'], ['#debt', 'debtNum', 'Debt / equity']]) {
+    // Same rule for every batch-2b filter: disabled until its field has coverage.
+    for (const [id, field] of [['#roce', 'roceNum'], ['#debt', 'debtNum'], ['#peg', 'pegNum'], ['#ps', 'psNum'], ['#pfcf', 'pfcfNum'], ['#fcfYield', 'fcfYieldNum'], ['#roa', 'roaNum'], ['#grossMargin', 'grossMarginNum'], ['#opMargin', 'opMarginNum'], ['#netMargin', 'netMarginNum'], ['#quickRatio', 'quickRatioNum'], ['#currentRatio', 'currentRatioNum'], ['#interestCoverage', 'interestCoverageNum'], ['#revCagr3y', 'revCagr3yNum'], ['#revCagr5y', 'revCagr5yNum'], ['#epsCagr3y', 'epsCagr3yNum'], ['#epsCagr5y', 'epsCagr5yNum'], ['#fcfGrowth', 'fcfGrowthNum']]) {
       const select = document.querySelector(id);
       if (select && coverage[field] > 0) select.disabled = false;
     }
@@ -122,7 +153,7 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum' };
+const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum' };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -140,6 +171,22 @@ function activeFilters() {
     roce: document.querySelector('#roce').value,
     debt: document.querySelector('#debt').value,
     score: document.querySelector('#score').value,
+    peg: document.querySelector('#peg').value,
+    ps: document.querySelector('#ps').value,
+    pfcf: document.querySelector('#pfcf').value,
+    fcfYield: document.querySelector('#fcfYield').value,
+    roa: document.querySelector('#roa').value,
+    grossMargin: document.querySelector('#grossMargin').value,
+    opMargin: document.querySelector('#opMargin').value,
+    netMargin: document.querySelector('#netMargin').value,
+    quickRatio: document.querySelector('#quickRatio').value,
+    currentRatio: document.querySelector('#currentRatio').value,
+    interestCoverage: document.querySelector('#interestCoverage').value,
+    revCagr3y: document.querySelector('#revCagr3y').value,
+    revCagr5y: document.querySelector('#revCagr5y').value,
+    epsCagr3y: document.querySelector('#epsCagr3y').value,
+    epsCagr5y: document.querySelector('#epsCagr5y').value,
+    fcfGrowth: document.querySelector('#fcfGrowth').value,
   };
 }
 
@@ -173,7 +220,7 @@ function renderBreadth() {
     + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}Snapshot ${summaryAsOf || 'today'} · ${b.total} companies</span>`;
 }
 function computeCoverage(stocks) {
-  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum'];
+  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum', 'evNum', 'psNum', 'pfcfNum', 'fcfYieldNum', 'pegNum', 'roaNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'quickRatioNum', 'currentRatioNum', 'interestCoverageNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfTtmNum', 'netDebtNum'];
   const out = {};
   for (const field of fields) out[field] = stocks.reduce((n, s) => n + (s[field] != null ? 1 : 0), 0);
   return out;
@@ -190,6 +237,22 @@ const MISSING_GROUPS = [
   { key: 'insiderOwn', field: 'insiderPct', active: f => f.insiderOwn !== 'any', reset: { insiderOwn: 'any' }, needsOwnership: true },
   { key: 'roce', field: 'roceNum', active: f => f.roce !== 'any', reset: { roce: 'any' } },
   { key: 'debt', field: 'debtNum', active: f => f.debt !== 'any', reset: { debt: 'any' } },
+  { key: 'peg', field: 'pegNum', active: f => f.peg !== 'any', reset: { peg: 'any' } },
+  { key: 'ps', field: 'psNum', active: f => f.ps !== 'any', reset: { ps: 'any' } },
+  { key: 'pfcf', field: 'pfcfNum', active: f => f.pfcf !== 'any', reset: { pfcf: 'any' } },
+  { key: 'fcfYield', field: 'fcfYieldNum', active: f => f.fcfYield !== 'any', reset: { fcfYield: 'any' } },
+  { key: 'roa', field: 'roaNum', active: f => f.roa !== 'any', reset: { roa: 'any' } },
+  { key: 'grossMargin', field: 'grossMarginNum', active: f => f.grossMargin !== 'any', reset: { grossMargin: 'any' } },
+  { key: 'opMargin', field: 'opMarginNum', active: f => f.opMargin !== 'any', reset: { opMargin: 'any' } },
+  { key: 'netMargin', field: 'netMarginNum', active: f => f.netMargin !== 'any', reset: { netMargin: 'any' } },
+  { key: 'quickRatio', field: 'quickRatioNum', active: f => f.quickRatio !== 'any', reset: { quickRatio: 'any' } },
+  { key: 'currentRatio', field: 'currentRatioNum', active: f => f.currentRatio !== 'any', reset: { currentRatio: 'any' } },
+  { key: 'interestCoverage', field: 'interestCoverageNum', active: f => f.interestCoverage !== 'any', reset: { interestCoverage: 'any' } },
+  { key: 'revCagr3y', field: 'revCagr3yNum', active: f => f.revCagr3y !== 'any', reset: { revCagr3y: 'any' } },
+  { key: 'revCagr5y', field: 'revCagr5yNum', active: f => f.revCagr5y !== 'any', reset: { revCagr5y: 'any' } },
+  { key: 'epsCagr3y', field: 'epsCagr3yNum', active: f => f.epsCagr3y !== 'any', reset: { epsCagr3y: 'any' } },
+  { key: 'epsCagr5y', field: 'epsCagr5yNum', active: f => f.epsCagr5y !== 'any', reset: { epsCagr5y: 'any' } },
+  { key: 'fcfGrowth', field: 'fcfGrowthNum', active: f => f.fcfGrowth !== 'any', reset: { fcfGrowth: 'any' } },
 ];
 
 function missingFilterCounts(stocks, filters) {
@@ -328,6 +391,7 @@ function passesFilters(stock, filters) {
   // A row missing the value a filter needs is excluded, never guessed.
   if (filters.cap === 'large' && !(stock.capNum != null && stock.capNum >= 10e9)) return false;
   if (filters.cap === 'mid' && !(stock.capNum != null && stock.capNum >= 2e9 && stock.capNum < 10e9)) return false;
+  if (filters.cap === 'small' && !(stock.capNum != null && stock.capNum < 2e9)) return false;
   if (filters.roe === '15' && !(stock.roeNum != null && stock.roeNum > 0.15)) return false;
   if (filters.roe === '25' && !(stock.roeNum != null && stock.roeNum > 0.25)) return false;
   if (filters.growth === '10' && !(stock.growthNum != null && stock.growthNum > 0.10)) return false;
@@ -348,6 +412,40 @@ function passesFilters(stock, filters) {
   if (filters.score === '70' && !(stock.scoreNum != null && stock.scoreNum >= 70)) return false;
   if (filters.score === '80' && !(stock.scoreNum != null && stock.scoreNum >= 80)) return false;
   if (filters.score === '90' && !(stock.scoreNum != null && stock.scoreNum >= 90)) return false;
+  // Phase 2 batch 2b: valuation, profitability, health and growth filters.
+  // Same rule as every other filter: a missing value excludes, never guesses.
+  if (filters.peg === '1' && !(stock.pegNum != null && stock.pegNum < 1)) return false;
+  if (filters.peg === '2' && !(stock.pegNum != null && stock.pegNum < 2)) return false;
+  if (filters.ps === '2' && !(stock.psNum != null && stock.psNum < 2)) return false;
+  if (filters.ps === '5' && !(stock.psNum != null && stock.psNum < 5)) return false;
+  if (filters.pfcf === '15' && !(stock.pfcfNum != null && stock.pfcfNum < 15)) return false;
+  if (filters.pfcf === '25' && !(stock.pfcfNum != null && stock.pfcfNum < 25)) return false;
+  if (filters.fcfYield === '3' && !(stock.fcfYieldNum != null && stock.fcfYieldNum > 0.03)) return false;
+  if (filters.fcfYield === '5' && !(stock.fcfYieldNum != null && stock.fcfYieldNum > 0.05)) return false;
+  if (filters.roa === '10' && !(stock.roaNum != null && stock.roaNum > 0.10)) return false;
+  if (filters.roa === '15' && !(stock.roaNum != null && stock.roaNum > 0.15)) return false;
+  if (filters.grossMargin === '40' && !(stock.grossMarginNum != null && stock.grossMarginNum > 0.40)) return false;
+  if (filters.grossMargin === '60' && !(stock.grossMarginNum != null && stock.grossMarginNum > 0.60)) return false;
+  if (filters.opMargin === '15' && !(stock.opMarginNum != null && stock.opMarginNum > 0.15)) return false;
+  if (filters.opMargin === '25' && !(stock.opMarginNum != null && stock.opMarginNum > 0.25)) return false;
+  if (filters.netMargin === '10' && !(stock.netMarginNum != null && stock.netMarginNum > 0.10)) return false;
+  if (filters.netMargin === '20' && !(stock.netMarginNum != null && stock.netMarginNum > 0.20)) return false;
+  if (filters.quickRatio === '1' && !(stock.quickRatioNum != null && stock.quickRatioNum > 1)) return false;
+  if (filters.quickRatio === '1.5' && !(stock.quickRatioNum != null && stock.quickRatioNum > 1.5)) return false;
+  if (filters.currentRatio === '1.5' && !(stock.currentRatioNum != null && stock.currentRatioNum > 1.5)) return false;
+  if (filters.currentRatio === '2' && !(stock.currentRatioNum != null && stock.currentRatioNum > 2)) return false;
+  if (filters.interestCoverage === '3' && !(stock.interestCoverageNum != null && stock.interestCoverageNum > 3)) return false;
+  if (filters.interestCoverage === '5' && !(stock.interestCoverageNum != null && stock.interestCoverageNum > 5)) return false;
+  if (filters.revCagr3y === '10' && !(stock.revCagr3yNum != null && stock.revCagr3yNum > 0.10)) return false;
+  if (filters.revCagr3y === '20' && !(stock.revCagr3yNum != null && stock.revCagr3yNum > 0.20)) return false;
+  if (filters.revCagr5y === '10' && !(stock.revCagr5yNum != null && stock.revCagr5yNum > 0.10)) return false;
+  if (filters.revCagr5y === '15' && !(stock.revCagr5yNum != null && stock.revCagr5yNum > 0.15)) return false;
+  if (filters.epsCagr3y === '10' && !(stock.epsCagr3yNum != null && stock.epsCagr3yNum > 0.10)) return false;
+  if (filters.epsCagr3y === '20' && !(stock.epsCagr3yNum != null && stock.epsCagr3yNum > 0.20)) return false;
+  if (filters.epsCagr5y === '10' && !(stock.epsCagr5yNum != null && stock.epsCagr5yNum > 0.10)) return false;
+  if (filters.epsCagr5y === '15' && !(stock.epsCagr5yNum != null && stock.epsCagr5yNum > 0.15)) return false;
+  if (filters.fcfGrowth === '10' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.10)) return false;
+  if (filters.fcfGrowth === '20' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.20)) return false;
   if (ownershipLoaded) {
     if (filters.instOwn === '50' && !(stock.instPct != null && stock.instPct >= 0.5)) return false;
     if (filters.instOwn === '70' && !(stock.instPct != null && stock.instPct >= 0.7)) return false;
@@ -387,6 +485,7 @@ function renderPills(filters) {
   const pills = [];
   if (filters.cap === 'large') pills.push(['cap', 'Market cap: Large']);
   if (filters.cap === 'mid') pills.push(['cap', 'Market cap: Mid']);
+  if (filters.cap === 'small') pills.push(['cap', 'Market cap: Small']);
   if (filters.roe === '15') pills.push(['roe', 'ROE: > 15%']);
   if (filters.roe === '25') pills.push(['roe', 'ROE: > 25%']);
   if (filters.growth === '10') pills.push(['growth', 'Revenue growth: > 10%']);
@@ -412,6 +511,38 @@ function renderPills(filters) {
   if (filters.score === '70') pills.push(['score', 'Score: 70+']);
   if (filters.score === '80') pills.push(['score', 'Score: 80+']);
   if (filters.score === '90') pills.push(['score', 'Score: 90+']);
+  if (filters.peg === '1') pills.push(['peg', 'PEG: < 1']);
+  if (filters.peg === '2') pills.push(['peg', 'PEG: < 2']);
+  if (filters.ps === '2') pills.push(['ps', 'P/S: < 2']);
+  if (filters.ps === '5') pills.push(['ps', 'P/S: < 5']);
+  if (filters.pfcf === '15') pills.push(['pfcf', 'P/FCF: < 15']);
+  if (filters.pfcf === '25') pills.push(['pfcf', 'P/FCF: < 25']);
+  if (filters.fcfYield === '3') pills.push(['fcfYield', 'FCF yield: > 3%']);
+  if (filters.fcfYield === '5') pills.push(['fcfYield', 'FCF yield: > 5%']);
+  if (filters.roa === '10') pills.push(['roa', 'ROA: > 10%']);
+  if (filters.roa === '15') pills.push(['roa', 'ROA: > 15%']);
+  if (filters.grossMargin === '40') pills.push(['grossMargin', 'Gross margin: > 40%']);
+  if (filters.grossMargin === '60') pills.push(['grossMargin', 'Gross margin: > 60%']);
+  if (filters.opMargin === '15') pills.push(['opMargin', 'Operating margin: > 15%']);
+  if (filters.opMargin === '25') pills.push(['opMargin', 'Operating margin: > 25%']);
+  if (filters.netMargin === '10') pills.push(['netMargin', 'Net margin: > 10%']);
+  if (filters.netMargin === '20') pills.push(['netMargin', 'Net margin: > 20%']);
+  if (filters.quickRatio === '1') pills.push(['quickRatio', 'Quick ratio: > 1']);
+  if (filters.quickRatio === '1.5') pills.push(['quickRatio', 'Quick ratio: > 1.5']);
+  if (filters.currentRatio === '1.5') pills.push(['currentRatio', 'Current ratio: > 1.5']);
+  if (filters.currentRatio === '2') pills.push(['currentRatio', 'Current ratio: > 2']);
+  if (filters.interestCoverage === '3') pills.push(['interestCoverage', 'Interest coverage: > 3x']);
+  if (filters.interestCoverage === '5') pills.push(['interestCoverage', 'Interest coverage: > 5x']);
+  if (filters.revCagr3y === '10') pills.push(['revCagr3y', 'Revenue CAGR 3Y: > 10%']);
+  if (filters.revCagr3y === '20') pills.push(['revCagr3y', 'Revenue CAGR 3Y: > 20%']);
+  if (filters.revCagr5y === '10') pills.push(['revCagr5y', 'Revenue CAGR 5Y: > 10%']);
+  if (filters.revCagr5y === '15') pills.push(['revCagr5y', 'Revenue CAGR 5Y: > 15%']);
+  if (filters.epsCagr3y === '10') pills.push(['epsCagr3y', 'EPS CAGR 3Y: > 10%']);
+  if (filters.epsCagr3y === '20') pills.push(['epsCagr3y', 'EPS CAGR 3Y: > 20%']);
+  if (filters.epsCagr5y === '10') pills.push(['epsCagr5y', 'EPS CAGR 5Y: > 10%']);
+  if (filters.epsCagr5y === '15') pills.push(['epsCagr5y', 'EPS CAGR 5Y: > 15%']);
+  if (filters.fcfGrowth === '10') pills.push(['fcfGrowth', 'FCF growth: > 10%']);
+  if (filters.fcfGrowth === '20') pills.push(['fcfGrowth', 'FCF growth: > 20%']);
   list.innerHTML = pills.map(([key, label]) =>
     `<button class="active-filter" data-clear-filter="${key}">${label} <i data-lucide="x"></i></button>`).join('');
   lucide.createIcons();
@@ -428,6 +559,13 @@ async function loadUniverse() {
       capNum: null, peNum: null, roeNum: null, growthNum: null, priceNum: null, changeNum: null,
       divYieldNum: null, roceNum: null, debtNum: null, epsNum: null, bvNum: null, instPct: null, insiderPct: null,
       scoreNum: null, scoreConfidence: null, factorScores: null, scoreInputs: '',
+      evNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roaNum: null,
+      grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null,
+      interestCoverageNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null,
+      fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null,
+      ev: '—', ps: '—', pfcf: '—', fcfYield: '—', peg: '—', roa: '—', grossMargin: '—', opMargin: '—',
+      netMargin: '—', quickRatio: '—', currentRatio: '—', interestCoverage: '—', revCagr3y: '—', revCagr5y: '—',
+      epsCagr3y: '—', epsCagr5y: '—', fcfGrowth: '—', fcfTtm: '—', netDebt: '—',
     }));
     stocksLoaded = true;
     currentPage = 1;
@@ -453,6 +591,65 @@ function filteredSortedStocks() {
 
 function visibleStocks() {
   return filteredSortedStocks();
+}
+
+// --- CSV export (Phase 2): the full filtered result set, not just the
+// visible page, as raw numbers (empty where a value is missing). Pure.
+const CSV_COLUMNS = [
+  ['ticker', 'Ticker'], ['name', 'Name'], ['sector', 'Sector'],
+  ['priceNum', 'Price'], ['changeNum', '1D change %'], ['capNum', 'Market cap'],
+  ['evNum', 'Enterprise value'], ['peNum', 'P/E'], ['psNum', 'P/S'], ['pfcfNum', 'P/FCF'],
+  ['fcfYieldNum', 'FCF yield'], ['pegNum', 'PEG'], ['roeNum', 'ROE'], ['roaNum', 'ROA'],
+  ['growthNum', 'Revenue growth'], ['revCagr3yNum', 'Revenue CAGR 3Y'], ['revCagr5yNum', 'Revenue CAGR 5Y'],
+  ['epsCagr3yNum', 'EPS CAGR 3Y'], ['epsCagr5yNum', 'EPS CAGR 5Y'], ['fcfGrowthNum', 'FCF growth'],
+  ['fcfTtmNum', 'FCF (TTM)'], ['netDebtNum', 'Net debt'], ['roceNum', 'ROCE'], ['debtNum', 'Debt / equity'],
+  ['grossMarginNum', 'Gross margin'], ['opMarginNum', 'Operating margin'], ['netMarginNum', 'Net margin'],
+  ['quickRatioNum', 'Quick ratio'], ['currentRatioNum', 'Current ratio'],
+  ['interestCoverageNum', 'Interest coverage'], ['divYieldNum', 'Dividend yield'],
+  ['instPct', 'Institutional ownership'], ['insiderPct', 'Insider ownership'], ['scoreNum', 'Score'],
+];
+function csvCell(value) {
+  if (value == null) return '';
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+function rowsToCsv(rows) {
+  const header = CSV_COLUMNS.map(([, label]) => csvCell(label)).join(',');
+  const lines = rows.map(row => CSV_COLUMNS.map(([key]) => csvCell(row[key])).join(','));
+  return [header, ...lines].join('\n');
+}
+function exportResultsCsv() {
+  const rows = filteredSortedStocks();
+  const blob = new Blob([rowsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `northstar-screen-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to CSV.`);
+}
+
+// --- Predefined screens (Phase 2): only combinations the summary data
+// supports honestly. Three more were considered and left out on purpose:
+// improving margins (no prior-period margins in the summary), insider
+// buying (holdings only, no transaction feed) and institutional
+// accumulation (needs a second 13F quarter; Q3 2026 is still pending).
+// A preset resets every other filter to its neutral value, so applying
+// one always means exactly what its description says.
+const PRESET_SCREENS = [
+  { id: 'high-growth', name: 'High growth', description: 'Revenue growth over 20%, revenue CAGR 3Y over 20%, EPS CAGR 3Y over 10%.', filters: { growth: '20', revCagr3y: '20', epsCagr3y: '10' }, sort: 'growth-desc' },
+  { id: 'undervalued-growth', name: 'Undervalued growth', description: 'PEG under 1, revenue growth over 10%, ROE over 15%.', filters: { peg: '1', growth: '10', roe: '15' }, sort: 'peg-asc' },
+  { id: 'quality-compounders', name: 'High-quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' }, sort: 'roe-desc' },
+  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' }, sort: 'cap-desc' },
+  { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' }, sort: 'fcfYield-desc' },
+  { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' }, sort: 'debt-asc' },
+];
+const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any' };
+function applyPreset(preset) {
+  applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: preset.sort, sector: 'all', query: '' });
 }
 
 function currentPageStocks() {
@@ -495,14 +692,14 @@ function renderRows() {
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}${cell('ev', escapeHtml(s.ev))}${cell('ps', escapeHtml(s.ps))}${cell('pfcf', escapeHtml(s.pfcf))}${cell('fcfYield', escapeHtml(s.fcfYield))}${cell('peg', escapeHtml(s.peg))}${cell('roa', escapeHtml(s.roa))}${cell('grossMargin', escapeHtml(s.grossMargin))}${cell('opMargin', escapeHtml(s.opMargin))}${cell('netMargin', escapeHtml(s.netMargin))}${cell('quickRatio', escapeHtml(s.quickRatio))}${cell('currentRatio', escapeHtml(s.currentRatio))}${cell('interestCoverage', escapeHtml(s.interestCoverage))}${cell('revCagr3y', escapeHtml(s.revCagr3y))}${cell('revCagr5y', escapeHtml(s.revCagr5y))}${cell('epsCagr3y', escapeHtml(s.epsCagr3y))}${cell('epsCagr5y', escapeHtml(s.epsCagr5y))}${cell('fcfGrowth', escapeHtml(s.fcfGrowth))}${cell('fcfTtm', escapeHtml(s.fcfTtm))}${cell('netDebt', escapeHtml(s.netDebt))}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
   const missingNote = document.querySelector('#missingDataNote');
   if (missingNote) {
     if (summaryLoaded) {
       const counts = missingFilterCounts(stocks, filters);
-      const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity' };
+      const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity', peg: 'PEG', ps: 'P/S', pfcf: 'P/FCF', fcfYield: 'FCF yield', roa: 'ROA', grossMargin: 'gross margin', opMargin: 'operating margin', netMargin: 'net margin', quickRatio: 'quick ratio', currentRatio: 'current ratio', interestCoverage: 'interest coverage', revCagr3y: 'revenue CAGR 3Y', revCagr5y: 'revenue CAGR 5Y', epsCagr3y: 'EPS CAGR 3Y', epsCagr5y: 'EPS CAGR 5Y', fcfGrowth: 'FCF growth' };
       const parts = Object.entries(counts).map(([key, n]) => `${n} lack ${labels[key]}`);
       if (parts.length) {
         missingNote.hidden = false;
@@ -895,14 +1092,18 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score']];
-let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.map(([key]) => key)));
+const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt']];
+// Batch-2b metric columns are opt-in: they stay hidden until the user
+// turns them on in Configure columns, so the table does not widen for
+// everyone the day the metrics land.
+const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt']);
+let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.filter(([key]) => !OPT_IN_COLS.has(key)).map(([key]) => key)));
 // A new column shows by default; a column the user hides stays hidden.
 // The seen set tells the two apart, so a hidden column is never re-added.
 const seenCols = new Set(lsGet(LS_KEYS.columnsSeen, []));
 let seenUpdated = false;
 for (const [key] of COLS) {
-  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; visibleCols.add(key); }
+  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; if (!OPT_IN_COLS.has(key)) visibleCols.add(key); }
 }
 if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
@@ -950,14 +1151,28 @@ popoverEl.addEventListener('click', event => {
 let peTimer = null;
 ['#peMin', '#peMax'].forEach(selector => {
   document.querySelector(selector).addEventListener('input', () => { clearTimeout(peTimer); peTimer = setTimeout(refilter, 300); });
-  document.querySelector(selector).addEventListener('change', refilter);
+  document.querySelector(selector).addEventListener('change', () => { resetPresetSelect(); refilter(); });
 });
-['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn'].forEach(selector => {
+['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn', '#roce', '#debt', '#score', '#peg', '#ps', '#pfcf', '#fcfYield', '#roa', '#grossMargin', '#opMargin', '#netMargin', '#quickRatio', '#currentRatio', '#interestCoverage', '#revCagr3y', '#revCagr5y', '#epsCagr3y', '#epsCagr5y', '#fcfGrowth'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', () => {
     if ((selector === '#instOwn' || selector === '#insiderOwn') && document.querySelector(selector).value !== 'any') loadOwnership();
+    resetPresetSelect();
     refilter();
   });
 });
+
+// --- CSV export + predefined screens (Phase 2 batch 2b) ---
+document.querySelector('#exportCsvBtn').addEventListener('click', exportResultsCsv);
+const presetSelect = document.querySelector('#presetScreen');
+function resetPresetSelect() { if (presetSelect) presetSelect.value = 'custom'; }
+if (presetSelect) {
+  presetSelect.addEventListener('change', () => {
+    const preset = PRESET_SCREENS.find(p => p.id === presetSelect.value);
+    if (!preset) return;
+    applyPreset(preset);
+    showToast(`Applied screen "${preset.name}".`);
+  });
+}
 document.querySelector('#applyFiltersBtn').addEventListener('click', () => {
   refilter();
   const count = filteredSortedStocks().length;
@@ -1012,18 +1227,38 @@ async function loadOwnership() {
 // --- Saved screens: store the current filter/sort/sector/search state ---
 function currentScreenState() {
   const f = activeFilters();
-  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
+  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
 }
 function applyScreenState(state) {
-  document.querySelector('#marketCap').value = state.cap || 'all';
-  document.querySelector('#roe').value = state.roe || 'all';
-  document.querySelector('#growth').value = state.growth || 'any';
+  const set = (selector, value, fallback) => { const el = document.querySelector(selector); if (el) el.value = value != null && value !== '' ? value : fallback; };
+  set('#marketCap', state.cap, 'all');
+  set('#roe', state.roe, 'all');
+  set('#growth', state.growth, 'any');
   document.querySelector('#peMin').value = state.peMin != null ? state.peMin : '';
   document.querySelector('#peMax').value = state.peMax != null ? state.peMax : '';
-  document.querySelector('#techMove').value = state.tech || 'any';
-  document.querySelector('#divYield').value = state.divYield || 'any';
-  document.querySelector('#instOwn').value = state.instOwn || 'any';
-  document.querySelector('#insiderOwn').value = state.insiderOwn || 'any';
+  set('#techMove', state.tech, 'any');
+  set('#divYield', state.divYield, 'any');
+  set('#instOwn', state.instOwn, 'any');
+  set('#insiderOwn', state.insiderOwn, 'any');
+  set('#roce', state.roce, 'any');
+  set('#debt', state.debt, 'any');
+  set('#score', state.score, 'any');
+  set('#peg', state.peg, 'any');
+  set('#ps', state.ps, 'any');
+  set('#pfcf', state.pfcf, 'any');
+  set('#fcfYield', state.fcfYield, 'any');
+  set('#roa', state.roa, 'any');
+  set('#grossMargin', state.grossMargin, 'any');
+  set('#opMargin', state.opMargin, 'any');
+  set('#netMargin', state.netMargin, 'any');
+  set('#quickRatio', state.quickRatio, 'any');
+  set('#currentRatio', state.currentRatio, 'any');
+  set('#interestCoverage', state.interestCoverage, 'any');
+  set('#revCagr3y', state.revCagr3y, 'any');
+  set('#revCagr5y', state.revCagr5y, 'any');
+  set('#epsCagr3y', state.epsCagr3y, 'any');
+  set('#epsCagr5y', state.epsCagr5y, 'any');
+  set('#fcfGrowth', state.fcfGrowth, 'any');
   if (state.instOwn && state.instOwn !== 'any') loadOwnership();
   activeSector = state.sector || 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === activeSector));
@@ -1038,7 +1273,7 @@ function savedScreens() { return lsGet(LS_KEYS.screens, []); }
 document.querySelector('#saveScreenBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
   const screens = savedScreens();
-  openPopover(`<h3>Save screen</h3><p class="popover-note">Saves the current filters, sort, sector and search on this device.</p><div class="popover-row"><input id="screenNameInput" placeholder="Screen name" autocomplete="off" /><button class="button button-dark" id="saveScreenConfirm">Save</button></div>${screens.length ? `<div class="popover-list">${screens.map((s, i) => `<div class="popover-item"><button class="popover-apply" data-apply-screen="${i}">${escapeHtml(s.name)}</button><button class="popover-delete" data-delete-screen="${i}" aria-label="Delete ${escapeHtml(s.name)}">×</button></div>`).join('')}</div>` : '<p class="popover-note">No saved screens yet.</p>'}<button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Save screen</h3><p class="popover-note">Saves the current filters, sort, sector and search on this device.</p><div class="popover-row"><input id="screenNameInput" placeholder="Screen name" autocomplete="off" /><button class="button button-dark" id="saveScreenConfirm">Save</button></div>${screens.length ? `<div class="popover-list">${screens.map((s, i) => `<div class="popover-item"><button class="popover-apply" data-apply-screen="${i}">${escapeHtml(s.name)}</button><button class="popover-duplicate" data-duplicate-screen="${i}" aria-label="Duplicate ${escapeHtml(s.name)}" title="Duplicate"><i data-lucide="copy"></i></button><button class="popover-delete" data-delete-screen="${i}" aria-label="Delete ${escapeHtml(s.name)}">×</button></div>`).join('')}</div>` : '<p class="popover-note">No saved screens yet.</p>'}<button class="button button-quiet full" data-close-popover>Close</button>`);
   document.querySelector('#saveScreenConfirm').addEventListener('click', () => {
     const name = (document.querySelector('#screenNameInput').value || '').trim() || `Screen ${screens.length + 1}`;
     const next = [...screens, { name, state: currentScreenState(), savedAt: Date.now() }];
@@ -1052,6 +1287,8 @@ popoverEl.addEventListener('click', event => {
   if (apply) { const screen = savedScreens()[Number(apply.dataset.applyScreen)]; if (screen) { applyScreenState(screen.state); showToast(`Applied screen "${screen.name}".`); } closePopover(); return; }
   const del = event.target.closest('[data-delete-screen]');
   if (del) { const next = savedScreens().filter((_, i) => i !== Number(del.dataset.deleteScreen)); lsSet(LS_KEYS.screens, next); showToast('Screen deleted.'); closePopover(); return; }
+  const dup = event.target.closest('[data-duplicate-screen]');
+  if (dup) { const list = savedScreens(); const source = list[Number(dup.dataset.duplicateScreen)]; if (source) { const copy = { name: `${source.name} copy`, state: { ...source.state }, savedAt: Date.now() }; list.splice(Number(dup.dataset.duplicateScreen) + 1, 0, copy); lsSet(LS_KEYS.screens, list); showToast(`Duplicated as "${copy.name}".`); } closePopover(); return; }
   if (event.target.closest('[data-close-popover]')) closePopover();
   const delAlert = event.target.closest('[data-delete-alert]');
   if (delAlert) { const next = loadAlerts().filter(a => a.id !== delAlert.dataset.deleteAlert); lsSet(LS_KEYS.alerts, next); updateNotificationsBadge(); showToast('Alert deleted.'); closePopover(); return; }
