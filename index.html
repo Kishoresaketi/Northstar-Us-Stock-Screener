@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <!-- Lucide icons, vendored locally (v1.84.0) — NS-06: no mutable @latest CDN tag -->
     <script src="vendor/lucide.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=2" />
+    <link rel="stylesheet" href="styles.css?v=3" />
     <link rel="stylesheet" href="search.css?v=2" />
     <link rel="stylesheet" href="profile.css?v=3" />
     <link rel="stylesheet" href="fixes.css?v=2" />
@@ -31,7 +31,7 @@
     <div class="stock-search" id="stockSearch" hidden>
       <form id="stockSearchForm"><i data-lucide="search"></i><input id="stockSearchInput" autocomplete="off" placeholder="Search ticker or company (e.g. VST)" /><button class="icon-button" type="button" id="closeSearch" aria-label="Close search"><i data-lucide="x"></i></button></form>
       <div class="search-results" id="searchResults" hidden></div>
-      <p id="searchMessage">Search any company in the S&amp;P 500 or Nasdaq-100, or enter a US ticker.</p>
+      <p id="searchMessage">Search any listed US company, or enter a US ticker.</p>
     </div>
 
     <main id="homeView">
@@ -70,8 +70,8 @@
       <footer class="home-footer">
         <div class="home-footer-brand"><span class="brand-mark">N</span> northstar</div>
         <p>Stock analysis and screening tool</p>
-        <nav class="home-footer-links"><a href="#screener" id="homeFooterScreener">Screener</a><a href="#watchlists" id="homeFooterWatchlists">Watchlists</a><a href="#discover" id="homeFooterDiscover">Discover</a></nav>
-        <p class="home-data-note">S&amp;P 500 + Nasdaq-100 · Data from SEC filings · Prices delayed · Yahoo Finance</p>
+        <nav class="home-footer-links"><a href="#screener" id="homeFooterScreener">Screener</a><a href="#watchlists" id="homeFooterWatchlists">Watchlists</a><a href="#portfolio" id="homeFooterPortfolio">Portfolio</a><a href="#discover" id="homeFooterDiscover">Discover</a></nav>
+        <p class="home-data-note">All listed US stocks · Data from SEC filings · Prices delayed · Yahoo Finance</p>
       </footer>
     </main>
     <main id="screenerMain" hidden>
@@ -98,7 +98,7 @@
       <div class="breadth-strip" id="breadthStrip"><span class="breadth-label">Breadth today</span><span>Breadth loads with the data.</span></div>
 
       <section class="screen-shell" id="screener">
-        <aside class="filters-panel">
+        <aside class="filters-panel" id="filtersPanel">
           <div class="panel-title"><span>Filters</span><button id="resetFilters">Reset all</button></div>
           <div class="filter-search"><i data-lucide="search"></i><input id="filterSearch" placeholder="Search filters" /></div>
           <div class="active-filter-list" id="activeFilterList">
@@ -122,7 +122,7 @@
             </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Technical indicators <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Price move today <select id="techMove"><option value="any" selected>Any</option><option value="gainers">Gainers (up today)</option><option value="losers">Losers (down today)</option><option value="big">Big movers (3% or more)</option></select></label>
-              <p class="filter-note">Uses today's price change for all 517 companies. RSI and moving averages are not computed in this build, so there is no filter for them.</p>
+              <p class="filter-note" id="techMoveNote">Uses today's price change for all 5,530 companies. RSI and moving averages are not computed in this build, so there is no filter for them.</p>
             </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Dividends <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Dividend yield <select id="divYield" disabled><option value="any" selected>Any</option><option value="2">Over 2%</option><option value="4">Over 4%</option></select></label>
@@ -142,7 +142,7 @@
         <section class="results-panel">
             <div class="results-header">
             <div><p class="results-label">SCREEN RESULTS</p><h2><span id="resultCount">247</span> companies</h2></div>
-            <div class="results-tools"><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns"><i data-lucide="columns-3"></i></button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option><option value="roce-desc">ROCE ↓</option><option value="roce-asc">ROCE ↑</option><option value="debt-desc">Debt / equity ↓</option><option value="debt-asc">Debt / equity ↑</option><option value="score-desc">Score ↓</option><option value="score-asc">Score ↑</option></select></label></div>
+            <div class="results-tools"><button class="button button-quiet mobile-filters-btn" id="mobileFiltersBtn" type="button" aria-expanded="false" aria-controls="filtersPanel"><i data-lucide="sliders-horizontal"></i> Filters</button><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns"><i data-lucide="columns-3"></i></button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option><option value="roce-desc">ROCE ↓</option><option value="roce-asc">ROCE ↑</option><option value="debt-desc">Debt / equity ↓</option><option value="debt-asc">Debt / equity ↑</option><option value="score-desc">Score ↓</option><option value="score-asc">Score ↑</option></select></label></div>
           </div>
             <p class="filter-note" id="missingDataNote" hidden></p>
             <div class="company-search"><i data-lucide="search"></i><input id="companySearch" autocomplete="off" placeholder="Find a company — type a name or ticker" aria-label="Find a company" /><button class="icon-button" type="button" id="clearCompanySearch" aria-label="Clear search" hidden><i data-lucide="x"></i></button></div>
@@ -201,7 +201,7 @@
         <div>
           <p class="eyebrow">FROM TODAY'S DATA</p>
           <h1>Discover</h1>
-          <p class="subtitle">Biggest movers, strongest profitability and fastest growth across the 517-company universe.</p>
+          <p class="subtitle" id="discoverSubtitle">Biggest movers, strongest profitability and fastest growth across the 5,530-company universe.</p>
         </div>
       </section>
       <section class="view-shell"><div class="discover-grid" id="discoverGrid"></div></section>
@@ -237,17 +237,12 @@
       </div>
     </main>
 
-    <aside class="detail-drawer" id="detailDrawer" aria-hidden="true">
-      <button class="drawer-close icon-button" id="closeDrawer" aria-label="Close details"><i data-lucide="x"></i></button>
-      <p class="eyebrow">Company snapshot</p><div class="detail-company"><span class="company-icon detail-icon" id="detailInitial">A</span><div><h2 id="detailName">Apple Inc.</h2><p id="detailTicker">AAPL · Technology</p></div></div>
-      <div class="detail-price"><strong id="detailPrice">$221.27</strong><span class="positive" id="detailChange">+1.14%</span></div>
-      <div class="mini-chart"><svg viewBox="0 0 420 110" preserveAspectRatio="none"><path d="M0,84 C20,75 30,94 48,78 S75,70 92,76 S120,40 138,53 S165,64 182,42 S212,36 226,47 S251,28 267,39 S292,58 307,47 S335,30 351,36 S380,13 420,20" fill="none" stroke="currentColor" stroke-width="3" /></svg><span>1 year</span></div>
-      <div class="metric-grid"><div><span>Market cap</span><strong id="detailCap">$3.39T</strong></div><div><span>P/E ratio</span><strong id="detailPE">34.2</strong></div><div><span>ROE</span><strong id="detailROE">147.9%</strong></div><div><span>Revenue growth</span><strong id="detailGrowth">2.6%</strong></div></div>
-      <button class="button button-dark full" id="openProfileBtn">Open company profile <i data-lucide="arrow-up-right"></i></button>
-    </aside>
+    <nav class="mobile-nav" aria-label="Primary navigation">
+      <button type="button" data-view="home" class="active"><i data-lucide="home"></i><span>Home</span></button><button type="button" data-view="screener"><i data-lucide="layout-grid"></i><span>Screener</span></button><button type="button" data-view="watchlists"><i data-lucide="star"></i><span>Watchlists</span></button><button type="button" data-view="portfolio"><i data-lucide="briefcase"></i><span>Portfolio</span></button><button type="button" data-view="discover"><i data-lucide="compass"></i><span>Discover</span></button>
+    </nav>
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js"></script><script src="app.js?v=5"></script><script src="dcf.js"></script><script src="profile.js?v=14"></script>
+    <script src="api-client.js"></script><script src="app.js?v=6"></script><script src="dcf.js"></script><script src="profile.js?v=15"></script>
   </body>
 </html>

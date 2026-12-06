@@ -63,7 +63,7 @@ global.document = {
 globalThis.lucide = { createIcons() {} };
 
 const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
-  'fmtDollars', 'fmtDays', 'table', 'emptyTable', 'halfYearly',
+  'fmtDollars', 'fmtDays', 'escapeHtml', 'table', 'emptyTable', 'halfYearly',
   'halfYearlyRatios', 'ttmFor', 'growthFor', 'profitRowsFor',
   'renderProfit', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
   'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',

@@ -8,8 +8,8 @@ profile view with price history.
 
 The app runs in two places:
 
-- **GitHub Pages (static):** https://kishoresaketi.github.io/Northstar-Us-Stock-Screener/ . The full 517-ticker dataset is built into the site, so the screener, profiles and 13F shareholding all work from stored data.
-- **Vercel (live API):** https://northstarusstockscreener.vercel.app/ . The same app with a live API, so search finds any US ticker, not just the 517. Shareholding and a few other built datasets still only cover the 517 there.
+- **GitHub Pages (static):** https://kishoresaketi.github.io/Northstar-Us-Stock-Screener/ . The full 5,530-ticker dataset is built into the site, so the screener, profiles and 13F shareholding all work from stored data.
+- **Vercel (live API):** https://northstarusstockscreener.vercel.app/ . The same app with a live API, so search finds any US ticker, not just the 5,530. Shareholding and a few other built datasets still only cover the 517 index members there.
 
 ## What the app does now
 
@@ -44,12 +44,15 @@ The app runs in two places:
 
 ## Universe
 
-The screener covers the **S&P 500 + Nasdaq-100 — 517 unique tickers**
-(snapshot in `scripts/universe/`, fetched by
-`scripts/universe/fetch_universe.py` from the datasets S&P 500 CSV and the
-Wikipedia Nasdaq-100 list). Every one of them gets the full profile: price
+The screener covers **all listed US common stocks — 5,530 unique tickers**
+(snapshot in `scripts/universe/all_listed.json`, fetched by
+`scripts/universe/fetch_universe.py` from the NASDAQ Trader symbol
+directory). Every one of them gets the full profile: price
 history in all seven ranges, peer comparison, quarterly results, ten years of
-financials and ratios, and data-driven pros & cons.
+financials and ratios, and data-driven pros & cons. Peer comparison is
+fullest for the 517 S&P 500 + Nasdaq-100 members, whose sector and
+sub-industry are known; other tickers get peers only where sector data
+exists.
 
 ## Live data
 
@@ -71,8 +74,8 @@ from the company's own 10-K and 10-Q filings:
   quarters), profit & loss, balance sheet, cash flow, and ratios for the last
   ten reported financial years, all from the filings. The P&L also shows
   **advertising expense** (us-gaap AdvertisingExpense from the 10-K) and the
-  ratios table shows **ad spend / revenue**, for the 165 of 517 tickers that
-  break advertising out in their filings (Amazon $23.5B in FY2025, 3.3% of
+  ratios table shows **ad spend / revenue**, for the 165 of the 517 index
+  members that break advertising out in their filings (Amazon $23.5B in FY2025, 3.3% of
   revenue; Microsoft $2.7B in FY2026; Walmart $5.4B in FY2026). Filers that
   do not report it — Google and JPMorgan among them — show "—" for those
   years, never an estimate.
@@ -85,11 +88,11 @@ from the company's own 10-K and 10-Q filings:
   ticker still returns 404. This keeps the profile loading (ROE,
   debt/equity, EPS) even when the live source is having a bad minute.
 - **Filters & sort:** the Market cap, ROE, and revenue-growth dropdowns
-  filter the full 517-row universe, and the Sort control (or clicking a
+  filter the full 5,530-row universe, and the Sort control (or clicking a
   column header) sorts by market cap, P/E, ROE, revenue growth, price, or
   1D change, ascending or descending, on numeric values. Filtering and
   sorting read `data/fundamentals-summary.json` (one compact file with the
-  numeric cap, P/E, ROE, growth, price, and daily change for all 517
+  numeric cap, P/E, ROE, growth, price, and daily change for all 5,530
   tickers, rebuilt with the static data), because the table only fetches
   live fundamentals for its visible page. A row missing the value a filter
   needs is excluded, never guessed; missing values always sort last.
@@ -106,7 +109,7 @@ from the company's own 10-K and 10-Q filings:
   says so when nothing stands out either way.
 - **Search** (`GET /api/search?q=...`) matches ticker or company name across
   the universe first, then any SEC-listed ticker. On the Pages site the
-  search index covers the 517 built tickers; the live deployment searches
+  search index covers the 5,530 built tickers; the live deployment searches
   any US ticker on demand.
 - The shareholding pattern comes from SEC Form 13F filings
   (`data/top-holders.json`, Q2 2026): institutional and insider ownership
@@ -162,8 +165,8 @@ The site is static plus five Python serverless functions in `api/`:
 
 GitHub Pages cannot run the Python backend, so the Pages site reads pre-built
 data files instead. `scripts/build_static_data.py` fetches the same live data
-the `/api/*` endpoints use and writes it to `data/*.json` for all 517
-universe tickers plus the four market indices (~5,000 files). A GitHub Action
+the `/api/*` endpoints use and writes it to `data/*.json` for all 5,530
+universe tickers plus the four market indices (~55,000 files). A GitHub Action
 (`.github/workflows/refresh-data.yml`) keeps them fresh:
 
 - **Hourly:** quotes only (`--mode fast`). Prices move every hour.
@@ -186,7 +189,7 @@ repository → Actions → New workflow → paste
    reads `data/*.json` instead of `/api/*`; nothing else changes.
 
 Trade-off versus Vercel: on Pages the data is as fresh as the last rebuild
-(quotes hourly, everything else daily), and search covers the 517 built
+(quotes hourly, everything else daily), and search covers the 5,530 built
 tickers rather than any ticker. The live deployment has no such limits.
 
 ## Endpoints (local and deployed)

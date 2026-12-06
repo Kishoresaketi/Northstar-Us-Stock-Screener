@@ -54,7 +54,7 @@ global.document = {
 };
 
 const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
-  'fmtDollars', 'fmtDays', 'table', 'emptyTable', 'halfYearly',
+  'fmtDollars', 'fmtDays', 'escapeHtml', 'table', 'emptyTable', 'halfYearly',
   'halfYearlyRatios', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
   'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios'];
 for (const name of fns) eval(extract(name));

@@ -3,8 +3,10 @@
 import json
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
+from collections import deque
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -12,6 +14,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import lib.validate as validate  # NS-05: shared ticker validator
 
 VALID_RANGES = {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}
+
+# NS-03: per-IP rate limit (60 requests/minute), same pattern as
+# api/quotes.py. In-memory and per-process: on Vercel each serverless
+# instance keeps its own buckets, so this is best-effort per instance;
+# Vercel's platform limits are the real control. It still blunts one
+# client hammering a warm instance.
+RATE_LIMIT_MAX = 60
+RATE_LIMIT_WINDOW = 60  # seconds
+_rate_buckets = {}  # client IP -> deque of request timestamps (seconds)
 
 
 def get_chart(symbol, period):
@@ -47,8 +58,37 @@ def get_chart(symbol, period):
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
 
 
+def _client_ip(handler):
+    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    address = getattr(handler, "client_address", None)
+    return address[0] if address else "unknown"
+
+
+def _rate_limited(handler):
+    """True when this client already used its request budget this window."""
+    now = time.time()
+    ip = _client_ip(handler)
+    bucket = _rate_buckets.get(ip)
+    if bucket is None:
+        if len(_rate_buckets) > 10000:
+            _rate_buckets.clear()
+        bucket = _rate_buckets[ip] = deque()
+    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
+        bucket.popleft()
+    if len(bucket) >= RATE_LIMIT_MAX:
+        return True
+    bucket.append(now)
+    return False
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if _rate_limited(self):
+            self._send(429, {"error": "Too many requests, try again shortly"},
+                       extra_headers={"Retry-After": "60"})
+            return
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         symbol = query.get("symbol", [""])[0].upper()
         period = query.get("range", ["1y"])[0]
@@ -62,12 +102,14 @@ class handler(BaseHTTPRequestHandler):
             return
         self._send(200, body)
 
-    def _send(self, status, obj):
+    def _send(self, status, obj, extra_headers=None):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 

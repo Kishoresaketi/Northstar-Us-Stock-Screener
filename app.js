@@ -1,10 +1,16 @@
-// The screener list is the full S&P 500 + Nasdaq-100 universe (517
+// The screener list is the full listed US common-stock universe (5,530
 // companies), loaded from the pre-built search index — the same file the
 // search box uses. It is a static snapshot (names/sectors change rarely);
 // prices and fundamentals are fetched live per page, below.
 let stocks = [];
 let stocksLoaded = false;
 const PAGE_SIZE = 15;
+// The count in user-facing strings comes from the loaded universe, so it
+// can never go stale when the universe grows. Before the list loads, the
+// current full-universe size is the honest fallback.
+function universeCountLabel() {
+  return (stocks.length || 5530).toLocaleString('en-US');
+}
 let currentPage = 1;
 const tbody = document.querySelector('#stockRows');
 let activeSector = 'all';
@@ -40,7 +46,7 @@ function sectorSlug(gics) {
 
 // Numeric fundamentals for the whole universe, from the pre-built summary
 // (data/fundamentals-summary.json, rebuilt with the static data). Filtering
-// and sorting need numbers for all 517 rows, and the per-page live fetch
+// and sorting need numbers for all 5,530 rows, and the per-page live fetch
 // only covers 15 — so the summary is the source for filter/sort AND for the
 // displayed fundamentals. One snapshot, no mixing: live refresh updates
 // only price and daily change (market data), never the fundamental numbers.
@@ -80,7 +86,7 @@ async function loadSummary() {
     computeScores(stocks, scoreWeights);
     const scoreSelect = document.querySelector('#score');
     if (scoreSelect && stocks.some(s => s.scoreNum != null)) scoreSelect.disabled = false;
-    // Coverage (Phase 5): show, per field, how many of the 517 have a
+    // Coverage (Phase 5): show, per field, how many of the 5,530 have a
     // value, so a filter's reach is visible before it is used.
     const coverage = computeCoverage(stocks);
     const total = stocks.length;
@@ -140,7 +146,7 @@ function activeFilters() {
 // --- Data coverage and missing-data indicators (Phase 5) ---
 // Coverage is honest: a field with no value in the summary is counted,
 // never estimated, and its filter stays off until a rebuild carries it.
-// Phase 9: market breadth — how many of the 517 moved up, down or flat
+// Phase 9: market breadth — how many of the 5,530 moved up, down or flat
 // today, from the summary snapshot's daily change. Pure: no DOM.
 function marketBreadth(stocks) {
   let up = 0, down = 0, flat = 0, missing = 0;
@@ -425,6 +431,12 @@ async function loadUniverse() {
     }));
     stocksLoaded = true;
     currentPage = 1;
+    // Counts in user-facing strings come from the loaded universe, so
+    // they can never go stale when the universe grows.
+    const techNote = document.querySelector('#techMoveNote');
+    if (techNote) techNote.textContent = `Uses today's price change for all ${universeCountLabel()} companies. RSI and moving averages are not computed in this build, so there is no filter for them.`;
+    const discoverSubtitle = document.querySelector('#discoverSubtitle');
+    if (discoverSubtitle) discoverSubtitle.textContent = `Biggest movers, strongest profitability and fastest growth across the ${universeCountLabel()}-company universe.`;
     renderRows();
     loadSummary();
     loadPageData();
@@ -582,11 +594,6 @@ async function refreshQuotes() {
     setMarketStatus('Quote feed unavailable', lastQuotesAt ? `Showing last values from ${marketTime(lastQuotesAt)} ET` : 'No quotes yet');
   }
 }
-function openDrawer(ticker) {
-  const s = stocks.find(stock => stock.ticker === ticker); if (!s) return;
-  drawerTicker = ticker;
-  detailName.textContent = s.name; detailTicker.textContent = `${s.ticker} · ${s.sector[0].toUpperCase() + s.sector.slice(1)}`; detailInitial.textContent = s.icon; detailPrice.textContent = s.price; detailChange.textContent = s.change; detailChange.className = s.change.startsWith('-') ? 'negative' : 'positive'; detailCap.textContent = s.cap; detailPE.textContent = s.pe; detailROE.textContent = s.roe; detailGrowth.textContent = s.growth; detailDrawer.classList.add('open'); scrim.classList.add('open'); detailDrawer.setAttribute('aria-hidden','false');
-}
 document.querySelector('#quickFilters').addEventListener('click', e => { const button = e.target.closest('[data-filter]'); if (!button) return; activeSector = button.dataset.filter; currentPage = 1; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c === button)); renderRows(); loadPageData(); });
 document.querySelector('.pager').addEventListener('click', e => {
   const button = e.target.closest('[data-page]');
@@ -659,7 +666,28 @@ document.querySelector('#resetFilters').addEventListener('click', () => {
   refilter();
 });
 tbody.addEventListener('click', e => { const star = e.target.closest('[data-star]'); if (star) { const t = star.dataset.star; favorites.has(t) ? favorites.delete(t) : favorites.add(t); saveFavorites(); renderRows(); return; } const row = e.target.closest('[data-stock]'); if (row) window.openProfile?.(row.dataset.stock); });
-document.querySelector('#closeDrawer').addEventListener('click', closeDrawer); scrim.addEventListener('click', closeDrawer); function closeDrawer(){detailDrawer.classList.remove('open');scrim.classList.remove('open');detailDrawer.setAttribute('aria-hidden','true')}
+// --- Mobile filters drawer: on a phone the filters panel is an
+// off-canvas drawer (see styles.css). The scrim closes it, as does
+// Escape, applying the filters, or switching views.
+const filtersPanel = document.querySelector('#filtersPanel');
+const mobileFiltersBtn = document.querySelector('#mobileFiltersBtn');
+const scrim = document.querySelector('#scrim');
+function closeMobileFilters() {
+  if (!filtersPanel) return;
+  filtersPanel.classList.remove('open');
+  if (scrim) scrim.classList.remove('open');
+  if (mobileFiltersBtn) mobileFiltersBtn.setAttribute('aria-expanded', 'false');
+}
+if (mobileFiltersBtn && filtersPanel) {
+  mobileFiltersBtn.addEventListener('click', () => {
+    const open = !filtersPanel.classList.contains('open');
+    filtersPanel.classList.toggle('open', open);
+    if (scrim) scrim.classList.toggle('open', open);
+    mobileFiltersBtn.setAttribute('aria-expanded', String(open));
+  });
+}
+if (scrim) scrim.addEventListener('click', closeMobileFilters);
+window.addEventListener('resize', () => { if (window.innerWidth > 800) closeMobileFilters(); });
 document.querySelectorAll('.filter-toggle').forEach(button => button.addEventListener('click', () => { const content = button.nextElementSibling; if (!content || !content.classList.contains('filter-content')) return; const open = button.getAttribute('aria-expanded') === 'true'; button.setAttribute('aria-expanded', !open); content.hidden = open; button.querySelector('svg')?.setAttribute('data-lucide', open ? 'chevron-down' : 'chevron-up'); lucide.createIcons(); }));
 const stockSearch = document.querySelector('#stockSearch');
 const searchInput = document.querySelector('#stockSearchInput');
@@ -667,7 +695,7 @@ const searchMessage = document.querySelector('#searchMessage');
 const searchResults = document.querySelector('#searchResults');
 document.querySelector('#openSearch').addEventListener('click', () => { stockSearch.hidden = false; searchInput.focus(); });
 document.querySelector('#closeSearch').addEventListener('click', () => { stockSearch.hidden = true; searchResults.hidden = true; });
-// Visible company finder above the results table: filters the 517 by
+// Visible company finder above the results table: filters the 5,530 by
 // ticker or name as you type, so nobody has to page through the list.
 const companySearchInput = document.querySelector('#companySearch');
 const clearCompanySearch = document.querySelector('#clearCompanySearch');
@@ -840,7 +868,7 @@ async function refreshStrip(attempt = 0) {
 }
 function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
 function loadPageData() {
-  // Quotes for the visible page only — never all 517 at once. Fundamentals
+  // Quotes for the visible page only — never all 5,530 at once. Fundamentals
   // stay on the daily summary snapshot (see loadSummary); refreshing them
   // per page would mix two snapshots in one table.
   refreshQuotes();
@@ -864,7 +892,7 @@ function openPopover(html) {
 document.addEventListener('click', event => {
   if (!popoverEl.hidden && !popoverEl.contains(event.target) && !event.target.closest('[data-popover-opener]')) closePopover();
 });
-document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
 const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score']];
@@ -934,6 +962,7 @@ document.querySelector('#applyFiltersBtn').addEventListener('click', () => {
   refilter();
   const count = filteredSortedStocks().length;
   showToast(`Filters applied — ${count} ${count === 1 ? 'company' : 'companies'}`);
+  closeMobileFilters();
   document.querySelector('.results-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 const filterSearchInput = document.querySelector('#filterSearch');
@@ -947,8 +976,8 @@ if (filterSearchInput) {
 }
 
 // --- Ownership data (13F): lazy-loaded once, only when an ownership
-// filter is used. 0.81 MB for all 517 tickers; values are the reported
-// institutional / insider percentages for the 13F quarter in the file.
+// filter is used. Values are the reported institutional / insider
+// percentages for the 13F quarter in the file.
 let ownershipLoaded = false;
 let ownershipLoading = false;
 let ownershipQuarter = '';
@@ -1140,7 +1169,7 @@ function parsePortfolioCsv(text, knownTickers) {
     if (parts.length !== 3) { errors.push(`Line ${i + 1}: expected ticker,shares,cost per share.`); return; }
     const [ticker, sharesRaw, costRaw] = parts;
     const upper = ticker.toUpperCase();
-    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the 517-company universe.`); return; }
+    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the ${(known.size || 5530).toLocaleString('en-US')}-company universe.`); return; }
     const shares = Number(sharesRaw);
     const cost = Number(costRaw);
     if (!Number.isFinite(shares) || shares <= 0) { errors.push(`Line ${i + 1}: shares must be a number above zero.`); return; }
@@ -1190,7 +1219,7 @@ document.querySelector('#portfolioForm').addEventListener('submit', event => {
   const ticker = document.querySelector('#portfolioTicker').value.trim().toUpperCase();
   const shares = Number(document.querySelector('#portfolioShares').value);
   const cost = Number(document.querySelector('#portfolioCost').value);
-  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the 517-company universe.`; return; }
+  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the ${universeCountLabel()}-company universe.`; return; }
   if (!Number.isFinite(shares) || shares <= 0) { message.textContent = 'Shares must be a number above zero.'; return; }
   if (!Number.isFinite(cost) || cost < 0) { message.textContent = 'Cost per share must be a number of zero or more.'; return; }
   const holdings = loadPortfolio().filter(h => h.ticker !== ticker);
@@ -1238,6 +1267,8 @@ function showView(name) {
   document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
   const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover' }[name];
   if (link) document.querySelector(link).classList.add('active');
+  document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  closeMobileFilters();
   if (name === 'watchlists') renderWatchlist();
   if (name === 'portfolio') renderPortfolio();
   if (name === 'discover') renderDiscover();
@@ -1250,6 +1281,9 @@ document.querySelector('#navPortfolio').addEventListener('click', event => { eve
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
+document.querySelector('#homeFooterPortfolio').addEventListener('click', event => { event.preventDefault(); showView('portfolio'); });
+// Mobile bottom nav (visible at <=800px): the same views as the top bar.
+document.querySelectorAll('.mobile-nav button').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 document.querySelector('#homeCardScreens').addEventListener('click', () => showView('screener'));
 document.querySelector('#homeCardFundamentals').addEventListener('click', () => window.openProfile?.('NVDA'));
 document.querySelector('#homeCardValuation').addEventListener('click', () => showView('screener'));
@@ -1309,9 +1343,6 @@ document.querySelector('#discoverGrid').addEventListener('click', event => {
   if (row) window.openProfile?.(row.dataset.stock);
 });
 
-// --- Detail drawer: open the full profile for the shown company ---
-let drawerTicker = '';
-document.querySelector('#openProfileBtn').addEventListener('click', () => { if (drawerTicker) window.openProfile?.(drawerTicker); });
 updateNotificationsBadge();
 
 renderRows(); lucide.createIcons();
