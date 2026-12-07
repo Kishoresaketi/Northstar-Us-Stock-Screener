@@ -444,6 +444,17 @@ function halfYearlyRatios(halves) {
     const ttmNi = trailing(h, 'net_income');
     const ttmEbit = trailing(h, 'operating_income');
     const ttmCogs = trailing(h, 'cogs');
+    // Phase 4 trailing figures: NOPAT from trailing EBIT and the
+    // trailing effective tax rate, EBITDA from trailing EBIT plus
+    // trailing depreciation, FCF from trailing CFO minus capex.
+    const ttmPbt = trailing(h, 'pbt');
+    const ttmTax = trailing(h, 'tax');
+    const ttmCfo = trailing(h, 'cfo');
+    const ttmCapex = trailing(h, 'capex');
+    const ttmDepr = trailing(h, 'depreciation');
+    const ttmFcf = (ttmCfo != null && ttmCapex != null) ? ttmCfo - ttmCapex : null;
+    const ttmEbitda = (ttmEbit != null && ttmDepr != null) ? ttmEbit + ttmDepr : null;
+    const ttmNopat = (ttmEbit != null && ttmPbt != null && ttmTax != null && ttmPbt > 0) ? ttmEbit * (1 - ttmTax / ttmPbt) : null;
     // Day-count ratios use the same trailing basis as the returns above.
     const debtor_d = (h.receivables != null && ttmRev) ? h.receivables / ttmRev * 365 : null;
     const inventory_d = (h.inventory != null && ttmCogs) ? h.inventory / ttmCogs * 365 : null;
@@ -454,6 +465,10 @@ function halfYearlyRatios(halves) {
       net_margin: (h.net_income != null && h.revenue) ? h.net_income / h.revenue : null,
       roe: (ttmNi != null && h.equity) ? ttmNi / h.equity : null,
       roce: (ttmEbit != null && h.equity && h.debt != null) ? ttmEbit / (h.equity + h.debt) : null,
+      roic: (ttmNopat != null && h.equity && h.debt != null && (h.equity + h.debt) > 0) ? ttmNopat / (h.equity + h.debt) : null,
+      fcf_margin: (ttmFcf != null && ttmRev) ? ttmFcf / ttmRev : null,
+      cash_conversion: (ttmCfo != null && ttmNi != null && ttmNi > 0) ? ttmCfo / ttmNi : null,
+      net_debt_ebitda: (h.debt != null && h.cash != null && ttmEbitda != null && ttmEbitda > 0) ? (h.debt - h.cash) / ttmEbitda : null,
       debt_equity: (h.debt != null && h.equity) ? h.debt / h.equity : null,
       current_ratio: (h.curr_assets && h.curr_liab) ? h.curr_assets / h.curr_liab : null,
       asset_turnover: (ttmRev != null && h.assets) ? ttmRev / h.assets : null,
@@ -491,6 +506,12 @@ function ttmRatios(quarterly) {
   const latest = (quarterly || [])[(quarterly || []).length - 1];
   if (!ttm || !latest) return null;
   const ttmRev = ttm.revenue, ttmNi = ttm.net_income, ttmEbit = ttm.operating_income, ttmCogs = ttm.cogs;
+  // Phase 4 trailing figures, same basis as the half-yearly ratios.
+  const cf = ttmCashflow(quarterly);
+  const ttmCfo = cf ? cf.cfo : null;
+  const ttmFcf = cf ? cf.fcf : null;
+  const ttmEbitda = (ttmEbit != null && ttm.depreciation != null) ? ttmEbit + ttm.depreciation : null;
+  const ttmNopat = (ttmEbit != null && ttm.pbt != null && ttm.tax != null && ttm.pbt > 0) ? ttmEbit * (1 - ttm.tax / ttm.pbt) : null;
   const debtor_d = (latest.receivables != null && ttmRev) ? latest.receivables / ttmRev * 365 : null;
   const inventory_d = (latest.inventory != null && ttmCogs) ? latest.inventory / ttmCogs * 365 : null;
   const payable_d = (latest.payables != null && ttmCogs) ? latest.payables / ttmCogs * 365 : null;
@@ -500,6 +521,10 @@ function ttmRatios(quarterly) {
     net_margin: (ttmNi != null && ttmRev) ? ttmNi / ttmRev : null,
     roe: (ttmNi != null && latest.equity) ? ttmNi / latest.equity : null,
     roce: (ttmEbit != null && latest.equity && latest.debt != null) ? ttmEbit / (latest.equity + latest.debt) : null,
+    roic: (ttmNopat != null && latest.equity && latest.debt != null && (latest.equity + latest.debt) > 0) ? ttmNopat / (latest.equity + latest.debt) : null,
+    fcf_margin: (ttmFcf != null && ttmRev) ? ttmFcf / ttmRev : null,
+    cash_conversion: (ttmCfo != null && ttmNi != null && ttmNi > 0) ? ttmCfo / ttmNi : null,
+    net_debt_ebitda: (latest.debt != null && latest.cash != null && ttmEbitda != null && ttmEbitda > 0) ? (latest.debt - latest.cash) / ttmEbitda : null,
     debt_equity: (latest.debt != null && latest.equity) ? latest.debt / latest.equity : null,
     current_ratio: (latest.curr_assets && latest.curr_liab) ? latest.curr_assets / latest.curr_liab : null,
     asset_turnover: (ttmRev != null && latest.assets) ? ttmRev / latest.assets : null,
@@ -692,6 +717,10 @@ function ratiosRowsFor(period) {
   const rows = list => [
     ['Return on equity', ...list.map(r => fmtPct(r.roe))],
     ['Return on capital employed', ...list.map(r => fmtPct(r.roce))],
+    ['Return on invested capital', ...list.map(r => fmtPct(r.roic))],
+    ['FCF margin', ...list.map(r => fmtPct(r.fcf_margin))],
+    ['Cash conversion', ...list.map(r => r.cash_conversion == null ? '—' : `${r.cash_conversion.toFixed(2)}x`)],
+    ['Net debt / EBITDA', ...list.map(r => r.net_debt_ebitda == null ? '—' : `${r.net_debt_ebitda.toFixed(1)}x`)],
     ['Operating margin', ...list.map(r => fmtPct(r.opm))],
     ['Net margin', ...list.map(r => fmtPct(r.net_margin))],
     ['Debt / equity', ...list.map(r => fmtNum(r.debt_equity))],
@@ -723,6 +752,11 @@ function ratiosRowsFor(period) {
   // their 10-K; the rest get no row, never a made-up number. Quarterly
   // advertising is not reported, so the row is yearly only.
   if (ratios.some(r => r.ad_pct != null)) built.push(['Ad spend / revenue', ...ratios.map(r => fmtPct(r.ad_pct))]);
+  // SBC and the share-count change are annual disclosures too: SBC is
+  // reported per fiscal year, and the share change needs last year's
+  // count. Both rows appear only when at least one year reports them.
+  if (ratios.some(r => r.sbc_pct != null)) built.push(['SBC / revenue', ...ratios.map(r => fmtPct(r.sbc_pct))]);
+  if (ratios.some(r => r.shares_change != null)) built.push(['Share count change', ...ratios.map(r => fmtPct(r.shares_change))]);
   return { headers: ['Ratio', ...annual.map(r => `FY${r.fy}`)], rows: built };
 }
 function renderPeriodSection(period, tableId, switchId, eyebrowId, subtitleId, copy, rowsFor) {
@@ -789,8 +823,10 @@ function renderEarningsQuality(data) {
     const covered = rows.filter(r => r.conversion != null && r.conversion >= 1).length;
     const accruals = rows.map(r => r.accruals).filter(v => v != null);
     const avgAccruals = accruals.length ? accruals.reduce((a, b) => a + b, 0) / accruals.length : null;
+    const ttmConversion = ((data && data.metrics) || {}).cash_conversion_ttm;
     note.textContent = `Operating cash flow covered net income in ${covered} of the last ${rows.length} years.`
-      + (avgAccruals == null ? '' : ` Average accruals ratio ${fmtPct(avgAccruals)}.`);
+      + (avgAccruals == null ? '' : ` Average accruals ratio ${fmtPct(avgAccruals)}.`)
+      + (ttmConversion == null ? '' : ` Trailing twelve months: operating cash flow was ${ttmConversion.toFixed(2)}x net income.`);
   }
 }
 // --- Risk measures (Phase 8): leverage, interest cover and debt
@@ -810,6 +846,9 @@ function riskMeasures(annual) {
     interestCoverage: (latest.operating_income != null && latest.interest) ? latest.operating_income / latest.interest : null,
     netDebt,
     debtToFcf: (netDebt != null && latest.fcf != null && latest.fcf > 0) ? netDebt / latest.fcf : null,
+    netDebtEbitda: (netDebt != null && latest.operating_income != null && latest.depreciation != null
+      && (latest.operating_income + latest.depreciation) > 0)
+      ? netDebt / (latest.operating_income + latest.depreciation) : null,
     cashToDebt: (latest.cash != null && latest.debt) ? latest.cash / latest.debt : null,
   };
 }
@@ -861,11 +900,53 @@ function renderRisks(data) {
      row('Debt / equity, 3 years ago', m.debtEquity3y == null ? null : `${m.debtEquity3y.toFixed(2)}x`, 'The trend behind the current leverage.'),
      row('Interest coverage', m.interestCoverage == null ? null : `${m.interestCoverage.toFixed(1)}x`, 'Operating income covers the interest bill this many times.'),
      row('Net debt / free cash flow', m.debtToFcf == null ? null : `${m.debtToFcf.toFixed(1)}x`, 'Years of free cash flow to repay net debt.'),
+     row('Net debt / EBITDA', m.netDebtEbitda == null ? null : `${m.netDebtEbitda.toFixed(1)}x`, 'Years of EBITDA to repay net debt.'),
      row('Cash / debt', m.cashToDebt == null ? null : fmtPct(m.cashToDebt), 'Share of debt covered by cash on hand.')]);
   if (note) {
     note.textContent = `Latest reported year FY ${m.fy}.`
       + (m.netDebt == null ? '' : ` Net debt ${fmtMillions(m.netDebt)}.`)
       + (m.debtToFcf == null && m.netDebt != null ? ' Free cash flow is not positive, so no repayment time can be computed.' : '');
+  }
+}
+// --- Working capital trends (Phase 4): the last five annual years
+// of working-capital days, the cash conversion cycle and the current
+// ratio — how much cash day-to-day operations tie up, and whether
+// that is rising or falling. The ratios table already carries the
+// full history; this is the compact five-year view. Pure: no DOM,
+// no network.
+function workingCapitalRows(ratios) {
+  const all = (ratios || []).filter(r => r && r.fy != null);
+  return all.slice(-5).map(r => ({
+    fy: r.fy,
+    workingCapitalDays: r.working_capital_days,
+    ccc: r.ccc,
+    currentRatio: r.current_ratio,
+    debtorDays: r.debtor_days,
+    inventoryDays: r.inventory_days,
+    payableDays: r.payable_days,
+  }));
+}
+function renderWorkingCapital(data) {
+  const rows = workingCapitalRows(data.ratios || []);
+  const note = document.querySelector('#workingCapitalNote');
+  if (!rows.length) {
+    emptyTable('workingCapitalTable', ['Metric'], 'No annual filings reported for this company yet.');
+    if (note) note.textContent = '';
+    return;
+  }
+  const labels = rows.map(r => `FY ${r.fy}`);
+  table('workingCapitalTable', ['Metric', ...labels],
+    [['Working capital days', ...rows.map(r => fmtDays(r.workingCapitalDays))],
+     ['Cash conversion cycle', ...rows.map(r => fmtDays(r.ccc))],
+     ['Current ratio', ...rows.map(r => fmtNum(r.currentRatio))],
+     ['Debtor days', ...rows.map(r => fmtDays(r.debtorDays))],
+     ['Inventory days', ...rows.map(r => fmtDays(r.inventoryDays))],
+     ['Days payable', ...rows.map(r => fmtDays(r.payableDays))]]);
+  if (note) {
+    const first = rows[0], last = rows[rows.length - 1];
+    note.textContent = (first.ccc != null && last.ccc != null)
+      ? `Cash conversion cycle moved from ${fmtDays(first.ccc)} days in FY${first.fy} to ${fmtDays(last.ccc)} days in FY${last.fy}.`
+      : 'The cash conversion cycle counts the days from paying suppliers to collecting cash from customers.';
   }
 }
 // --- Technical indicators (Phase 8): Wilder's RSI(14) and MACD
@@ -1100,6 +1181,7 @@ function renderFinancials(data) {
   renderBalance('yearly');
   renderCashflow('yearly');
   renderRatios('yearly');
+  renderWorkingCapital(data);
   renderGrowth(data);
   renderEarningsHistory(data);
   renderHistVal(data);
@@ -1124,7 +1206,7 @@ function renderSnapshot(profile, data) {
   const m = data ? (data.metrics || {}) : {};
   const annual = data ? (data.annual || []) : [];
   const latest = annual.length ? annual[annual.length - 1] : null;
-  document.querySelector('#keyMetrics').innerHTML = [['Market cap', fmtCap(m.cap)], ['P/E ratio', fmtNum(m.pe, 1)], ['ROE', fmtPct(m.roe)], ['Debt / equity', fmtNum(m.debt_equity)], ['EPS (TTM)', fmtDollars(m.eps_ttm)], ['Book value / share', fmtDollars(m.book_value_per_share)], ['Dividend yield', fmtPct(m.dividend_yield)], ['52W range', '<span id="metric52w">—</span>'], ['50-day avg', `<span id="metricMA50">${ma50Value != null ? fmtDollars(ma50Value) : '—'}</span>`], ['200-day avg', `<span id="metricMA200">${ma200Value != null ? fmtDollars(ma200Value) : '—'}</span>`]].map(([name, value]) => `<div><span>${name}</span><strong>${value}</strong></div>`).join('');
+  document.querySelector('#keyMetrics').innerHTML = [['Market cap', fmtCap(m.cap)], ['P/E ratio', fmtNum(m.pe, 1)], ['ROE', fmtPct(m.roe)], ['ROIC', fmtPct(m.roic)], ['Debt / equity', fmtNum(m.debt_equity)], ['Net debt / EBITDA', m.net_debt_ebitda == null ? '—' : `${m.net_debt_ebitda.toFixed(1)}x`], ['EPS (TTM)', fmtDollars(m.eps_ttm)], ['Book value / share', fmtDollars(m.book_value_per_share)], ['Dividend yield', fmtPct(m.dividend_yield)], ['FCF margin', fmtPct(m.fcf_margin)], ['Cash conversion', m.cash_conversion_ttm == null ? '—' : `${m.cash_conversion_ttm.toFixed(2)}x`], ['52W range', '<span id="metric52w">—</span>'], ['50-day avg', `<span id="metricMA50">${ma50Value != null ? fmtDollars(ma50Value) : '—'}</span>`], ['200-day avg', `<span id="metricMA200">${ma200Value != null ? fmtDollars(ma200Value) : '—'}</span>`]].map(([name, value]) => `<div><span>${name}</span><strong>${value}</strong></div>`).join('');
   const growthCard = m.growth == null
     ? ['Revenue trend', 'Trailing revenue growth is not available from the company filings.', 'trending-up']
     : ['Revenue trend', m.growth >= 0 ? `Revenue grew ${fmtPct(m.growth)} over the last twelve months.` : `Revenue was down ${fmtPct(Math.abs(m.growth))} over the last twelve months.`, 'trending-up'];
@@ -1142,11 +1224,11 @@ function renderSnapshot(profile, data) {
 // dividends, risks and technicals tables were missing from this list, so
 // the previous ticker's rows stayed visible until the new filings
 // rendered.
-const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
+const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
 // Notes that carry ticker-specific text (batch 3c). The earnings-quality
 // note used to share the earnings-history note's id, so writing one
 // wrote the other; it now has its own id (see index.html).
-const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
+const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
 function clearProfileTables(message) {
   PROFILE_TABLE_IDS.forEach(id => {
     const el = document.querySelector(`#${id}`);

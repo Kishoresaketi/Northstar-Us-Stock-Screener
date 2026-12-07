@@ -168,6 +168,10 @@ def fixture(dividends_concept="PaymentsOfDividends", pbt_concept=PBT):
             q10("2025-06-30", "Q2", 15, "CY2025Q2"),
             q10("2025-09-30", "Q3", 22, "CY2025Q3"),
         ],
+        # Phase 4: stock-based compensation expense, annual only.
+        "ShareBasedCompensation": [
+            k10("2024-12-31", 20), k10("2025-12-31", 25),
+        ],
     }
     stocks = {
         "Assets": [1800, 2000, 1700, 1750, 1800, 1900, 1950, 2000],
@@ -303,6 +307,76 @@ class TestFullerPLRows(unittest.TestCase):
         self.assertEqual(q3["dividends"], 22 - 15)
         q4 = next(q for q in out["quarterly"] if q["label"] == "Q4 FY2025")
         self.assertEqual(q4["dividends"], 30 - 22)
+
+
+class TestPhase4Ratios(unittest.TestCase):
+    """Phase 4 ratios in statements(): the annual ratio rows and the
+    TTM-based quarterly ratio rows (ROIC, FCF margin, cash conversion,
+    net debt / EBITDA, SBC % of revenue, share-count change)."""
+
+    def setUp(self):
+        self._orig_facts = edgar.facts
+        self._orig_name = edgar.company_name
+
+    def tearDown(self):
+        edgar.facts = self._orig_facts
+        edgar.company_name = self._orig_name
+
+    def statements(self, **kw):
+        edgar.facts = lambda symbol: fixture(**kw)
+        return edgar.statements("TEST")
+
+    def test_annual_phase4_ratios(self):
+        out = self.statements()
+        row = next(r for r in out["ratios"] if r["fy"] == 2025)
+        # NOPAT 200 x (1 - 42/210) = 160 over equity 1000 + debt 500.
+        self.assertAlmostEqual(row["roic"], 160 / 1500)
+        # FCF 250 - 50 = 200 over revenue 1000.
+        self.assertAlmostEqual(row["fcf_margin"], 0.20)
+        # CFO 250 over net income 150.
+        self.assertAlmostEqual(row["cash_conversion"], 250 / 150)
+        # Net debt 500 - 200 = 300 over EBITDA 200 + 30 = 230.
+        self.assertAlmostEqual(row["net_debt_ebitda"], 300 / 230)
+        # SBC 25 over revenue 1000; shares flat at 50, so no change.
+        self.assertAlmostEqual(row["sbc_pct"], 0.025)
+        self.assertAlmostEqual(row["shares_change"], 0.0)
+        row24 = next(r for r in out["ratios"] if r["fy"] == 2024)
+        self.assertAlmostEqual(row24["roic"], 180 * (1 - 38 / 189) / 1350)
+        self.assertAlmostEqual(row24["fcf_margin"], 175 / 900)
+        self.assertAlmostEqual(row24["cash_conversion"], 220 / 135)
+        self.assertAlmostEqual(row24["net_debt_ebitda"], 270 / 207)
+        self.assertAlmostEqual(row24["sbc_pct"], 20 / 900)
+        # No 2023 share count, so no year-on-year change for 2024.
+        self.assertIsNone(row24["shares_change"])
+
+    def test_annual_row_carries_sbc(self):
+        out = self.statements()
+        row = next(r for r in out["annual"] if r["fy"] == 2025)
+        self.assertEqual(row["sbc"], 25)
+
+    def test_quarterly_phase4_ratios(self):
+        out = self.statements()
+        q4 = next(r for r in out["quarterly_ratios"] if r["label"] == "Q4 FY2025")
+        # The TTM ending at Q4 FY2025 is the full fiscal year, so the
+        # quarterly ratios match the FY2025 annual ones.
+        self.assertAlmostEqual(q4["roic"], 160 / 1500)
+        self.assertAlmostEqual(q4["fcf_margin"], 0.20)
+        self.assertAlmostEqual(q4["cash_conversion"], 250 / 150)
+        self.assertAlmostEqual(q4["net_debt_ebitda"], 300 / 230)
+
+    def test_phase4_ratios_none_without_inputs(self):
+        f = fixture()
+        del f["facts"]["us-gaap"]["OperatingIncomeLoss"]
+        del f["facts"]["us-gaap"]["ShareBasedCompensation"]
+        edgar.facts = lambda symbol: f
+        out = edgar.statements("TEST")
+        row = next(r for r in out["ratios"] if r["fy"] == 2025)
+        self.assertIsNone(row["roic"])
+        self.assertIsNone(row["net_debt_ebitda"])
+        self.assertIsNone(row["sbc_pct"])
+        # FCF margin and cash conversion do not need operating income.
+        self.assertAlmostEqual(row["fcf_margin"], 0.20)
+        self.assertAlmostEqual(row["cash_conversion"], 250 / 150)
 
 
 class TestDividendYield(unittest.TestCase):

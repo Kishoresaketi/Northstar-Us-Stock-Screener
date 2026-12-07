@@ -133,6 +133,27 @@ def fixture():
             q10("2025-06-30", "Q2", 12, "CY2025Q2"),
             q10("2025-09-30", "Q3", 12, "CY2025Q3"),
         ],
+        # Phase 4: PBT and tax are annual-only here (ROIC is a
+        # latest-annual figure); depreciation is a cash-flow YTD
+        # series, so its 10-Q points are cumulative; SBC is annual.
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest": [
+            k10("2024-12-31", 170), k10("2025-12-31", 190),
+        ],
+        "IncomeTaxExpenseBenefit": [
+            k10("2024-12-31", 34), k10("2025-12-31", 38),
+        ],
+        "DepreciationDepletionAndAmortization": [
+            k10("2024-12-31", 55), k10("2025-12-31", 60),
+            q10("2024-03-31", "Q1", 12, ""),
+            q10("2024-06-30", "Q2", 26, ""),
+            q10("2024-09-30", "Q3", 41, ""),
+            q10("2025-03-31", "Q1", 13, ""),
+            q10("2025-06-30", "Q2", 27, ""),
+            q10("2025-09-30", "Q3", 43, ""),
+        ],
+        "ShareBasedCompensation": [
+            k10("2024-12-31", 25), k10("2025-12-31", 30),
+        ],
     }
     return facts_for(pts)
 
@@ -144,9 +165,9 @@ class TestMetricsFormulas(unittest.TestCase):
     def tearDown(self):
         edgar.facts = self._orig_facts
 
-    def metrics(self, facts=None):
+    def metrics(self, facts=None, price=30):
         edgar.facts = lambda symbol: facts if facts is not None else fixture()
-        return edgar.metrics("TEST", price=30)
+        return edgar.metrics("TEST", price=price)
 
     def test_market_cap_pe_eps(self):
         # Latest quarter is the derived Q4 FY2025 (FY minus Q1-Q3), so
@@ -308,6 +329,146 @@ class TestMetricsFormulas(unittest.TestCase):
         self.assertAlmostEqual(m["fcf_ttm"], -100)
         self.assertIsNone(m["pfcf"])
         self.assertAlmostEqual(m["fcf_yield"], -100 / 3000)
+
+    # --- Phase 4 financial intelligence ---
+
+    def test_phase4_fcf_margin_and_cash_conversion(self):
+        # TTM FCF 200 over TTM revenue 1000; TTM CFO 300 over TTM
+        # income 150.
+        m = self.metrics()
+        self.assertAlmostEqual(m["fcf_margin"], 0.20)
+        self.assertAlmostEqual(m["cash_conversion_ttm"], 2.0)
+
+    def test_phase4_ebitda_and_leverage(self):
+        # TTM depreciation is the full FY2025 (13+14+16+17 = 60), so
+        # EBITDA is TTM EBIT 200 + 60 = 260; net debt 300, EV 3300.
+        m = self.metrics()
+        self.assertAlmostEqual(m["ebitda_ttm"], 260)
+        self.assertAlmostEqual(m["net_debt_ebitda"], 300 / 260)
+        self.assertAlmostEqual(m["ev_ebitda"], 3300 / 260)
+
+    def test_phase4_roic(self):
+        # FY2025: NOPAT is 200 x (1 - 38/190) = 160; invested capital
+        # is equity 1000 + debt 500 = 1500.
+        m = self.metrics()
+        self.assertAlmostEqual(m["roic"], 160 / 1500)
+
+    def test_phase4_sbc_pct_revenue(self):
+        # Latest annual SBC 30 over revenue 1000.
+        m = self.metrics()
+        self.assertAlmostEqual(m["sbc_pct_revenue"], 0.03)
+
+    def test_phase4_no_dilution_when_shares_flat(self):
+        m = self.metrics()
+        self.assertAlmostEqual(m["shares_growth_1y"], 0.0)
+        self.assertAlmostEqual(m["shares_cagr_3y"], 0.0)
+        self.assertAlmostEqual(m["shares_cagr_5y"], 0.0)
+
+    def test_phase4_share_dilution_growth(self):
+        f = fixture()
+        wsh = f["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"]["units"]["USD"]
+        for p in wsh:
+            if p["end"] == "2020-12-31":
+                p["val"] = 80
+            if p["end"] == "2022-12-31":
+                p["val"] = 90
+            if p["end"] == "2025-12-31":
+                p["val"] = 110
+        m = self.metrics(f)
+        self.assertAlmostEqual(m["shares_growth_1y"], 110 / 100 - 1)
+        self.assertAlmostEqual(m["shares_cagr_3y"], (110 / 90) ** (1 / 3) - 1)
+        self.assertAlmostEqual(m["shares_cagr_5y"], (110 / 80) ** (1 / 5) - 1)
+
+    def test_phase4_negative_earnings_nulls_cash_conversion(self):
+        f = fixture()
+        inc = f["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+        for p in inc:
+            if p["form"] == "10-Q":
+                p["val"] = -p["val"]
+        for p in inc:
+            if p["form"] == "10-K":
+                p["val"] = -abs(p["val"])
+        m = self.metrics(f)
+        # A conversion ratio on a loss year is not a quality signal,
+        # but the FCF margin still computes (FCF 200 over revenue 1000).
+        self.assertIsNone(m["cash_conversion_ttm"])
+        self.assertAlmostEqual(m["fcf_margin"], 0.20)
+
+    def test_phase4_gap_depreciation_nulls_ebitda(self):
+        f = fixture()
+        depr = f["facts"]["us-gaap"]["DepreciationDepletionAndAmortization"]["units"]["USD"]
+        f["facts"]["us-gaap"]["DepreciationDepletionAndAmortization"]["units"]["USD"] = [
+            p for p in depr if not (p["end"] == "2025-06-30")]
+        m = self.metrics(f)
+        # With the Q2 YTD point gone, the Q2 and Q3 quarters cannot be
+        # differenced, so the strict TTM window has a hole and EBITDA
+        # renders as unknown instead of a sum over the wrong quarters.
+        # The FCF margin does not depend on depreciation.
+        self.assertIsNone(m["ebitda_ttm"])
+        self.assertIsNone(m["net_debt_ebitda"])
+        self.assertIsNone(m["ev_ebitda"])
+        self.assertAlmostEqual(m["fcf_margin"], 0.20)
+
+    def test_phase4_roic_none_when_pbt_nonpositive(self):
+        f = fixture()
+        pbt = f["facts"]["us-gaap"]["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"]["units"]["USD"]
+        for p in pbt:
+            if p["form"] == "10-K" and p["end"] == "2025-12-31":
+                p["val"] = -10
+        m = self.metrics(f)
+        # A tax rate on a loss year is not a rate on operating profit.
+        self.assertIsNone(m["roic"])
+
+    def test_phase4_roic_uses_latest_complete_year(self):
+        f = fixture()
+        tax = f["facts"]["us-gaap"]["IncomeTaxExpenseBenefit"]["units"]["USD"]
+        f["facts"]["us-gaap"]["IncomeTaxExpenseBenefit"]["units"]["USD"] = [
+            p for p in tax if p["end"] != "2025-12-31"]
+        m = self.metrics(f)
+        # With no FY2025 tax figure, the latest year with every ROIC
+        # input is FY2024: NOPAT 180 x (1 - 34/170) = 144 over
+        # invested capital 900 + 450 = 1350.
+        self.assertAlmostEqual(m["roic"], 144 / 1350)
+
+    def test_phase4_share_class_guard_keeps_non_share_metrics(self):
+        # A price far below EPS trips the P/E < 0.1 guard: the
+        # share-derived figures go unknown, but the Phase 4 ratios that
+        # do not depend on the share count still compute.
+        m = self.metrics(price=0.1)
+        self.assertIsNone(m["cap"])
+        self.assertIsNone(m["ev_ebitda"])
+        self.assertAlmostEqual(m["roic"], 160 / 1500)
+        self.assertAlmostEqual(m["fcf_margin"], 0.20)
+        self.assertAlmostEqual(m["cash_conversion_ttm"], 2.0)
+        self.assertAlmostEqual(m["ebitda_ttm"], 260)
+        self.assertAlmostEqual(m["net_debt_ebitda"], 300 / 260)
+        self.assertAlmostEqual(m["sbc_pct_revenue"], 0.03)
+        self.assertAlmostEqual(m["shares_growth_1y"], 0.0)
+
+
+class TestRoicHelpers(unittest.TestCase):
+    def test_nopat_and_roic(self):
+        self.assertAlmostEqual(edgar._nopat(200, 190, 38), 160)
+        self.assertAlmostEqual(edgar._roic(200, 190, 38, 1000, 500), 160 / 1500)
+
+    def test_nopat_none_cases(self):
+        self.assertIsNone(edgar._nopat(None, 190, 38))
+        self.assertIsNone(edgar._nopat(200, None, 38))
+        self.assertIsNone(edgar._nopat(200, 190, None))
+        self.assertIsNone(edgar._nopat(200, 0, 38))
+        self.assertIsNone(edgar._nopat(200, -10, 38))
+
+    def test_roic_none_cases(self):
+        # Missing or zero equity, missing debt, or invested capital
+        # at or below zero: no return on a meaningless denominator.
+        self.assertIsNone(edgar._roic(200, 190, 38, None, 500))
+        self.assertIsNone(edgar._roic(200, 190, 38, 0, 500))
+        self.assertIsNone(edgar._roic(200, 190, 38, 1000, None))
+        self.assertIsNone(edgar._roic(200, 190, 38, -600, 500))
+        self.assertIsNone(edgar._roic(200, 190, 38, 1000, -1000))
+        # Negative operating profit gives a negative ROIC, reported
+        # as-is like a negative ROE.
+        self.assertAlmostEqual(edgar._roic(-100, 190, 38, 1000, 500), -80 / 1500)
 
 
 if __name__ == "__main__":

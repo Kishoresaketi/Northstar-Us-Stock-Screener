@@ -55,7 +55,7 @@ for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilt
 }
 
 // renderAdvancedRule calls formulaColumns() for the field picker; the
-// stub returns no formulas, so the picker lists the 31 summary fields.
+// stub returns no formulas, so the picker lists the 38 summary fields.
 function formulaColumns() { return []; }
 
 // MISSING_GROUPS, CSV_COLUMNS and PRESET_SCREENS are consts in app.js;
@@ -90,7 +90,7 @@ function baseFilters(overrides) {
   return Object.assign({ cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: null }, overrides || {});
 }
 function stock(overrides) {
-  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8, scoreNum: 85, evNum: 55e9, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roaNum: 0.12, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9 }, overrides || {});
+  return Object.assign({ ticker: 'AAA', capNum: 50e9, peNum: 20, roeNum: 0.2, growthNum: 0.15, priceNum: 100, changeNum: 1.5, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, roceNum: 0.18, debtNum: 0.8, scoreNum: 85, evNum: 55e9, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roaNum: 0.12, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9, fcfMarginNum: 0.2, roicNum: 0.12, cashConversionNum: 1.5, netDebtEbitdaNum: 1.2, evEbitdaNum: 12, sharesCagr3yNum: 0.03, sbcPctNum: 0.02 }, overrides || {});
 }
 
 // --- P/E range: bounds inclusive, missing P/E excluded, never guessed ---
@@ -247,10 +247,15 @@ check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', pegNum: 2 }), stock(
 sortKey = 'revCagr3y'; sortDir = 'desc';
 check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', revCagr3yNum: 0.1 }), stock({ ticker: 'A', revCagr3yNum: 0.3 }), stock({ ticker: 'C', revCagr3yNum: null })]))), JSON.stringify(['A', 'B', 'C']), 'revenue CAGR 3Y desc, missing last');
 // Every new sort key maps to a real summary field.
-for (const key of ['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt']) {
+for (const key of ['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']) {
   check(typeof SORT_NUM[key], 'string', `SORT_NUM has ${key}`);
   check(SORT_NUM[key].endsWith('Num'), true, `${key} maps to a numeric field`);
 }
+// Phase 4 sort keys sort missing values last, like the rest.
+sortKey = 'roic'; sortDir = 'desc';
+check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', roicNum: 0.1 }), stock({ ticker: 'A', roicNum: null }), stock({ ticker: 'C', roicNum: 0.2 })]))), JSON.stringify(['C', 'B', 'A']), 'ROIC desc, missing last');
+sortKey = 'netDebtEbitda'; sortDir = 'asc';
+check(JSON.stringify(tickers(sortRows([stock({ ticker: 'B', netDebtEbitdaNum: 2 }), stock({ ticker: 'A', netDebtEbitdaNum: null }), stock({ ticker: 'C', netDebtEbitdaNum: 1 })]))), JSON.stringify(['C', 'B', 'A']), 'net debt / EBITDA asc, missing last');
 
 // --- Coverage and missing counts cover the new fields ---
 const cov2 = computeCoverage([stock({ pegNum: 1.2, revCagr3yNum: null }), stock({ pegNum: null, revCagr3yNum: 0.2 }), stock({ pegNum: 2, revCagr3yNum: 0.1 })]);
@@ -260,8 +265,8 @@ check(JSON.stringify(missingFilterCounts([stock({ pegNum: null }), stock({ pegNu
 
 // --- CSV export (batch 2b): header, quoting, empty for missing ---
 const csvRows = [
-  { ticker: 'AAA', name: 'Acme, Inc.', sector: 'technology', priceNum: 100, changeNum: 1.5, capNum: 50e9, evNum: 55e9, peNum: 20, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roeNum: 0.2, roaNum: 0.12, growthNum: 0.15, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9, roceNum: 0.18, debtNum: 0.8, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, scoreNum: 85 },
-  { ticker: 'BBB', name: 'Beta "Quotes" Co', sector: 'energy', priceNum: null, changeNum: null, capNum: null, evNum: null, peNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roeNum: null, roaNum: null, growthNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null, fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, roceNum: null, debtNum: null, grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null, interestCoverageNum: null, divYieldNum: null, instPct: null, insiderPct: null, scoreNum: null },
+  { ticker: 'AAA', name: 'Acme, Inc.', sector: 'technology', priceNum: 100, changeNum: 1.5, capNum: 50e9, evNum: 55e9, peNum: 20, psNum: 4, pfcfNum: 20, fcfYieldNum: 0.04, pegNum: 1.5, roeNum: 0.2, roaNum: 0.12, growthNum: 0.15, revCagr3yNum: 0.15, revCagr5yNum: 0.12, epsCagr3yNum: 0.15, epsCagr5yNum: 0.12, fcfGrowthNum: 0.15, fcfTtmNum: 2e9, netDebtNum: 5e9, roceNum: 0.18, debtNum: 0.8, grossMarginNum: 0.5, opMarginNum: 0.2, netMarginNum: 0.15, quickRatioNum: 1.2, currentRatioNum: 1.8, interestCoverageNum: 4, divYieldNum: 0.03, instPct: 0.65, insiderPct: 0.02, scoreNum: 85, fcfMarginNum: 0.2, roicNum: 0.12, cashConversionNum: 1.5, netDebtEbitdaNum: 1.2, evEbitdaNum: 12, sharesCagr3yNum: 0.03, sbcPctNum: 0.02 },
+  { ticker: 'BBB', name: 'Beta "Quotes" Co', sector: 'energy', priceNum: null, changeNum: null, capNum: null, evNum: null, peNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roeNum: null, roaNum: null, growthNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null, fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, roceNum: null, debtNum: null, grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null, interestCoverageNum: null, divYieldNum: null, instPct: null, insiderPct: null, scoreNum: null, fcfMarginNum: null, roicNum: null, cashConversionNum: null, netDebtEbitdaNum: null, evEbitdaNum: null, sharesCagr3yNum: null, sbcPctNum: null },
 ];
 const csv = rowsToCsv(csvRows);
 const csvLines = csv.split('\n');
@@ -269,6 +274,9 @@ check(csvLines.length, 3, 'CSV has a header plus one line per row');
 check(csvLines[0].startsWith('Ticker,Name,Sector,Price,'), true, 'CSV header starts with Ticker, Name, Sector, Price');
 check(csvLines[0].includes('PEG'), true, 'CSV header includes PEG');
 check(csvLines[0].includes('Revenue CAGR 3Y'), true, 'CSV header includes revenue CAGR 3Y');
+check(csvLines[0].includes('ROIC'), true, 'CSV header includes ROIC');
+check(csvLines[0].includes('Net debt / EBITDA'), true, 'CSV header includes net debt / EBITDA');
+check(csvLines[0].includes('SBC / revenue'), true, 'CSV header includes SBC / revenue');
 check(csvLines[1].includes('"Acme, Inc."'), true, 'CSV quotes a name containing a comma');
 check(csvLines[1].includes('1.5'), true, 'CSV carries the raw PEG value');
 check(csvLines[2].startsWith('BBB,"Beta ""Quotes"" Co",energy'), true, 'CSV doubles quotes inside a quoted name');
@@ -351,7 +359,7 @@ check(JSON.stringify(PRESET_FILTER_DEFAULTS.advanced), JSON.stringify({ type: 'g
 
 // --- Advanced field picker: every field is a real stock field ---
 const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
-check(ADVANCED_FIELDS.length, 31, 'advanced picker offers 31 numeric fields');
+check(ADVANCED_FIELDS.length, 38, 'advanced picker offers 38 numeric fields');
 const sortFields = new Set(Object.values(SORT_NUM));
 for (const [key] of ADVANCED_FIELDS) {
   check(sortFields.has(key) || ['divYieldNum', 'instPct', 'insiderPct'].includes(key), true, `advanced field ${key} is a real stock field`);
@@ -411,7 +419,7 @@ check(xlsxColumnLetter(52), 'AZ', 'column 52 is AZ');
 check(xlsxColumnLetter(53), 'BA', 'column 53 is BA');
 check(xlsxColumnLetter(702), 'ZZ', 'column 702 is ZZ');
 check(xlsxColumnLetter(703), 'AAA', 'column 703 is AAA');
-check(xlsxColumnLetter(CSV_COLUMNS.length), 'AH', '34 export columns end at AH');
+check(xlsxColumnLetter(CSV_COLUMNS.length), 'AO', '41 export columns end at AO');
 check(xlsxEscapeXml('A & B <C> "D"'), 'A &amp; B &lt;C&gt; &quot;D&quot;', 'XML escaping covers & < > and quotes');
 const xlsxBytes = rowsToXlsx(csvRows);
 check(xlsxBytes instanceof Uint8Array, true, 'xlsx output is a Uint8Array');
@@ -429,15 +437,15 @@ check(xlsxText.includes('<c r="L2"><v>1.5</v></c>'), true, 'PEG is a real Excel 
 const row3 = xlsxText.slice(xlsxText.indexOf('<row r="3">'), xlsxText.indexOf('</row>', xlsxText.indexOf('<row r="3">')));
 check(row3.includes('r="A3"') && row3.includes('r="B3"') && row3.includes('r="C3"'), true, 'the all-missing row keeps its ticker, name and sector cells');
 check(row3.includes('r="D3"'), false, 'the all-missing row has no price cell');
-check(xlsxText.includes('<dimension ref="A1:AH3"/>'), true, 'dimension covers the header plus two data rows');
+check(xlsxText.includes('<dimension ref="A1:AO3"/>'), true, 'dimension covers the header plus two data rows');
 const xlsxEmpty = Buffer.from(rowsToXlsx([])).toString('utf8');
-check(xlsxEmpty.includes('<dimension ref="A1:AH1"/>'), true, 'empty export has a header-only dimension');
+check(xlsxEmpty.includes('<dimension ref="A1:AO1"/>'), true, 'empty export has a header-only dimension');
 check(xlsxEmpty.includes('<row r="2">'), false, 'empty export has no data rows');
 const ampBytes = rowsToXlsx([{ ticker: 'CCC', name: 'A & B', sector: 'x', priceNum: 5 }]);
 check(Buffer.from(ampBytes).toString('utf8').includes('A &amp; B'), true, 'ampersand is XML-escaped in shared strings');
 
 // --- Formulas as Advanced fields and in exports (batch 2g) ---
-check(advancedFieldOptions([]).length, 31, 'field picker lists the 31 summary fields with no formulas');
+check(advancedFieldOptions([]).length, 38, 'field picker lists the 38 summary fields with no formulas');
 check(advancedFieldOptions([]).some(([k]) => k === 'peNum'), true, 'field picker includes P/E');
 check(JSON.stringify(advancedFieldOptions([['formula:f1', 'My Ratio']]).slice(-1)), JSON.stringify([['formula:f1', 'My Ratio']]), 'field picker appends formula fields');
 check(evalRule(stock({ 'formula:f1': 2.5 }), { type: 'rule', field: 'formula:f1', op: '>', value: 2 }), true, 'a formula rule passes when the value clears the threshold');
@@ -525,6 +533,14 @@ check(isPercentField('roeNum'), true, 'ROE is a percent field');
 check(isPercentField('peNum'), false, 'P/E is not a percent field');
 check(isPercentField('revCagr3yNum'), true, 'revenue CAGR 3Y is a percent field');
 check(isPercentField('instPct'), true, 'institutional ownership is a percent field');
+// Phase 4: ratio fields are percents; multiples are not.
+check(isPercentField('roicNum'), true, 'ROIC is a percent field');
+check(isPercentField('fcfMarginNum'), true, 'FCF margin is a percent field');
+check(isPercentField('sharesCagr3yNum'), true, 'share dilution 3Y is a percent field');
+check(isPercentField('sbcPctNum'), true, 'SBC / revenue is a percent field');
+check(isPercentField('netDebtEbitdaNum'), false, 'net debt / EBITDA is a multiple, not a percent');
+check(isPercentField('evEbitdaNum'), false, 'EV / EBITDA is a multiple, not a percent');
+check(isPercentField('cashConversionNum'), false, 'cash conversion is a multiple, not a percent');
 check(ruleValueFromInput('roeNum', '50'), 0.5, 'typing 50 for ROE stores 0.5');
 check(ruleValueFromInput('roeNum', '5'), 0.05, 'typing 5 for ROE stores 0.05');
 check(ruleValueFromInput('peNum', '15'), 15, 'typing 15 for P/E stores 15');
@@ -566,10 +582,20 @@ check(formulaValue2j('Revenue / Shares', stock({ revenueTtmNum: 100e9, sharesNum
 check(formulaValue2j('P/E', stock({})), 20, 'P/E evaluates');
 check(formulaValue2j('Revenue CAGR 3Y', stock({})), 0.15, 'Revenue CAGR 3Y evaluates');
 check(formulaValue2j('peNum', stock({})), 20, 'internal keys still work');
-check(FORMULA_FIELD_ALIASES.length, 34, '34 friendly aliases cover every formula field');
+check(FORMULA_FIELD_ALIASES.length, 41, '41 friendly aliases cover every formula field');
 for (const [alias, internal] of FORMULA_FIELD_ALIASES) {
   check(FORMULA_FIELDS_2J.has(internal), true, `alias ${alias} maps to a real field`);
 }
+// Phase 4 aliases resolve to the new numeric fields.
+check(normalizeFormulaExpr('FCF margin'), 'fcfMarginNum', 'FCF margin maps');
+check(normalizeFormulaExpr('ROIC'), 'roicNum', 'ROIC maps');
+check(normalizeFormulaExpr('Cash conversion'), 'cashConversionNum', 'Cash conversion maps');
+check(normalizeFormulaExpr('Net debt / EBITDA'), 'netDebtEbitdaNum', 'Net debt / EBITDA maps');
+check(normalizeFormulaExpr('EV / EBITDA'), 'evEbitdaNum', 'EV / EBITDA maps');
+check(normalizeFormulaExpr('Share dilution 3Y'), 'sharesCagr3yNum', 'Share dilution 3Y maps');
+check(normalizeFormulaExpr('SBC / revenue'), 'sbcPctNum', 'SBC / revenue maps');
+check(formulaValue2j('ROIC', stock({ roicNum: 0.12 })), 0.12, 'ROIC evaluates');
+check(formulaValue2j('Net debt / EBITDA', stock({ netDebtEbitdaNum: 1.2 })), 1.2, 'Net debt / EBITDA evaluates');
 
 // --- Batch 2j, fix 8: a hidden popover/toast must not render ---
 const fixesCss = fs.readFileSync(path.join(ROOT, 'fixes.css'), 'utf8');
@@ -661,7 +687,7 @@ check(suf[1].hidden, true, 'switching back to a plain field hides the second % s
 // The suffix is styled, not stretched (wiring pin on styles.css).
 const stylesCss = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 check(stylesCss.includes('.adv-pct-suffix{flex:0 0 auto}'), true, 'styles.css keeps the % suffix from stretching');
-check(indexHtml.includes('app.js?v=16'), true, 'index.html loads app.js?v=16');
+check(indexHtml.includes('app.js?v=17'), true, 'index.html loads app.js?v=17');
 check(indexHtml.includes('styles.css?v=9'), true, 'index.html loads styles.css?v=9');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

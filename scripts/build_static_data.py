@@ -214,6 +214,20 @@ def build_fundamentals_summary(tickers):
             "epsCagr3y": f.get("eps_cagr_3y"), "epsCagr5y": f.get("eps_cagr_5y"),
             "fcfGrowth": f.get("fcf_growth"), "fcfTtm": f.get("fcf_ttm"),
             "netDebt": f.get("net_debt"),
+            # Phase 4 financial-intelligence metrics (Dec 2026): the
+            # per-ticker files carry them once metrics() computes them;
+            # until a rebuild includes them they stay null and their
+            # columns stay off with an honest note.
+            "fcfMargin": f.get("fcf_margin"),
+            "roic": f.get("roic"),
+            "cashConversion": f.get("cash_conversion_ttm"),
+            "netDebtEbitda": f.get("net_debt_ebitda"),
+            "evEbitda": f.get("ev_ebitda"),
+            "ebitdaTtm": f.get("ebitda_ttm"),
+            "sharesGrowth1y": f.get("shares_growth_1y"),
+            "sharesCagr3y": f.get("shares_cagr_3y"),
+            "sharesCagr5y": f.get("shares_cagr_5y"),
+            "sbcPctRevenue": f.get("sbc_pct_revenue"),
             # Formula fields (batch 2j): trailing revenue and the share
             # count, so "Revenue / Shares" works as a formula. They are
             # not filter columns — see docs/phase2-screener-notes.md.

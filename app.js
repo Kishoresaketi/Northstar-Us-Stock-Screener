@@ -79,6 +79,11 @@ async function loadSummary() {
       stock.revCagr3yNum = v.revCagr3y ?? null; stock.revCagr5yNum = v.revCagr5y ?? null;
       stock.epsCagr3yNum = v.epsCagr3y ?? null; stock.epsCagr5yNum = v.epsCagr5y ?? null;
       stock.fcfGrowthNum = v.fcfGrowth ?? null; stock.fcfTtmNum = v.fcfTtm ?? null; stock.netDebtNum = v.netDebt ?? null;
+      // Phase 4 financial-intelligence columns (Dec 2026).
+      stock.fcfMarginNum = v.fcfMargin ?? null; stock.roicNum = v.roic ?? null;
+      stock.cashConversionNum = v.cashConversion ?? null; stock.netDebtEbitdaNum = v.netDebtEbitda ?? null;
+      stock.evEbitdaNum = v.evEbitda ?? null; stock.sharesCagr3yNum = v.sharesCagr3y ?? null;
+      stock.sbcPctNum = v.sbcPctRevenue ?? null;
       // Formula-only fields (batch 2j): trailing revenue and the share
       // count, so "Revenue / Shares" works. Not filter columns.
       stock.revenueTtmNum = v.revenueTtm ?? null; stock.sharesNum = v.shares ?? null;
@@ -110,6 +115,13 @@ async function loadSummary() {
       if (stock.fcfGrowth === '—') stock.fcfGrowth = pctSigned(v.fcfGrowth);
       if (stock.fcfTtm === '—') stock.fcfTtm = fmtCap(v.fcfTtm);
       if (stock.netDebt === '—') stock.netDebt = fmtCap(v.netDebt);
+      if (stock.fcfMargin === '—') stock.fcfMargin = v.fcfMargin != null ? `${(v.fcfMargin * 100).toFixed(1)}%` : '—';
+      if (stock.roic === '—') stock.roic = v.roic != null ? `${(v.roic * 100).toFixed(1)}%` : '—';
+      if (stock.cashConversion === '—') stock.cashConversion = v.cashConversion != null ? `${v.cashConversion.toFixed(2)}x` : '—';
+      if (stock.netDebtEbitda === '—') stock.netDebtEbitda = v.netDebtEbitda != null ? `${v.netDebtEbitda.toFixed(1)}x` : '—';
+      if (stock.evEbitda === '—') stock.evEbitda = v.evEbitda != null ? `${v.evEbitda.toFixed(1)}x` : '—';
+      if (stock.sharesCagr3y === '—') stock.sharesCagr3y = pctSigned(v.sharesCagr3y);
+      if (stock.sbcPct === '—') stock.sbcPct = v.sbcPctRevenue != null ? `${(v.sbcPctRevenue * 100).toFixed(1)}%` : '—';
       if (stock.price === '—' && v.price != null) stock.price = `$${Number(v.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
@@ -127,9 +139,9 @@ async function loadSummary() {
     const total = stocks.length;
     const cov = (field) => `${coverage[field] ?? 0} of ${total}`;
     const fundCov = document.querySelector('#fundamentalsCoverage');
-    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · PEG ${cov('pegNum')} · P/S ${cov('psNum')} · P/FCF ${cov('pfcfNum')} · FCF yield ${cov('fcfYieldNum')} · ROE ${cov('roeNum')} · ROA ${cov('roaNum')} · revenue growth ${cov('growthNum')} · revenue CAGR 3Y ${cov('revCagr3yNum')} · EPS CAGR 3Y ${cov('epsCagr3yNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')} · gross margin ${cov('grossMarginNum')} · operating margin ${cov('opMarginNum')} · net margin ${cov('netMarginNum')} · quick ratio ${cov('quickRatioNum')} · current ratio ${cov('currentRatioNum')} · interest coverage ${cov('interestCoverageNum')}. Companies missing a value are excluded by that filter, never guessed.`;
+    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · PEG ${cov('pegNum')} · P/S ${cov('psNum')} · P/FCF ${cov('pfcfNum')} · FCF yield ${cov('fcfYieldNum')} · ROE ${cov('roeNum')} · ROA ${cov('roaNum')} · revenue growth ${cov('growthNum')} · revenue CAGR 3Y ${cov('revCagr3yNum')} · EPS CAGR 3Y ${cov('epsCagr3yNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')} · gross margin ${cov('grossMarginNum')} · operating margin ${cov('opMarginNum')} · net margin ${cov('netMarginNum')} · quick ratio ${cov('quickRatioNum')} · current ratio ${cov('currentRatioNum')} · interest coverage ${cov('interestCoverageNum')} · FCF margin ${cov('fcfMarginNum')} · ROIC ${cov('roicNum')} · cash conversion ${cov('cashConversionNum')} · net debt/EBITDA ${cov('netDebtEbitdaNum')} · EV/EBITDA ${cov('evEbitdaNum')} · share dilution 3Y ${cov('sharesCagr3yNum')} · SBC / revenue ${cov('sbcPctNum')}. Companies missing a value are excluded by that filter, never guessed.`;
     const coverageNote = document.querySelector('#coverageNote');
-    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, PEG ${cov('pegNum')}, P/S ${cov('psNum')}, P/FCF ${cov('pfcfNum')}, FCF yield ${cov('fcfYieldNum')}, ROE ${cov('roeNum')}, ROA ${cov('roaNum')}, revenue growth ${cov('growthNum')}, revenue and EPS CAGRs ${cov('revCagr3yNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, gross, operating and net margins ${cov('grossMarginNum')}, quick and current ratios ${cov('quickRatioNum')}, interest coverage ${cov('interestCoverageNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E and EV/EBITDA (no analyst estimates; EBITDA is not in the pipeline), short interest, share-based compensation and dilution (no parsed source), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
+    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, PEG ${cov('pegNum')}, P/S ${cov('psNum')}, P/FCF ${cov('pfcfNum')}, FCF yield ${cov('fcfYieldNum')}, ROE ${cov('roeNum')}, ROA ${cov('roaNum')}, revenue growth ${cov('growthNum')}, revenue and EPS CAGRs ${cov('revCagr3yNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, gross, operating and net margins ${cov('grossMarginNum')}, quick and current ratios ${cov('quickRatioNum')}, interest coverage ${cov('interestCoverageNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, FCF margin ${cov('fcfMarginNum')}, ROIC ${cov('roicNum')}, cash conversion ${cov('cashConversionNum')}, net debt/EBITDA ${cov('netDebtEbitdaNum')}, EV/EBITDA ${cov('evEbitdaNum')}, share dilution 3Y ${cov('sharesCagr3yNum')}, SBC / revenue ${cov('sbcPctNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E (no analyst estimates), short interest, dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
     // ROCE / debt filters: only usable once the summary carries the data.
     // Same rule for every batch-2b filter: disabled until its field has coverage.
     for (const [id, field] of [['#roce', 'roceNum'], ['#debt', 'debtNum'], ['#peg', 'pegNum'], ['#ps', 'psNum'], ['#pfcf', 'pfcfNum'], ['#fcfYield', 'fcfYieldNum'], ['#roa', 'roaNum'], ['#grossMargin', 'grossMarginNum'], ['#opMargin', 'opMarginNum'], ['#netMargin', 'netMarginNum'], ['#quickRatio', 'quickRatioNum'], ['#currentRatio', 'currentRatioNum'], ['#interestCoverage', 'interestCoverageNum'], ['#revCagr3y', 'revCagr3yNum'], ['#revCagr5y', 'revCagr5yNum'], ['#epsCagr3y', 'epsCagr3yNum'], ['#epsCagr5y', 'epsCagr5yNum'], ['#fcfGrowth', 'fcfGrowthNum']]) {
@@ -163,7 +175,7 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const BASE_SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum' };
+const BASE_SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum', fcfMargin: 'fcfMarginNum', roic: 'roicNum', cashConversion: 'cashConversionNum', netDebtEbitda: 'netDebtEbitdaNum', evEbitda: 'evEbitdaNum', sharesCagr3y: 'sharesCagr3yNum', sbcPct: 'sbcPctNum' };
 // Custom formulas add sort keys of the form 'formula:<id>'; SORT_NUM is
 // rebuilt with them by refreshFormulas() (batch 2d).
 let SORT_NUM = { ...BASE_SORT_NUM };
@@ -234,7 +246,7 @@ function renderBreadth() {
     + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}Snapshot ${summaryAsOf || 'today'} · ${b.total} companies</span>`;
 }
 function computeCoverage(stocks) {
-  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum', 'evNum', 'psNum', 'pfcfNum', 'fcfYieldNum', 'pegNum', 'roaNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'quickRatioNum', 'currentRatioNum', 'interestCoverageNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfTtmNum', 'netDebtNum'];
+  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum', 'evNum', 'psNum', 'pfcfNum', 'fcfYieldNum', 'pegNum', 'roaNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'quickRatioNum', 'currentRatioNum', 'interestCoverageNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfTtmNum', 'netDebtNum', 'fcfMarginNum', 'roicNum', 'cashConversionNum', 'netDebtEbitdaNum', 'evEbitdaNum', 'sharesCagr3yNum', 'sbcPctNum'];
   const out = {};
   for (const field of fields) out[field] = stocks.reduce((n, s) => n + (s[field] != null ? 1 : 0), 0);
   return out;
@@ -587,9 +599,13 @@ async function loadUniverse() {
       grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null,
       interestCoverageNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null,
       fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, revenueTtmNum: null, sharesNum: null,
+      fcfMarginNum: null, roicNum: null, cashConversionNum: null, netDebtEbitdaNum: null,
+      evEbitdaNum: null, sharesCagr3yNum: null, sbcPctNum: null,
       ev: '—', ps: '—', pfcf: '—', fcfYield: '—', peg: '—', roa: '—', grossMargin: '—', opMargin: '—',
       netMargin: '—', quickRatio: '—', currentRatio: '—', interestCoverage: '—', revCagr3y: '—', revCagr5y: '—',
       epsCagr3y: '—', epsCagr5y: '—', fcfGrowth: '—', fcfTtm: '—', netDebt: '—',
+      fcfMargin: '—', roic: '—', cashConversion: '—', netDebtEbitda: '—', evEbitda: '—',
+      sharesCagr3y: '—', sbcPct: '—',
     }));
     stocksLoaded = true;
     currentPage = 1;
@@ -742,6 +758,10 @@ const FORMULA_FIELD_ALIASES = [
   ['Price', 'priceNum'], ['P/E', 'peNum'], ['P/S', 'psNum'],
   ['P/FCF', 'pfcfNum'], ['FCF', 'fcfTtmNum'], ['PEG', 'pegNum'],
   ['ROE', 'roeNum'], ['ROA', 'roaNum'], ['ROCE', 'roceNum'],
+  ['FCF margin', 'fcfMarginNum'], ['ROIC', 'roicNum'],
+  ['Cash conversion', 'cashConversionNum'], ['Net debt / EBITDA', 'netDebtEbitdaNum'],
+  ['EV / EBITDA', 'evEbitdaNum'], ['Share dilution 3Y', 'sharesCagr3yNum'],
+  ['SBC / revenue', 'sbcPctNum'],
   ['Score', 'scoreNum'], ['EPS', 'epsNum'], ['Book value', 'bvNum'],
 ];
 function normalizeFormulaExpr(expr) {
@@ -840,12 +860,15 @@ const CSV_COLUMNS = [
   ['grossMarginNum', 'Gross margin'], ['opMarginNum', 'Operating margin'], ['netMarginNum', 'Net margin'],
   ['quickRatioNum', 'Quick ratio'], ['currentRatioNum', 'Current ratio'],
   ['interestCoverageNum', 'Interest coverage'], ['divYieldNum', 'Dividend yield'],
+  ['fcfMarginNum', 'FCF margin'], ['roicNum', 'ROIC'], ['cashConversionNum', 'Cash conversion'],
+  ['netDebtEbitdaNum', 'Net debt / EBITDA'], ['evEbitdaNum', 'EV / EBITDA'],
+  ['sharesCagr3yNum', 'Share dilution 3Y'], ['sbcPctNum', 'SBC / revenue'],
   ['instPct', 'Institutional ownership'], ['insiderPct', 'Insider ownership'], ['scoreNum', 'Score'],
 ];
 // Advanced-filter field picker: every numeric CSV column (all of them are
 // real summary fields), in CSV order.
 const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
-// Advanced-filter field picker (batch 2g): the 31 numeric summary fields
+// Advanced-filter field picker (batch 2g): the 38 numeric summary fields
 // plus one entry per valid custom formula, so a formula can be filtered
 // on like any other field. Pure: the caller passes formulaColumns().
 function advancedFieldOptions(formulaCols) {
@@ -1565,20 +1588,20 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt']];
+const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
 // Custom formulas (batch 2d): stored on this device, each a [key, name]
 // column pair. A formula whose expression no longer parses is kept in
 // the list with its error but gets no column, so bad data never breaks
 // the table. Columns are rebuilt by refreshFormulas().
 let customFormulas = lsGet(LS_KEYS.formulas, []);
 function validFormulaFields() {
-  // The 31 advanced fields plus the formula-only fields (batch 2j):
+  // The 38 advanced fields plus the formula-only fields (batch 2j):
   // trailing revenue, the share count, EPS (TTM) and book value per
   // share. epsNum/bvNum are real stock fields (populated from the
   // summary, used by the P/B predefined screen) but not columns.
   // The formula-only fields stay out of CSV_COLUMNS on purpose —
   // adding them there would grow the sort menu and the column list,
-  // which the 28-key sort/column contract in
+  // which the sort/column contract in
   // docs/phase2-screener-notes.md forbids.
   return new Set([...ADVANCED_FIELDS.map(([key]) => key), 'revenueTtmNum', 'sharesNum', 'epsNum', 'bvNum']);
 }
@@ -1592,7 +1615,7 @@ let COLS = [...BASE_COLS, ...formulaColumns()];
 // Batch-2b metric columns are opt-in: they stay hidden until the user
 // turns them on in Configure columns, so the table does not widen for
 // everyone the day the metrics land.
-const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt']);
+const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']);
 let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.filter(([key]) => !OPT_IN_COLS.has(key) && !key.startsWith('formula:')).map(([key]) => key)));
 // A new column shows by default; a column the user hides stays hidden.
 // The seen set tells the two apart, so a hidden column is never re-added.
@@ -1738,7 +1761,7 @@ function renderAdvancedGroup(group, path, depth) {
 // the stored tree, saved screens and evaluation all stay in fractions
 // while the input and the display show percent. A field that is not
 // listed here takes the number as typed.
-const PERCENT_FIELD_KEYS = ['changeNum', 'roeNum', 'roaNum', 'roceNum', 'growthNum', 'fcfYieldNum', 'divYieldNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'instPct', 'insiderPct'];
+const PERCENT_FIELD_KEYS = ['changeNum', 'roeNum', 'roaNum', 'roceNum', 'growthNum', 'fcfYieldNum', 'divYieldNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfMarginNum', 'roicNum', 'sharesCagr3yNum', 'sbcPctNum', 'instPct', 'insiderPct'];
 function isPercentField(field) { return PERCENT_FIELD_KEYS.includes(field); }
 function ruleValueForDisplay(field, value) {
   if (value == null) return '';

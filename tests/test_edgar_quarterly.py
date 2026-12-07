@@ -454,5 +454,75 @@ class TestQuarterlyConceptMerge(unittest.TestCase):
         self.assertEqual(edgar._ttm_strict(series), 2400)
 
 
+class TestTrailingFiscalYear(unittest.TestCase):
+    """Phase 4: quarters past the last 10-K get their fiscal year from
+    the (projected) year-end enclosing each quarter end — not
+    last_annual_year + 1 for all of them. With annuals stale by more
+    than a year, the old labelling put a recent quarter and a much
+    older Q4 in the same fiscal year, so a strict TTM window summed
+    quarters spanning seven quarters (PPG operating income)."""
+
+    def test_quarterly_series_labels_each_trailing_year(self):
+        # Annuals end FY2023; 10-Qs run through Q3 FY2025.
+        f = facts_for({"Revenues": [
+            k10("2023-12-31", 900),
+            q10("2023-03-31", "Q1", 190, frame="CY2023Q1"),
+            q10("2023-06-30", "Q2", 200, frame="CY2023Q2"),
+            q10("2023-09-30", "Q3", 210, frame="CY2023Q3"),
+            q10("2024-03-31", "Q1", 210, frame="CY2024Q1"),
+            q10("2024-06-30", "Q2", 220, frame="CY2024Q2"),
+            q10("2024-09-30", "Q3", 230, frame="CY2024Q3"),
+            q10("2025-03-31", "Q1", 240, frame="CY2025Q1"),
+            q10("2025-06-30", "Q2", 250, frame="CY2025Q2"),
+            q10("2025-09-30", "Q3", 260, frame="CY2025Q3"),
+        ]})
+        series = edgar._quarterly_series(f, "Revenues")
+        labels = [(p["fy"], p["fp"]) for p in series]
+        self.assertEqual(labels, [
+            (2023, "Q1"), (2023, "Q2"), (2023, "Q3"), (2023, "Q4"),
+            (2024, "Q1"), (2024, "Q2"), (2024, "Q3"),
+            (2025, "Q1"), (2025, "Q2"), (2025, "Q3")])
+        # The derived Q4 FY2023 is the annual minus Q1-Q3.
+        q4 = next(p for p in series if (p["fy"], p["fp"]) == (2023, "Q4"))
+        self.assertEqual(q4["val"], 900 - 190 - 200 - 210)
+        # No Q4 FY2024 exists (no 10-K to derive it from), so the
+        # strict TTM ending at Q3 FY2025 is unknown — the old code
+        # returned Q4 FY2023 + Q1-Q3 "FY2024", a seven-quarter span.
+        self.assertIsNone(edgar._ttm_strict(series))
+
+    def test_ytd_trailing_groups_by_fiscal_year(self):
+        # YTD cash-flow points for two fiscal years past the last 10-K:
+        # differencing must stay inside each year.
+        f = facts_for({CFO: [
+            k10("2023-12-31", 500),
+            q10("2024-03-31", "Q1", 60),
+            q10("2024-06-30", "Q2", 125),
+            q10("2024-09-30", "Q3", 190),
+            q10("2025-03-31", "Q1", 70),
+            q10("2025-06-30", "Q2", 145),
+            q10("2025-09-30", "Q3", 225),
+        ]})
+        out = edgar._quarterly_flow_ytd_series(f, [CFO], {})
+        self.assertEqual(out.get((2024, "Q1")), 60)
+        self.assertEqual(out.get((2024, "Q2")), 65)
+        self.assertEqual(out.get((2024, "Q3")), 65)
+        self.assertEqual(out.get((2025, "Q1")), 70)
+        self.assertEqual(out.get((2025, "Q2")), 75)
+        self.assertEqual(out.get((2025, "Q3")), 80)
+        self.assertNotIn((2024, "Q4"), out)
+
+    def test_stock_trailing_labels_each_year(self):
+        f = facts_for({"Assets": [
+            k10("2023-12-31", 1000),
+            q10("2024-03-31", "Q1", 1100),
+            q10("2025-03-31", "Q1", 1200),
+            q10("2025-06-30", "Q2", 1300),
+        ]})
+        out = edgar._quarterly_stock_series(f, ["Assets"], {2023: 1000})
+        self.assertEqual(out.get((2024, "Q1")), 1100)
+        self.assertEqual(out.get((2025, "Q1")), 1200)
+        self.assertEqual(out.get((2025, "Q2")), 1300)
+
+
 if __name__ == "__main__":
     unittest.main()

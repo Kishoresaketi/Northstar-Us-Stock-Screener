@@ -672,11 +672,16 @@ def _quarterly_series(facts, concept, fallbacks=(), prefer=None):
             q = by_fp["Q4"]
             out.append({"fy": int(a["end"][:4]), "fp": "Q4", "end": q["end"], "val": q["val"], "derived": False})
         prev_end = a["end"]
-    last_annual_year = int(annual[-1]["end"][:4]) if annual else 0
+    # Trailing quarters past the last 10-K: the fiscal year comes from
+    # the (projected) year-end that encloses each quarter end, not from
+    # last_annual_year + 1 for all of them — see _fy_for_trailing_end.
+    trailing_ends = _extrapolated_year_ends(annual) if annual else []
     for q in quarters:
         if prev_end is None or q["end"] > prev_end:
             if annual:
-                fy = last_annual_year + 1
+                fy = _fy_for_trailing_end(q["end"], trailing_ends)
+                if fy is None:
+                    fy = int(q["end"][:4]) + (1 if int(q["end"][5:7]) >= 10 else 0)
             else:
                 # No 10-K history: infer the fiscal year from the quarter end
                 # (an Oct-Dec quarter belongs to the next fiscal year).
@@ -786,10 +791,18 @@ def _quarterly_stock_series(facts, concepts, annual_by_year=None):
         if val is not None:
             out[(fy, "Q4")] = val
         prev_end = end
-    last_fy = int(year_ends[-1][:4]) if year_ends else 0
+    # Trailing quarter-end balances past the last 10-K: the fiscal year
+    # comes from the (projected) year-end enclosing each point's end
+    # date, not last_fy + 1 for all of them — see _fy_for_trailing_end.
+    trailing_ends = _extrapolated_year_ends([{"end": e} for e in year_ends]) if year_ends else []
     for p in sorted(qpts.values(), key=lambda p: p["end"]):
         if prev_end is None or p["end"] > prev_end:
-            fy = last_fy + 1 if year_ends else int(p["end"][:4]) + (1 if int(p["end"][5:7]) >= 10 else 0)
+            if year_ends:
+                fy = _fy_for_trailing_end(p["end"], trailing_ends)
+                if fy is None:
+                    fy = int(p["end"][:4]) + (1 if int(p["end"][5:7]) >= 10 else 0)
+            else:
+                fy = int(p["end"][:4]) + (1 if int(p["end"][5:7]) >= 10 else 0)
             out[(fy, p["fp"])] = p["val"]
     return out
 
@@ -888,11 +901,20 @@ def _quarterly_flow_ytd_series(facts, concepts, annual_by_year=None, non_negativ
         if fy_val is not None and q3 is not None:
             out[(fy, "Q4")] = fy_val - q3["val"]
         prev_end = end
-    last_fy = int(year_ends[-1][:4]) if year_ends else 0
     trailing = [p for p in ytd.values() if prev_end is None or p["end"] > prev_end]
     if trailing:
         if year_ends:
-            groups = {last_fy + 1: trailing}
+            # Trailing YTD points past the last 10-K are grouped by the
+            # fiscal year each point belongs to (see _fy_for_trailing_end):
+            # one group per year, so differencing never subtracts a
+            # prior-year YTD figure from this year's.
+            ends = _extrapolated_year_ends([{"end": e} for e in year_ends])
+            groups = {}
+            for p in trailing:
+                fy = _fy_for_trailing_end(p["end"], ends)
+                if fy is None:
+                    fy = int(p["end"][:4]) + (1 if int(p["end"][5:7]) >= 10 else 0)
+                groups.setdefault(fy, []).append(p)
         else:
             # No 10-K history at all: infer each point's fiscal year
             # from its end date (an Oct-Dec quarter belongs to the
@@ -1040,6 +1062,59 @@ def _cagr(annual, years_back):
     return (end / start) ** (1.0 / years_back) - 1
 
 
+def _nopat(ebit, pbt, tax):
+    """NOPAT = operating income x (1 - effective tax rate).
+
+    The effective tax rate is the reported income-tax expense over
+    profit before tax for the same year. None when operating income or
+    tax is missing, or when PBT is zero or negative — a tax rate on a
+    loss year is not a rate on operating profit.
+    """
+    if ebit is None or pbt is None or tax is None or pbt <= 0:
+        return None
+    return ebit * (1 - tax / pbt)
+
+
+def _roic(ebit, pbt, tax, equity, debt):
+    """Return on invested capital = NOPAT / (equity + debt).
+
+    Invested capital is equity plus debt — the same denominator as
+    ROCE, so the two are comparable: ROCE uses pre-tax EBIT, ROIC
+    uses after-tax operating profit. None when NOPAT is None, when
+    equity is missing or zero, when debt is missing, or when invested
+    capital is zero or negative (a negative denominator flips the
+    sign of the return). A negative NOPAT gives a negative ROIC,
+    reported as-is like a negative ROE.
+    """
+    nopat = _nopat(ebit, pbt, tax)
+    if nopat is None or not equity or debt is None:
+        return None
+    invested = equity + debt
+    if invested <= 0:
+        return None
+    return nopat / invested
+
+
+def _fy_for_trailing_end(end, extrapolated_ends):
+    """Fiscal-year label for a quarter-end past the last reported annual.
+
+    The fiscal year is the year of the first (projected) year-end on or
+    after the quarter end — the same year-ends _fiscal_quarter uses to
+    place the quarter inside its year. Trailing quarters used to get
+    last_annual_year + 1 unconditionally, so when the annuals were
+    stale by more than a year a recent quarter and a much older Q4
+    shared one fiscal year and a strict TTM window mixed them (PPG
+    operating income: the window summed a Q4 two years old with the
+    last three quarters). None when the end lies past every projected
+    year-end; the caller falls back to the end-date inference instead
+    of guessing a year.
+    """
+    for ye in extrapolated_ends:
+        if ye >= end:
+            return int(ye[:4])
+    return None
+
+
 def _period_label(series):
     """'Q3 FY2025' for the latest quarter in a series, else None."""
     if not series:
@@ -1150,6 +1225,59 @@ def metrics(symbol, price=None):
     prior_fcf = (prior_ttm_cfo - prior_ttm_capex) if prior_ttm_cfo is not None and prior_ttm_capex is not None else None
     fcf_growth = ((fcf_ttm / prior_fcf) - 1) if fcf_ttm is not None and prior_fcf and prior_fcf > 0 else None
 
+    # Phase 4 financial-intelligence ratios (Dec 2026). Each is None
+    # when an input is missing, zero, or (for the leverage ratios)
+    # non-positive: a misleading ratio is never shown.
+    # FCF margin: the share of trailing revenue that becomes free cash.
+    fcf_margin = (fcf_ttm / ttm_revenue) if fcf_ttm is not None and ttm_revenue else None
+    # Cash conversion (TTM): trailing operating cash flow over trailing
+    # net income. None when net income is missing or zero/negative — a
+    # conversion ratio on a loss year is not a quality signal. (The
+    # per-year table on the profile uses the looser guard and can show
+    # a negative conversion for a loss year; see the notes doc.)
+    cash_conversion_ttm = (ttm_cfo / ttm_income) if ttm_cfo is not None and ttm_income and ttm_income > 0 else None
+    # TTM EBITDA: TTM operating income plus TTM depreciation, through
+    # the same strict windows. Depreciation is a cash-flow YTD series,
+    # so the quarter's own value is derived by differencing, like
+    # capex. The two series must end at the same quarter — otherwise
+    # EBITDA would mix periods (EBIT from one window, depreciation
+    # from an older one).
+    depr_annual = _year_map(_annual_concept(data, ["DepreciationDepletionAndAmortization", "Depreciation"]))
+    depr_q = _quarterly_flow_ytd_series(data, ["DepreciationDepletionAndAmortization", "Depreciation"], depr_annual, non_negative=True)
+    # _quarterly_flow_ytd_series returns a {(fy, fp): val} map; the
+    # strict TTM needs the chronological point list, like every other
+    # quarterly series in metrics().
+    depr_series = [{"fy": fy, "fp": fp, "val": v} for (fy, fp), v in sorted(depr_q.items())]
+    ttm_depr = _ttm_strict(depr_series)
+    _depr_last = depr_series[-1] if depr_series else None
+    _ebit_last = ebit_q[-1] if ebit_q else None
+    _ebitda_aligned = (_depr_last is not None and _ebit_last is not None
+                       and (_depr_last["fy"], _depr_last["fp"]) == (_ebit_last["fy"], _ebit_last["fp"]))
+    ebitda_ttm = ((ttm_ebit + ttm_depr) if ttm_ebit is not None and ttm_depr is not None and _ebitda_aligned else None)
+    # Leverage on EBITDA: None when EBITDA is missing or non-positive,
+    # or when the numerator is missing.
+    net_debt_ebitda = (net_debt / ebitda_ttm) if net_debt is not None and ebitda_ttm and ebitda_ttm > 0 else None
+    ev_ebitda = (ev / ebitda_ttm) if ev is not None and ebitda_ttm and ebitda_ttm > 0 else None
+    # ROIC and SBC % of revenue are latest-annual figures (the tax rate
+    # and the SBC expense are annual disclosures): the latest year in
+    # which every input is present, never a mix of years.
+    op_annual = _year_map(_annual_concept(data, ["OperatingIncomeLoss"]))
+    pbt_annual = _year_map(_annual_concept(data, ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"]))
+    tax_annual = _year_map(_annual_concept(data, ["IncomeTaxExpenseBenefit"]))
+    roic_years = sorted(set(op_annual) & set(pbt_annual) & set(tax_annual) & set(equity) & set(debt))
+    roic = (_roic(op_annual[roic_years[-1]], pbt_annual[roic_years[-1]], tax_annual[roic_years[-1]],
+                   equity[roic_years[-1]], debt[roic_years[-1]]) if roic_years else None)
+    sbc_annual = _year_map(_annual_concept(data, ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"]))
+    sbc_years = sorted(set(sbc_annual) & set(rev_annual))
+    sbc_pct_revenue = ((sbc_annual[sbc_years[-1]] / rev_annual[sbc_years[-1]])
+                       if sbc_years and rev_annual[sbc_years[-1]] else None)
+    # Share dilution: the share count's own growth — a rising count
+    # dilutes existing holders. Weighted-average shares, the same
+    # series behind the EPS CAGRs; None when a year lacks shares.
+    shares_growth_1y = _cagr(wshares_annual, 1)
+    shares_cagr_3y = _cagr(wshares_annual, 3)
+    shares_cagr_5y = _cagr(wshares_annual, 5)
+
     eps_ttm = (ttm_income / shares) if ttm_income and shares else None
     pe = (price / eps_ttm) if price and eps_ttm and eps_ttm > 0 else None
     prior_ttm_income = _prior_ttm_strict(income_q)
@@ -1201,6 +1329,20 @@ def metrics(symbol, price=None):
             "eps_cagr_3y": eps_cagr_3y,
             "eps_cagr_5y": eps_cagr_5y,
             "fcf_growth": fcf_growth,
+            # Phase 4: none of these depend on the share count, so they
+            # compute normally on this path — except EV/EBITDA, whose
+            # numerator is None here. Share dilution uses weighted
+            # shares, like the EPS CAGRs above.
+            "fcf_margin": fcf_margin,
+            "cash_conversion_ttm": cash_conversion_ttm,
+            "ebitda_ttm": ebitda_ttm,
+            "net_debt_ebitda": net_debt_ebitda,
+            "ev_ebitda": None,
+            "roic": roic,
+            "sbc_pct_revenue": sbc_pct_revenue,
+            "shares_growth_1y": shares_growth_1y,
+            "shares_cagr_3y": shares_cagr_3y,
+            "shares_cagr_5y": shares_cagr_5y,
         }
     return {
         "symbol": symbol.upper(),
@@ -1238,6 +1380,16 @@ def metrics(symbol, price=None):
         "eps_cagr_3y": eps_cagr_3y,
         "eps_cagr_5y": eps_cagr_5y,
         "fcf_growth": fcf_growth,
+        "fcf_margin": fcf_margin,
+        "cash_conversion_ttm": cash_conversion_ttm,
+        "ebitda_ttm": ebitda_ttm,
+        "net_debt_ebitda": net_debt_ebitda,
+        "ev_ebitda": ev_ebitda,
+        "roic": roic,
+        "sbc_pct_revenue": sbc_pct_revenue,
+        "shares_growth_1y": shares_growth_1y,
+        "shares_cagr_3y": shares_cagr_3y,
+        "shares_cagr_5y": shares_cagr_5y,
     }
 
 
@@ -1272,6 +1424,11 @@ def statements(symbol):
     pbt = annual(["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"])
     tax = annual(["IncomeTaxExpenseBenefit"])
     advertising = annual(["AdvertisingExpense"])
+    # Stock-based compensation expense, as reported in the 10-K (the
+    # tag is the expense recognised in the year, equal to the cash-flow
+    # add-back). Filers that do not break it out get None — shown as
+    # "—", never estimated.
+    sbc = annual(["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"])
     curr_assets = annual(["AssetsCurrent"], flow=False)
     curr_liab = annual(["LiabilitiesCurrent"], flow=False)
     receivables = annual(["AccountsReceivableNetCurrent"], flow=False)
@@ -1325,6 +1482,7 @@ def statements(symbol):
             "cfo": cfo.get(fy),
             "capex": capex.get(fy),
             "fcf": ((cfo.get(fy) or 0) - (capex.get(fy) or 0)) if cfo.get(fy) is not None and capex.get(fy) is not None else None,
+            "sbc": sbc.get(fy),
             "dividends": dividends.get(fy),
             # Advertising expense, as reported in the 10-K. Filers that do
             # not break it out (e.g. Google, JPMorgan) get None — shown as
@@ -1337,6 +1495,22 @@ def statements(symbol):
             "net_margin": (ni / rev) if ni is not None and rev else None,
             "roe": (ni / eq) if ni is not None and eq else None,
             "roce": (ebit / (eq + db)) if ebit is not None and eq and db is not None else None,
+            # Phase 4: ROIC (NOPAT over equity + debt, same denominator
+            # as ROCE), FCF margin, cash conversion (None on a loss
+            # year, like the TTM figure in metrics()), net debt over
+            # EBITDA (annual EBITDA is operating income plus
+            # depreciation; None when EBITDA is not positive), SBC as
+            # a share of revenue, and the share-count change — the
+            # dilution behind the EPS CAGRs.
+            "roic": _roic(ebit, pbt.get(fy), tax.get(fy), eq, db),
+            "fcf_margin": (((cfo.get(fy) - capex.get(fy)) / rev)
+                           if cfo.get(fy) is not None and capex.get(fy) is not None and rev else None),
+            "cash_conversion": (cfo.get(fy) / ni) if cfo.get(fy) is not None and ni and ni > 0 else None,
+            "net_debt_ebitda": (((db - cash.get(fy)) / (ebit + depreciation.get(fy)))
+                                if db is not None and cash.get(fy) is not None and ebit is not None
+                                and depreciation.get(fy) is not None and (ebit + depreciation.get(fy)) > 0 else None),
+            "sbc_pct": (sbc.get(fy) / rev) if sbc.get(fy) is not None and rev else None,
+            "shares_change": ((sh / shares.get(fy - 1)) - 1) if sh and shares.get(fy - 1) else None,
             "debt_equity": (db / eq) if db is not None and eq else None,
             "current_ratio": (curr_assets.get(fy) / curr_liab.get(fy)) if curr_assets.get(fy) and curr_liab.get(fy) else None,
             "asset_turnover": (rev / assets.get(fy)) if rev and assets.get(fy) else None,
@@ -1403,6 +1577,17 @@ def statements(symbol):
         ttm_ni = _ttm_at(ni_full, p["fy"], p["fp"])
         ttm_ebit = _ttm_at(op_full, p["fy"], p["fp"])
         ttm_cogs = _ttm_at(cogs_full, p["fy"], p["fp"])
+        # Phase 4 TTM figures for the quarterly ratios: the same
+        # trailing windows, aligned by construction (_ttm_at walks the
+        # same (fy, fp) keys), so a quarter's ROIC, FCF margin, cash
+        # conversion and net debt / EBITDA all describe the same
+        # trailing year.
+        ttm_pbt = _ttm_at(pbt_q, p["fy"], p["fp"])
+        ttm_tax = _ttm_at(tax_q, p["fy"], p["fp"])
+        ttm_cfo = _ttm_at(cfo_q, p["fy"], p["fp"])
+        ttm_capex = _ttm_at(capex_q, p["fy"], p["fp"])
+        ttm_depr = _ttm_at(depreciation_q, p["fy"], p["fp"])
+        ttm_fcf = ((ttm_cfo - ttm_capex) if ttm_cfo is not None and ttm_capex is not None else None)
         receivables = receivables_q.get(key)
         inventory = inventory_q.get(key)
         payable = payables_q.get(key)
@@ -1422,6 +1607,12 @@ def statements(symbol):
             # ratios, so quarterly and yearly figures are comparable.
             "roe": (ttm_ni / eq) if ttm_ni is not None and eq else None,
             "roce": (ttm_ebit / (eq + db)) if ttm_ebit is not None and eq and db is not None else None,
+            "roic": _roic(ttm_ebit, ttm_pbt, ttm_tax, eq, db),
+            "fcf_margin": (ttm_fcf / ttm_rev) if ttm_fcf is not None and ttm_rev else None,
+            "cash_conversion": (ttm_cfo / ttm_ni) if ttm_cfo is not None and ttm_ni and ttm_ni > 0 else None,
+            "net_debt_ebitda": (((db - cash_q.get(key)) / (ttm_ebit + ttm_depr))
+                                if db is not None and cash_q.get(key) is not None and ttm_ebit is not None
+                                and ttm_depr is not None and (ttm_ebit + ttm_depr) > 0 else None),
             "debt_equity": (db / eq) if db is not None and eq else None,
             "current_ratio": (curr_assets_q.get(key) / curr_liab_q.get(key)) if curr_assets_q.get(key) and curr_liab_q.get(key) else None,
             "asset_turnover": (ttm_rev / assets_q.get(key)) if ttm_rev and assets_q.get(key) else None,

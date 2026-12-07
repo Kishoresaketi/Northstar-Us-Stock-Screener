@@ -22,13 +22,13 @@ columns, and included in CSV export.
 - **Small cap** added to the market-cap filter (under $2B), needed by the
   profitable-small-caps preset.
 - **Sort by any metric**: all 19 new fields added to `SORT_NUM` and to the
-  sort dropdown (28 sort keys total). Missing values still sort last.
+  sort dropdown (35 sort keys total after Phase 4 batch 4a). Missing values still sort last.
 - **19 new result columns** (EV, P/S, P/FCF, FCF yield, PEG, ROA, gross,
   operating and net margin, quick and current ratio, interest coverage,
   revenue CAGR 3Y/5Y, EPS CAGR 3Y/5Y, FCF growth, FCF TTM, net debt).
   They are **opt-in**: hidden by default in Configure columns, so the
   table does not widen for everyone the day the metrics land. The
-  `COLS` / `data-col` / `data-sort` / sort-option sets are all 28 and
+  `COLS` / `data-col` / `data-sort` / sort-option sets are all 35 and
   equal; the Node test guards this indirectly via `SORT_NUM`.
 - **CSV export**: an Export CSV button downloads the full filtered result
   set (not just the visible page) as raw numbers, empty where a value is
@@ -81,7 +81,7 @@ columns, and included in CSV export.
 ## Batch 2c — advanced AND/OR filters with nested groups (Dec 6, 2026)
 
 - **Query builder** ("Advanced filters" group in the panel): rules over any
-  of the 31 numeric fields (every CSV column except ticker/name/sector),
+  of the 38 numeric fields (every CSV column except ticker/name/sector),
   operators `>`, `>=`, `<`, `<=`, `=`, `between` (inclusive, reversed
   bounds accepted). Rules nest in AND/OR groups up to two levels below
   the root; each group has its own ALL/ANY switch. The tree is plain
@@ -114,14 +114,14 @@ columns, and included in CSV export.
   closed, AND/OR/nested evaluation, rule counting, advanced rules ANDing
   with dropdown filters in `passesFilters`, `FILTER_RESETS` coverage for
   all 28 dropdown filters, preset defaults clearing advanced rules, and
-  the advanced field picker listing 31 real stock fields.
+  the advanced field picker listing 38 real stock fields.
 - Python suite: 160 tests OK. All 14 Node suites pass.
 
 ## Batch 2d — custom formulas and custom ratios (Dec 6, 2026)
 
 - **Formula engine** (pure `parseFormula` / `evalFormulaAst` in app.js):
   tokenizer plus recursive-descent parser for `+ - * / ( )`, unary
-  minus, decimal numbers and field references (any of the 31 numeric
+  minus, decimal numbers and field references (any of the 38 numeric
   summary fields). Precedence and parentheses behave as expected.
   Unknown fields are rejected at parse time; a missing value or a
   division by zero evaluates to no value, never a guess and never
@@ -185,7 +185,7 @@ columns, and included in CSV export.
 
 - **Real .xlsx**: an "Export Excel" button next to Export CSV downloads
   the full filtered result set as `northstar-screen-YYYY-MM-DD.xlsx`,
-  sheet "Screen". Same 34 columns and values as the CSV export; numbers
+  sheet "Screen". Same 41 columns and values as the CSV export; numbers
   are real Excel numbers, a missing value is a blank cell, the header
   row is bold.
 - **Dependency-free writer** (pure `xlsxCrc32` / `xlsxZip` /
@@ -205,7 +205,7 @@ columns, and included in CSV export.
 ## Tests
 
 - `tests/test_screener_filters.js` now 437 checks: CRC-32 standard
-  vector, column letters (A/Z/AA/AZ/BA/ZZ/AAA, 34 columns end at AH),
+  vector, column letters (A/Z/AA/AZ/BA/ZZ/AAA, 41 columns end at AO),
   XML escaping, ZIP signature and all 7 parts present, sheet named
   Screen, bold header style, shared strings, number cells, missing
   values leave no cell, header-only dimension for an empty export.
@@ -214,7 +214,7 @@ columns, and included in CSV export.
 ## Batch 2g — formulas in the Advanced builder and in exports (Dec 6, 2026)
 
 - **Formulas as filter fields**: the Advanced filter builder's field
-  picker now lists every valid custom formula after the 31 summary
+  picker now lists every valid custom formula after the 38 summary
   fields, so a formula can be filtered on with any operator, including
   between. `evalRule` needed no change: formula values already live on
   the row as `formula:<id>`, so a missing formula value excludes the
@@ -236,7 +236,7 @@ columns, and included in CSV export.
 
 ## Tests
 
-- `tests/test_screener_filters.js` now 451 checks: picker lists 31
+- `tests/test_screener_filters.js` now 642 checks: picker lists 38
   fields with no formulas and appends formula fields, formula rules
   pass/fail/missing/between, export column composition, formula values
   in CSV (header, value, missing empty) and in Excel (shared string,
@@ -421,7 +421,7 @@ new tests below unless marked "live check owed".
   max-width:100%}`, `.adv-group-head{flex-wrap:wrap}`, head and
   rule selects max-width:100%.
 - **7. Formula field names are internal only**: parseFormula now
-  runs the expression through `normalizeFormulaExpr`, which maps 34
+  runs the expression through `normalizeFormulaExpr`, which maps 41
   friendly aliases to internal keys (longest first, case-insensitive,
   word-boundary — "Revenue CAGR 3Y" beats "Revenue", "FCF yield"
   beats "FCF", and internal keys like pegNum are never rewritten
@@ -434,7 +434,7 @@ new tests below unless marked "live check owed".
   stock fields, populated from the summary, used by the P/B
   predefined screen — but not columns). The formula-only fields stay
   out of CSV_COLUMNS on purpose: adding them would grow the sort
-  menu and the column list past the 28-key contract. The formula UI
+  menu and the column list past the 35-key contract. The formula UI
   has a field picker (every friendly name) + Insert button, and the
   note now says friendly names work. Live check owed: type
   "Revenue / Shares" in the preview.
@@ -499,7 +499,7 @@ new tests below unless marked "live check owed".
   (percent field detection, input→fraction, display→percent,
   field-switch conversion, ROE > 50 end to end), fix 7 (alias
   mapping incl. longest-first, case-insensitivity, internal keys
-  untouched, "Revenue / Shares" evaluates, 34 aliases each mapping
+  untouched, "Revenue / Shares" evaluates, 41 aliases each mapping
   to a real field), fix 8 (fixes.css hides hidden popover/toast),
   fix 9 (viewFromHash for all views + profile tickers + empty/
   unknown hashes), fix 10 (no preset carries a sort key). The old

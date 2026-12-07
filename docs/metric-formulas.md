@@ -25,6 +25,23 @@ files, the `data/fundamentals-summary.json` screener table, and the live
   positive payment, so FCF = CFO − capex).
 - **Net debt**: latest debt minus latest cash (both from the latest
   annual balance sheet).
+- **EBITDA (TTM)**: TTM operating income plus TTM depreciation. Both
+  series must be complete strict TTM windows ending at the same quarter;
+  a gap quarter or mismatched ends makes EBITDA `None`. Depreciation
+  comes from the quarterly YTD series (10-Qs report it year-to-date,
+  so each quarter is the difference from the prior YTD point in the
+  same fiscal year).
+- **NOPAT**: operating income × (1 − effective tax rate), effective
+  tax rate = income tax / pre-tax income from the same year. `None`
+  when pre-tax income ≤ 0 or the tax is missing. Negative NOPAT is
+  reported as-is (a negative ROIC is a real signal).
+- **Invested capital**: latest equity + latest debt — the same
+  denominator as ROCE, so ROIC and ROCE stay directly comparable.
+- **Share-based compensation (SBC)**: the annual SBC expense tag
+  (`us-gaap:ShareBasedCompensation`, falling back to
+  `AllocatedShareBasedCompensationExpense`) from the 10-K.
+- **Share counts**: annual weighted-average shares outstanding from
+  the 10-K, one point per fiscal year.
 
 ## Valuation
 
@@ -46,10 +63,12 @@ files, the `data/fundamentals-summary.json` screener table, and the live
 |---|---|---|---|
 | ROE | `roe` | TTM net income / latest equity | income or equity missing |
 | ROCE | `roce` | TTM EBIT / (latest equity + latest debt) | EBIT, equity or debt missing |
+| ROIC | `roic` | NOPAT / invested capital, both from the latest annual year that has operating income, pre-tax income, tax, equity and debt all present (never a mix of years) | any of the five inputs missing, pre-tax income ≤ 0, or invested capital ≤ 0 |
 | ROA | `roa` | TTM net income / latest assets | income or assets missing |
 | Gross margin | `gross_margin` | (TTM revenue − TTM COGS) / TTM revenue | revenue or TTM COGS missing |
 | Operating margin | `op_margin` | TTM EBIT / TTM revenue | EBIT or revenue missing |
 | Net margin | `net_margin` | TTM net income / TTM revenue | income or revenue missing |
+| FCF margin | `fcf_margin` | TTM FCF / TTM revenue | FCF or TTM revenue missing (kept signed: a cash-burning company shows a negative margin) |
 
 ## Financial health
 
@@ -57,6 +76,8 @@ files, the `data/fundamentals-summary.json` screener table, and the live
 |---|---|---|---|
 | Debt / equity | `debt_equity` | latest debt / latest equity | debt or equity missing |
 | Net debt | `net_debt` | latest debt − latest cash | debt or cash missing |
+| Net debt / EBITDA | `net_debt_ebitda` | latest net debt / TTM EBITDA | net debt or EBITDA missing, or EBITDA ≤ 0 (leverage is not infinite when earnings are negative) |
+| EV / EBITDA | `ev_ebitda` | EV / TTM EBITDA | EV or EBITDA missing, or EBITDA ≤ 0 |
 | Quick ratio | `quick_ratio` | (latest current assets − latest inventory) / latest current liabilities | any input missing, or current liabilities zero |
 | Current ratio | `current_ratio` | latest current assets / latest current liabilities | any input missing, or current liabilities zero |
 | Interest coverage | `interest_coverage` | TTM EBIT / TTM interest expense | EBIT or interest missing, or interest ≤ 0 (coverage is not infinite when a filer reports no interest) |
@@ -76,6 +97,11 @@ files, the `data/fundamentals-summary.json` screener table, and the live
 |---|---|---|---|
 | Dividend / share | `dividend_per_share` | latest full-year dividends / shares (dividends year must be within 2 years) | dividends or shares missing, or dividends stale |
 | Dividend yield | `dividend_yield` | dividend per share / price | dividend per share or price missing |
+| Cash conversion (TTM) | `cash_conversion_ttm` | TTM operating cash flow / TTM net income | either TTM missing, or TTM income ≤ 0 (the ratio has no meaning on a loss year) |
+| EBITDA (TTM) | `ebitda_ttm` | TTM operating income + TTM depreciation, both windows ending at the same quarter | either TTM missing, or the windows end at different quarters |
+| SBC / revenue | `sbc_pct_revenue` | latest annual SBC expense / latest annual revenue, both from the same latest year that has SBC and revenue | SBC or revenue missing |
+| Share dilution 1Y | `shares_growth_1y` | latest annual shares / shares one year earlier − 1 | either year's shares missing |
+| Share dilution 3Y / 5Y | `shares_cagr_3y` / `shares_cagr_5y` | (latest annual shares / shares N years earlier) ^ (1/N) − 1 | either endpoint missing or ≤ 0 |
 | Shares outstanding | `shares_outstanding` | see Inputs | no current share count |
 | Period label | `period_label` | e.g. `Q4 FY2025` for the latest quarter | no quarterly series |
 
@@ -91,17 +117,22 @@ files, the `data/fundamentals-summary.json` screener table, and the live
   "latest year" is the filer's latest 10-K year, not a calendar year.
 - **Share-class guard.** If P/E < 0.1, the share count and the price do
   not belong to the same share class: cap, P/E, EPS, book value, EV,
-  P/S, P/FCF, FCF yield and PEG are all `None` on that path, while the
-  non-share figures (ROE, ROCE, growth, margins, ratios, CAGRs) still
-  compute.
+  EV/EBITDA, P/S, P/FCF, FCF yield and PEG are all `None` on that path,
+  while the non-share figures (ROE, ROCE, ROIC, growth, margins,
+  ratios, CAGRs, dilution, SBC) still compute.
 
 ## Not computed (needs a new source or verification)
 
-- **EV/EBITDA and net debt/EBITDA**: EBITDA needs a quarterly
-  depreciation series whose 10-Q coverage is unverified — not computed
-  rather than approximated from annuals.
 - **Forward P/E**: needs analyst estimates (paid provider).
-- **Short interest, stock-based compensation, share dilution**: no
-  parsed source in the pipeline yet (SBC and dilution need the share
-  count history and SBC expense series wired in).
-- **Revenue per employee**: needs a headcount series (not parsed).
+- **Short interest**: no parsed source in the pipeline yet.
+- **Revenue per employee**: no standard XBRL headcount tag exists in
+  EDGAR companyfacts. Measured across all 517 index tickers, only 34
+  (6.6%) report any employee-count concept (`EntityNumberOfEmployees`
+  on 33, `NumberOfEmployees` on 1) — a cover-page figure with no
+  annual series, far too sparse to build a metric on. Skipped
+  honestly; it stays unavailable rather than approximated.
+- **Working-capital formulas**: the day-count ratios (debtor days,
+  inventory days, payable days, working capital days, cash conversion
+  cycle) are defined in `docs/phase4-financial-intelligence-notes.md`
+  and in the profile's working-capital view; they are statement-table
+  ratios, not `metrics()` keys, so they live outside this document.

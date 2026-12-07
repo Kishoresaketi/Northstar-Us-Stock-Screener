@@ -181,7 +181,7 @@ checkContains(html, 'id="chartTooltipDate"', 'index.html has the tooltip date el
 checkContains(html, 'id="chartTooltipPrice"', 'index.html has the tooltip price element');
 checkContains(html, 'id="chartCrosshair"', 'index.html has the crosshair line');
 checkContains(html, 'id="chartCrosshairDot"', 'index.html has the crosshair dot');
-checkContains(html, 'profile.js?v=22', 'index.html loads profile.js?v=22');
+checkContains(html, 'profile.js?v=23', 'index.html loads profile.js?v=23');
 checkContains(html, 'profile.css?v=7', 'index.html loads profile.css?v=7');
 checkContains(css, '.chart-tooltip', 'profile.css styles the tooltip');
 checkContains(css, '.chart-crosshair', 'profile.css styles the crosshair');
@@ -244,7 +244,7 @@ check(aaplLine.rangeLabel, '1 year', 'AAPL summary range label is 1 year');
 checkContains(html, 'id="chartSummary"', 'index.html has the chart summary line element');
 checkTrue(html.indexOf('id="chartSummary"') > html.indexOf('id="rangeSwitch"'), 'the summary line sits below the range switch');
 checkTrue(html.indexOf('id="chartSummary"') < html.indexOf('class="price-chart"'), 'the summary line sits above the chart');
-checkContains(html, 'profile.js?v=22', 'index.html loads profile.js?v=22');
+checkContains(html, 'profile.js?v=23', 'index.html loads profile.js?v=23');
 checkContains(html, 'profile.css?v=7', 'index.html loads profile.css?v=7');
 checkContains(css, '.chart-summary', 'profile.css styles the summary line');
 checkContains(css, 'flex-wrap:wrap', 'the summary line wraps instead of overflowing on a phone');

@@ -1,0 +1,658 @@
+{
+  "tickers": 517,
+  "failed": [],
+  "new_metrics_coverage": {
+    "fcf_margin": 440,
+    "cash_conversion_ttm": 473,
+    "ebitda_ttm": 270,
+    "net_debt_ebitda": 198,
+    "ev_ebitda": 196,
+    "roic": 347,
+    "sbc_pct_revenue": 486,
+    "shares_growth_1y": 498,
+    "shares_cagr_3y": 492,
+    "shares_cagr_5y": 466
+  },
+  "ttm_gains_losses": {
+    "fcf_ttm": {
+      "gained": 0,
+      "lost": 6,
+      "changed": 0,
+      "same": 449
+    },
+    "growth": {
+      "gained": 0,
+      "lost": 3,
+      "changed": 0,
+      "same": 479
+    },
+    "roe": {
+      "gained": 0,
+      "lost": 2,
+      "changed": 0,
+      "same": 492
+    },
+    "roce": {
+      "gained": 0,
+      "lost": 7,
+      "changed": 0,
+      "same": 339
+    },
+    "roa": {
+      "gained": 0,
+      "lost": 2,
+      "changed": 0,
+      "same": 492
+    },
+    "eps_ttm": {
+      "gained": 0,
+      "lost": 2,
+      "changed": 0,
+      "same": 495
+    },
+    "pe": {
+      "gained": 0,
+      "lost": 2,
+      "changed": 0,
+      "same": 470
+    },
+    "ps": {
+      "gained": 0,
+      "lost": 3,
+      "changed": 0,
+      "same": 480
+    },
+    "pfcf": {
+      "gained": 0,
+      "lost": 3,
+      "changed": 0,
+      "same": 389
+    },
+    "fcf_yield": {
+      "gained": 0,
+      "lost": 6,
+      "changed": 0,
+      "same": 444
+    },
+    "peg": {
+      "gained": 0,
+      "lost": 2,
+      "changed": 0,
+      "same": 345
+    },
+    "gross_margin": {
+      "gained": 0,
+      "lost": 6,
+      "changed": 0,
+      "same": 320
+    },
+    "op_margin": {
+      "gained": 0,
+      "lost": 8,
+      "changed": 0,
+      "same": 402
+    },
+    "net_margin": {
+      "gained": 0,
+      "lost": 3,
+      "changed": 0,
+      "same": 485
+    },
+    "interest_coverage": {
+      "gained": 0,
+      "lost": 7,
+      "changed": 0,
+      "same": 357
+    },
+    "fcf_margin": {
+      "gained": 440,
+      "lost": 0,
+      "changed": 0,
+      "same": 0
+    },
+    "cash_conversion_ttm": {
+      "gained": 473,
+      "lost": 0,
+      "changed": 0,
+      "same": 0
+    },
+    "net_debt_ebitda": {
+      "gained": 198,
+      "lost": 0,
+      "changed": 0,
+      "same": 0
+    },
+    "ev_ebitda": {
+      "gained": 196,
+      "lost": 0,
+      "changed": 0,
+      "same": 0
+    }
+  },
+  "ttm_losers": [
+    {
+      "symbol": "ATO",
+      "key": "gross_margin",
+      "old": 0.7869597763326033
+    },
+    {
+      "symbol": "CHTR",
+      "key": "interest_coverage",
+      "old": 6.492972972972973
+    },
+    {
+      "symbol": "CLX",
+      "key": "fcf_ttm",
+      "old": 684000000
+    },
+    {
+      "symbol": "CLX",
+      "key": "growth",
+      "old": -0.02972285446512246
+    },
+    {
+      "symbol": "CLX",
+      "key": "roe",
+      "old": 2.7445482866043616
+    },
+    {
+      "symbol": "CLX",
+      "key": "roa",
+      "old": 0.1584247437511239
+    },
+    {
+      "symbol": "CLX",
+      "key": "eps_ttm",
+      "old": 7.272133195500133
+    },
+    {
+      "symbol": "CLX",
+      "key": "pe",
+      "old": 15.149612505471056
+    },
+    {
+      "symbol": "CLX",
+      "key": "ps",
+      "old": 1.8417012028867117
+    },
+    {
+      "symbol": "CLX",
+      "key": "pfcf",
+      "old": 19.512878095497076
+    },
+    {
+      "symbol": "CLX",
+      "key": "fcf_yield",
+      "old": 0.051248206190083606
+    },
+    {
+      "symbol": "CLX",
+      "key": "peg",
+      "old": 0.10321396306208333
+    },
+    {
+      "symbol": "CLX",
+      "key": "gross_margin",
+      "old": 0.4382503104732993
+    },
+    {
+      "symbol": "CLX",
+      "key": "net_margin",
+      "old": 0.12156754519111357
+    },
+    {
+      "symbol": "CMS",
+      "key": "fcf_ttm",
+      "old": -1958000000
+    },
+    {
+      "symbol": "CMS",
+      "key": "fcf_yield",
+      "old": -0.08820564618188288
+    },
+    {
+      "symbol": "DUK",
+      "key": "growth",
+      "old": 0.060940061942065915
+    },
+    {
+      "symbol": "DUK",
+      "key": "ps",
+      "old": 4.370544774535503
+    },
+    {
+      "symbol": "DUK",
+      "key": "op_margin",
+      "old": 0.3867090237829484
+    },
+    {
+      "symbol": "DUK",
+      "key": "net_margin",
+      "old": 0.21821069803382845
+    },
+    {
+      "symbol": "FERG",
+      "key": "fcf_ttm",
+      "old": 2465000000
+    },
+    {
+      "symbol": "FERG",
+      "key": "growth",
+      "old": 0.07801609481800731
+    },
+    {
+      "symbol": "FERG",
+      "key": "roe",
+      "old": 0.3401920438957476
+    },
+    {
+      "symbol": "FERG",
+      "key": "roce",
+      "old": 0.27154799654078987
+    },
+    {
+      "symbol": "FERG",
+      "key": "roa",
+      "old": 0.11190704495459416
+    },
+    {
+      "symbol": "FERG",
+      "key": "eps_ttm",
+      "old": 10.245361853942018
+    },
+    {
+      "symbol": "FERG",
+      "key": "pe",
+      "old": 24.7136219891129
+    },
+    {
+      "symbol": "FERG",
+      "key": "ps",
+      "old": 1.5314788239130435
+    },
+    {
+      "symbol": "FERG",
+      "key": "pfcf",
+      "old": 19.891207312941177
+    },
+    {
+      "symbol": "FERG",
+      "key": "fcf_yield",
+      "old": 0.050273469290594654
+    },
+    {
+      "symbol": "FERG",
+      "key": "peg",
+      "old": 1.3982270695853811
+    },
+    {
+      "symbol": "FERG",
+      "key": "gross_margin",
+      "old": 0.3086269365317341
+    },
+    {
+      "symbol": "FERG",
+      "key": "op_margin",
+      "old": 0.08826836581709145
+    },
+    {
+      "symbol": "FERG",
+      "key": "net_margin",
+      "old": 0.06196901549225387
+    },
+    {
+      "symbol": "GE",
+      "key": "roce",
+      "old": 0.39736801255627036
+    },
+    {
+      "symbol": "GE",
+      "key": "op_margin",
+      "old": 0.4382120779838326
+    },
+    {
+      "symbol": "IP",
+      "key": "roce",
+      "old": 0.04911185010949793
+    },
+    {
+      "symbol": "IP",
+      "key": "op_margin",
+      "old": 0.050086855819339894
+    },
+    {
+      "symbol": "IP",
+      "key": "interest_coverage",
+      "old": 2.2677902621722845
+    },
+    {
+      "symbol": "LEN",
+      "key": "roce",
+      "old": 0.1356141814671709
+    },
+    {
+      "symbol": "LEN",
+      "key": "op_margin",
+      "old": 0.11805998897322234
+    },
+    {
+      "symbol": "LNT",
+      "key": "fcf_ttm",
+      "old": -231000000
+    },
+    {
+      "symbol": "LNT",
+      "key": "fcf_yield",
+      "old": -0.012267020363094072
+    },
+    {
+      "symbol": "NCLH",
+      "key": "interest_coverage",
+      "old": 2.02054597824932
+    },
+    {
+      "symbol": "PPG",
+      "key": "roce",
+      "old": 0.11575189263592567
+    },
+    {
+      "symbol": "PPG",
+      "key": "op_margin",
+      "old": 0.16121495327102803
+    },
+    {
+      "symbol": "PPG",
+      "key": "interest_coverage",
+      "old": 10.470817120622568
+    },
+    {
+      "symbol": "PSA",
+      "key": "roce",
+      "old": 0.08397580987681834
+    },
+    {
+      "symbol": "PSA",
+      "key": "op_margin",
+      "old": 0.32541741810005315
+    },
+    {
+      "symbol": "PSA",
+      "key": "interest_coverage",
+      "old": 4.699031326932899
+    },
+    {
+      "symbol": "RL",
+      "key": "fcf_ttm",
+      "old": 1397600000
+    },
+    {
+      "symbol": "RL",
+      "key": "pfcf",
+      "old": 17.00414281625644
+    },
+    {
+      "symbol": "RL",
+      "key": "fcf_yield",
+      "old": 0.058809197899936
+    },
+    {
+      "symbol": "RMD",
+      "key": "interest_coverage",
+      "old": 85.74879971011867
+    },
+    {
+      "symbol": "RVTY",
+      "key": "gross_margin",
+      "old": 0.549010269699
+    },
+    {
+      "symbol": "SWK",
+      "key": "roce",
+      "old": 0.12243183331071343
+    },
+    {
+      "symbol": "SWK",
+      "key": "op_margin",
+      "old": 0.12444082426280767
+    },
+    {
+      "symbol": "SWK",
+      "key": "interest_coverage",
+      "old": 4.370011534025375
+    },
+    {
+      "symbol": "T",
+      "key": "gross_margin",
+      "old": 0.6242355570732313
+    },
+    {
+      "symbol": "TT",
+      "key": "gross_margin",
+      "old": 0.39978731740079476
+    },
+    {
+      "symbol": "WEC",
+      "key": "fcf_ttm",
+      "old": -1712100000
+    },
+    {
+      "symbol": "WEC",
+      "key": "fcf_yield",
+      "old": -0.04430506305559189
+    }
+  ],
+  "regained_3d_check": {
+    "tickers_checked": 106,
+    "lost": [
+      {
+        "symbol": "DUK",
+        "key": "growth",
+        "old": 0.060940061942065915
+      },
+      {
+        "symbol": "DUK",
+        "key": "op_margin",
+        "old": 0.3867090237829484
+      },
+      {
+        "symbol": "DUK",
+        "key": "net_margin",
+        "old": 0.21821069803382845
+      },
+      {
+        "symbol": "FERG",
+        "key": "fcf_ttm",
+        "old": 2465000000
+      },
+      {
+        "symbol": "FERG",
+        "key": "growth",
+        "old": 0.07801609481800731
+      },
+      {
+        "symbol": "FERG",
+        "key": "roe",
+        "old": 0.3401920438957476
+      },
+      {
+        "symbol": "FERG",
+        "key": "roce",
+        "old": 0.27154799654078987
+      },
+      {
+        "symbol": "FERG",
+        "key": "roa",
+        "old": 0.11190704495459416
+      },
+      {
+        "symbol": "FERG",
+        "key": "eps_ttm",
+        "old": 10.245361853942018
+      },
+      {
+        "symbol": "FERG",
+        "key": "gross_margin",
+        "old": 0.3086269365317341
+      },
+      {
+        "symbol": "FERG",
+        "key": "op_margin",
+        "old": 0.08826836581709145
+      },
+      {
+        "symbol": "FERG",
+        "key": "net_margin",
+        "old": 0.06196901549225387
+      },
+      {
+        "symbol": "RVTY",
+        "key": "gross_margin",
+        "old": 0.549010269699
+      },
+      {
+        "symbol": "SWK",
+        "key": "roce",
+        "old": 0.12243183331071343
+      },
+      {
+        "symbol": "SWK",
+        "key": "op_margin",
+        "old": 0.12444082426280767
+      }
+    ]
+  },
+  "label_changes": [
+    {
+      "symbol": "CLX",
+      "gone": [],
+      "added": [
+        "Q1 FY2027"
+      ]
+    },
+    {
+      "symbol": "DUK",
+      "gone": [
+        "Q1 FY2017"
+      ],
+      "added": [
+        "Q1 FY2018"
+      ]
+    },
+    {
+      "symbol": "FERG",
+      "gone": [],
+      "added": [
+        "Q1 FY2027"
+      ]
+    }
+  ],
+  "label_change_tickers": 3,
+  "annual_coverage": {
+    "annual_rows": 7073,
+    "sbc": 6636,
+    "ratio_roic": 3688,
+    "ratio_fcf_margin": 5847,
+    "ratio_cash_conversion": 5885,
+    "ratio_net_debt_ebitda": 3646,
+    "ratio_sbc_pct": 6172,
+    "ratio_shares_change": 6284
+  },
+  "quarterly_ratio_coverage": {
+    "quarterly_ratio_rows": 5944,
+    "q_roic": 2999,
+    "q_fcf_margin": 4386,
+    "q_cash_conversion": 5324,
+    "q_net_debt_ebitda": 2133
+  },
+  "ppg": {
+    "old_metrics": {
+      "fcf_ttm": 1588000000,
+      "growth": 0.06386233269598462,
+      "roe": 0.1977080972169752,
+      "period_label": "Q3 FY2026"
+    },
+    "new_metrics": {
+      "fcf_ttm": 1588000000,
+      "growth": 0.06386233269598462,
+      "roe": 0.1977080972169752,
+      "period_label": "Q3 FY2026",
+      "fcf_margin": 0.09513539420081477,
+      "roic": 0.09874168950559688,
+      "net_debt_ebitda": null,
+      "ebitda_ttm": null
+    },
+    "old_labels": [
+      "Q2 FY2025",
+      "Q2 FY2026",
+      "Q3 FY2024",
+      "Q3 FY2025",
+      "Q3 FY2026",
+      "Q4 FY2023",
+      "Q4 FY2024",
+      "Q4 FY2025"
+    ],
+    "new_labels": [
+      "Q2 FY2025",
+      "Q2 FY2026",
+      "Q3 FY2024",
+      "Q3 FY2025",
+      "Q3 FY2026",
+      "Q4 FY2023",
+      "Q4 FY2024",
+      "Q4 FY2025"
+    ]
+  },
+  "builtin": {
+    "tickers": 517,
+    "failed": [],
+    "old_quarterly_diffs": 29,
+    "annual_new_years": 0,
+    "annual_changed": 21,
+    "ratio_new_years": 0,
+    "ratio_changed": 20,
+    "sum_mismatches": 0,
+    "q4_mismatches": 0,
+    "no_quarterly_ratios": 18,
+    "dividends_coverage": {
+      "annual_gained": 0,
+      "quarterly_gained": 7
+    },
+    "metrics_dividend_yield": 376,
+    "metrics_changed": 20,
+    "coverage": {
+      "quarters": 5943,
+      "cash": 5029,
+      "assets": 5904,
+      "debt": 4532,
+      "equity": 5539,
+      "curr_assets": 5009,
+      "curr_liab": 5009,
+      "receivables": 3714,
+      "inventory": 3429,
+      "cfo": 5791,
+      "capex": 4669,
+      "fcf": 4567,
+      "dividends": 3555,
+      "cogs": 3514,
+      "payables": 3941,
+      "expenses": 4675,
+      "other_income": 1958,
+      "interest": 4386,
+      "depreciation": 4004,
+      "pbt": 5541,
+      "tax": 5855,
+      "q_opm": 4675,
+      "q_net_margin": 5932,
+      "q_roe": 5471,
+      "q_roce": 3389,
+      "q_debt_equity": 4246,
+      "q_current_ratio": 5008,
+      "q_asset_turnover": 5841,
+      "q_debtor_days": 3685,
+      "q_inventory_days": 2573,
+      "q_payable_days": 2667,
+      "q_working_capital_days": 4958,
+      "q_ccc": 1548
+    }
+  }
+}
