@@ -1206,7 +1206,7 @@ function renderSnapshot(profile, data) {
   const m = data ? (data.metrics || {}) : {};
   const annual = data ? (data.annual || []) : [];
   const latest = annual.length ? annual[annual.length - 1] : null;
-  document.querySelector('#keyMetrics').innerHTML = [['Market cap', fmtCap(m.cap)], ['P/E ratio', fmtNum(m.pe, 1)], ['ROE', fmtPct(m.roe)], ['ROIC', fmtPct(m.roic)], ['Debt / equity', fmtNum(m.debt_equity)], ['Net debt / EBITDA', m.net_debt_ebitda == null ? '—' : `${m.net_debt_ebitda.toFixed(1)}x`], ['EPS (TTM)', fmtDollars(m.eps_ttm)], ['Book value / share', fmtDollars(m.book_value_per_share)], ['Dividend yield', fmtPct(m.dividend_yield)], ['FCF margin', fmtPct(m.fcf_margin)], ['Cash conversion', m.cash_conversion_ttm == null ? '—' : `${m.cash_conversion_ttm.toFixed(2)}x`], ['52W range', '<span id="metric52w">—</span>'], ['50-day avg', `<span id="metricMA50">${ma50Value != null ? fmtDollars(ma50Value) : '—'}</span>`], ['200-day avg', `<span id="metricMA200">${ma200Value != null ? fmtDollars(ma200Value) : '—'}</span>`]].map(([name, value]) => `<div><span>${name}</span><strong>${value}</strong></div>`).join('');
+  document.querySelector('#keyMetrics').innerHTML = [['Market cap', fmtCap(m.cap)], ['P/E ratio', fmtNum(m.pe, 1)], ['ROE', fmtPct(m.roe)], ['ROIC', fmtPct(m.roic)], ['Debt / equity', fmtNum(m.debt_equity)], ['Net debt / EBITDA', m.net_debt_ebitda == null ? '—' : `${m.net_debt_ebitda.toFixed(1)}x`], ['EV / EBITDA', m.ev_ebitda == null ? '—' : `${m.ev_ebitda.toFixed(1)}x`], ['EPS (TTM)', fmtDollars(m.eps_ttm)], ['Book value / share', fmtDollars(m.book_value_per_share)], ['Dividend yield', fmtPct(m.dividend_yield)], ['FCF margin', fmtPct(m.fcf_margin)], ['Cash conversion', m.cash_conversion_ttm == null ? '—' : `${m.cash_conversion_ttm.toFixed(2)}x`], ['52W range', '<span id="metric52w">—</span>'], ['50-day avg', `<span id="metricMA50">${ma50Value != null ? fmtDollars(ma50Value) : '—'}</span>`], ['200-day avg', `<span id="metricMA200">${ma200Value != null ? fmtDollars(ma200Value) : '—'}</span>`]].map(([name, value]) => `<div><span>${name}</span><strong>${value}</strong></div>`).join('');
   const growthCard = m.growth == null
     ? ['Revenue trend', 'Trailing revenue growth is not available from the company filings.', 'trending-up']
     : ['Revenue trend', m.growth >= 0 ? `Revenue grew ${fmtPct(m.growth)} over the last twelve months.` : `Revenue was down ${fmtPct(Math.abs(m.growth))} over the last twelve months.`, 'trending-up'];
@@ -1450,6 +1450,21 @@ async function loadInsiderTx(symbol) {
     if (note) note.textContent = '';
   }
 }
+// Chart axes (Dec 7, 2026 — the user could not see any price or date
+// scale on the profile chart): the price line is drawn in a 1000x300
+// viewBox, y = 282 - ((value - min) / span * 242), so the top of the
+// plot is y=40 and the bottom y=282. The left 120 viewBox units are
+// reserved for Y-axis price labels (HTML overlays, not SVG text —
+// preserveAspectRatio="none" would skew SVG text), and the plot
+// starts at CHART_PLOT_LEFT. X-axis date labels live in the
+// #chartAxisDates strip below the chart, positioned by the same
+// plot fraction, so they never disturb the hover math.
+const CHART_PLOT_LEFT = 120;
+const CHART_PLOT_WIDTH = 1000 - CHART_PLOT_LEFT;
+// ViewBox x of chart point i in a series of n points.
+function chartPlotX(index, count) {
+  return CHART_PLOT_LEFT + (index / Math.max(count - 1, 1)) * CHART_PLOT_WIDTH;
+}
 async function loadChart(range, opts = {}) {
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
   // A redraw replaces the chart under any visible hover tooltip, so hide
@@ -1463,6 +1478,7 @@ async function loadChart(range, opts = {}) {
   if (!opts.silent) {
     svg.innerHTML = '';
     chartHoverPoints = null; chartHoverMin = null; chartHoverSpan = null;
+    clearChartAxes();
   }
   // Silent background refetches (the 60 s interval in live mode) must
   // not show the loader over the already-rendered chart (batch 2j):
@@ -1485,7 +1501,7 @@ async function loadChart(range, opts = {}) {
       cell.textContent = `$${Number(data.fiftyTwoWeekLow).toLocaleString('en-US', { maximumFractionDigits: 2 })} – $${Number(data.fiftyTwoWeekHigh).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     }
     const values = points.map(point => Array.isArray(point) ? point[1] : point.close); const min = Math.min(...values); const max = Math.max(...values); const span = Math.max(max - min, 1);
-    const coords = values.map((value, index) => `${(index / Math.max(values.length - 1, 1) * 1000).toFixed(2)},${(282 - ((value - min) / span * 242)).toFixed(2)}`);
+    const coords = values.map((value, index) => `${chartPlotX(index, values.length).toFixed(2)},${(282 - ((value - min) / span * 242)).toFixed(2)}`);
     // Moving averages: only daily series support day-based averages, so
     // they are drawn and valued from daily closes (1mo/6mo/1y/3y). The
     // 5y/max files are weekly/monthly points and get no average lines.
@@ -1505,11 +1521,13 @@ async function loadChart(range, opts = {}) {
       const pts = [];
       series.forEach((v, i) => {
         if (v == null) return;
-        pts.push(`${(i / Math.max(values.length - 1, 1) * 1000).toFixed(2)},${(282 - ((v - min) / span * 242)).toFixed(2)}`);
+        pts.push(`${chartPlotX(i, values.length).toFixed(2)},${(282 - ((v - min) / span * 242)).toFixed(2)}`);
       });
       return pts.length ? `<path class="${cls}" d="M${pts.join(' L')}"></path>` : '';
     };
-    svg.innerHTML = `<path class="area" d="M0,300 L${coords.join(' L')} L1000,300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
+    const axes = chartAxisTicks(points, min, max, range);
+    const grid = axes.yTicks.map(t => `<line class="grid" x1="${CHART_PLOT_LEFT}" x2="1000" y1="${t.y.toFixed(2)}" y2="${t.y.toFixed(2)}"/>`).join('');
+    svg.innerHTML = `${grid}<path class="area" d="M${CHART_PLOT_LEFT},300 L${coords.join(' L')} L1000,300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
     // Price history (batch 2k): the hover scrub and the section below
     // the chart both read the series that was just drawn.
     chartHoverPoints = normalizeChartPoints(points);
@@ -1517,6 +1535,7 @@ async function loadChart(range, opts = {}) {
     chartHoverSpan = span;
     renderPriceHistory(points, range);
     renderChartSummary(points, range);
+    renderChartAxes(axes);
     const legend = document.querySelector('#chartLegend');
     if (legend) {
       const show50 = ma50.some(v => v != null);
@@ -1607,8 +1626,10 @@ function priceHistorySummary(points, bandPct) {
   }
   return { latest, oneDayAgo, oneWeekAgo, nearMatches: near.slice(0, 10), nearTotal: near.length, bandPct: band };
 }
-// Index of the chart point nearest a viewBox x (0..1000). The chart
-// plots point i at x = i / (n - 1) * 1000, so this inverts it.
+// Index of the chart point nearest a plot x (0..1000 in plot
+// coordinates, i.e. after the CHART_PLOT_LEFT offset is removed).
+// The chart plots point i at plot x = i / (n - 1) * 1000, so this
+// inverts it.
 function nearestChartIndex(count, xView) {
   if (!count || count < 1) return -1;
   if (count === 1) return 0;
@@ -1695,6 +1716,129 @@ function renderChartSummary(points, range) {
   }
   el.innerHTML = `<span>Latest close: <strong>${line.latestPrice} on ${line.latestDate}</strong></span><span>${line.rangeLabel}: ${line.startDate} – ${line.endDate}</span>`;
 }
+// Chart axis labels (Dec 7, 2026): the chart drew a price line with
+// no scale at all — no price ticks on the Y axis, no date ticks on
+// the X axis. These pure helpers compute the ticks from the series
+// the chart just drew, so the Node suites can test them directly;
+// renderChartAxes writes them into the DOM. Y labels are HTML
+// overlays inside .price-chart (SVG text would be skewed by
+// preserveAspectRatio="none"); X labels live in the #chartAxisDates
+// strip below the chart, positioned by the same plot fraction, and
+// the Y tick positions double as light SVG gridlines.
+// Format an axis price like prices elsewhere ($348): whole dollars
+// when the tick step is coarse, one decimal when the step is under
+// $10, two when it is under $1.
+function fmtAxisPrice(value, step) {
+  const decimals = step >= 10 ? 0 : step >= 1 ? 1 : 2;
+  return '$' + Number(value).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+// Format an axis date short enough for five ticks on a ~390px phone:
+// month + day for short ranges, month + year for long ones. The full
+// date is already on the summary line above the chart and in the
+// hover tooltip, so the axis can stay compact.
+function fmtAxisDate(ts, range) {
+  if (ts == null) return '—';
+  const longRange = ['3y', '5y', '10y', 'max'].includes(range);
+  const d = new Date(Number(ts) * 1000);
+  return d.toLocaleDateString('en-US', longRange
+    ? { timeZone: 'America/New_York', month: 'short', year: 'numeric' }
+    : { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+}
+// A "nice" round step near span / (targetCount - 1): 1, 2, 2.5, 5 or
+// 10 times a power of ten, so tick labels read $300, $325, $350
+// instead of $317.33.
+function niceAxisStep(span, targetCount) {
+  const raw = span / Math.max(targetCount - 1, 1);
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  return step * mag;
+}
+// Axis ticks for a chart series. yTicks are nice round prices
+// covering the visible range, each with its viewBox y and its top
+// position as a percentage of the 300-high chart; xTicks are five
+// evenly spaced points across the series, each with its left
+// position as a percentage of the chart width (12% plot offset
+// included) and an edge flag so the first label starts at the plot
+// edge and the last ends at it instead of overflowing. A series
+// under two points gives empty ticks, never a guess.
+function chartAxisTicks(points, min, max, range) {
+  const series = normalizeChartPoints(points);
+  const empty = { yTicks: [], xTicks: [] };
+  if (series.length < 2) return empty;
+  const span = Math.max(max - min, 1);
+  const step = niceAxisStep(span, 5);
+  const yTicks = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) {
+    const y = 282 - ((v - min) / span * 242);
+    yTicks.push({ value: Number(v.toFixed(10)), label: fmtAxisPrice(v, step), y, topPct: y / 300 * 100 });
+  }
+  if (yTicks.length < 2) {
+    // Too few nice ticks (e.g. a nearly flat series): fall back to
+    // the endpoints, but only when they are far enough apart for
+    // two labels not to overlap — otherwise keep the top one only.
+    const ends = [min, max].map(v => {
+      const y = 282 - ((v - min) / span * 242);
+      return { value: v, label: fmtAxisPrice(v, step), y, topPct: y / 300 * 100 };
+    });
+    yTicks.length = 0;
+    if (max > min && ends[0].topPct - ends[1].topPct >= 6) yTicks.push(ends[0]);
+    yTicks.push(ends[1]);
+  }
+  const fractions = [0, 0.25, 0.5, 0.75, 1];
+  const seen = new Set();
+  const xTicks = [];
+  fractions.forEach((f, fi) => {
+    const i = Math.round(f * (series.length - 1));
+    if (seen.has(i)) return;
+    seen.add(i);
+    xTicks.push({
+      ts: series[i].ts,
+      label: fmtAxisDate(series[i].ts, range),
+      leftPct: chartPlotX(i, series.length) / 10,
+      edge: fi === 0 ? 'first' : fi === fractions.length - 1 ? 'last' : '',
+    });
+  });
+  return { yTicks, xTicks };
+}
+// Write the axis ticks into the DOM. Y labels are absolutely
+// positioned divs inside .price-chart at their tick's top position;
+// X labels are spans in the #chartAxisDates strip below the chart.
+// Called from loadChart after every draw, so labels update on range
+// switches and ticker changes; clearChartAxes removes them when a
+// fresh load clears the chart.
+function renderChartAxes(axes) {
+  const box = document.querySelector('.price-chart');
+  if (box) {
+    box.querySelectorAll('.chart-axis-label').forEach(el => el.remove());
+    (axes.yTicks || []).forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'chart-axis-label';
+      el.style.top = `${t.topPct}%`;
+      el.textContent = t.label;
+      box.appendChild(el);
+    });
+  }
+  const strip = document.querySelector('#chartAxisDates');
+  if (strip) {
+    strip.innerHTML = '';
+    (axes.xTicks || []).forEach(t => {
+      const el = document.createElement('span');
+      el.style.left = `${t.leftPct}%`;
+      if (t.edge === 'first') el.style.transform = 'none';
+      else if (t.edge === 'last') el.style.transform = 'translateX(-100%)';
+      el.textContent = t.label;
+      strip.appendChild(el);
+    });
+  }
+}
+function clearChartAxes() {
+  const box = document.querySelector('.price-chart');
+  if (box) box.querySelectorAll('.chart-axis-label').forEach(el => el.remove());
+  const strip = document.querySelector('#chartAxisDates');
+  if (strip) strip.innerHTML = '';
+}
 // Chart hover/scrub (batch 2k): a crosshair line + dot on the price
 // line and a tooltip with the date and price at that point. The
 // overlays are siblings of the SVG inside .price-chart (positioned
@@ -1713,12 +1857,15 @@ function showChartHover(event) {
   const rect = box.getBoundingClientRect();
   if (!rect.width) return;
   const xView = (event.clientX - rect.left) / rect.width * 1000;
-  const idx = nearestChartIndex(chartHoverPoints.length, xView);
+  // The plot starts at CHART_PLOT_LEFT in viewBox units, so map the
+  // pointer x into plot coordinates before finding the nearest point.
+  const plotX = (xView - CHART_PLOT_LEFT) * 1000 / CHART_PLOT_WIDTH;
+  const idx = nearestChartIndex(chartHoverPoints.length, plotX);
   if (idx < 0) return;
   const point = chartHoverPoints[idx];
   const label = chartHoverLabel(point);
   if (!label) return;
-  const leftPct = idx / (chartHoverPoints.length - 1) * 100;
+  const leftPct = chartPlotX(idx, chartHoverPoints.length) / 10;
   // The chart plots y = 282 - ((value - min) / span * 242) in a
   // 300-high viewBox, so the dot's top is that y as a percentage.
   const topPct = (282 - ((point.close - chartHoverMin) / chartHoverSpan * 242)) / 300 * 100;

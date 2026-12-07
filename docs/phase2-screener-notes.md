@@ -519,6 +519,54 @@ new tests below unless marked "live check owed".
   (the 14 from batch 2i plus test_popover.js); test_screener_filters
   557, test_profile_topholders 4679 (after the v=17 pin fix).
 
+### Refresh-restore follow-up (Dec 7, 2026)
+
+User report (Dec 7, 09:16): refreshing while viewing the NVDA profile
+went to Home instead of staying on NVDA. Investigation found the
+branch mechanism (fix 9 above) is present and working, and the report
+is explained by the deployment the user was on, not by the branch code.
+
+- **Branch verified working.** A jsdom reproduction loading the real
+  index.html + scripts with `#profile-NVDA` in the URL (working fetch,
+  so loadUniverse / loadSummary / refreshQuotes all run): the profile
+  view is visible at load and still visible after 5.5 s of async data
+  loads, the hash stays `#profile-NVDA`, no errors; an open-then-reload
+  round trip keeps the profile too. (One jsdom run mid-investigation
+  threw `clearChartAxes is not defined` — an artifact of the file being
+  rewritten by a concurrent edit while the page fetched it, not a real
+  defect: clearChartAxes is a hoisted top-level declaration in
+  profile.js.)
+- **Root cause of the report: production has no restore code at all.**
+  Main-branch app.js / profile.js contain no `viewFromHash`,
+  `restoreViewFromHash` or `hashchange` listener (verified via the
+  GitHub API and by fetching the live production profile.js, which is
+  the old 8-company version). Fix 9 lives only on universe-expansion;
+  the merge to main is the user's call, so until it happens a refresh
+  on any profile (or #screener etc., same mechanism) on production or
+  GitHub Pages always lands on Home. A secondary suspect on the
+  preview is a stale phone cache: vercel.json sets no Cache-Control,
+  so a browser that cached a pre-2j index.html + versioned JS keeps
+  serving the old files. Recommendation (not done here): add
+  `Cache-Control: no-cache` for index.html, and confirm which
+  deployment URL he was on.
+- **Tests.** New `tests/test_profile_refresh_restore.js` — **34
+  checks**: viewFromHash cases (profile tickers incl. lowercase and
+  dotted, all four main views, empty / `#home` / unknown / malformed
+  hashes), a stub-DOM restoreViewFromHash dispatch test (profile hash
+  re-opens the ticker, view hash shows the view, no/unknown hash opens
+  nothing so Home stays), and wiring pins (restore call sits after the
+  openProfile definition in profile.js, openProfile writes
+  `#profile-TICKER`, app.js loads before profile.js, profile view
+  hidden by default). The parser cases overlap
+  test_screener_filters.js:606-614; the new value is the dispatch and
+  wiring coverage. Python suite **241 OK**; all **19 Node suites**
+  pass (18 existing + this one).
+- **No frontend files changed by this work**, so no cache-bust bump
+  (app.js v=17, profile.js v=25, profile.css v=8, styles.css v=9).
+- **Live check still owed:** reload on `#profile-NVDA` on the Vercel
+  preview in a real browser — jsdom cannot replace it, and the 2j
+  "live check owed" line above is closed only by that check.
+
 ## Batch 2k — chart price history (Dec 6, 2026)
 
 Kishore asked for ticker prices for 1 day and 1 week, the dates the
@@ -713,3 +761,67 @@ above the chart" option (not a price-history list above the chart).
   `tests/test_profile_topholders.js` were also bumped to v=22/v=7.
 - Python suite: **220 tests OK** (unchanged — no Python touched).
   All 17 Node suites pass.
+
+## Chart axis labels — Y price ticks and X date ticks (Dec 7, 2026)
+
+- The user reported the profile chart showed a price line with no
+  scale at all: no price ticks on the Y axis, no date ticks on the
+  X axis. Root cause: the hand-drawn SVG never drew any axis
+  labels (a grep for yAxis/xAxis/axis across profile.js, app.js and
+  index.html found nothing).
+- Y axis: 3–5 "nice" round price ticks covering the visible range
+  (1 / 2 / 2.5 / 5 / 10 times a power of ten), formatted like
+  prices elsewhere ($300, $325 — whole dollars when the step is
+  coarse, one decimal under $10, two under $1). Each tick doubles
+  as a light horizontal gridline in the SVG. AAPL 1y reads
+  $250 / $300 / $350.
+- X axis: five evenly spaced date ticks across the loaded series.
+  Short ranges (1M/6M/1Y) label month + day ("Nov 17"); long
+  ranges (3Y/5Y/10Y/MAX) label month + year ("Dec 2026") so five
+  ticks fit a ~390px phone without overlapping. The first label
+  starts at the plot's left edge and the last ends at its right
+  edge instead of overflowing.
+- Implementation: the plot now starts at `CHART_PLOT_LEFT = 120`
+  viewBox units, leaving a gutter for the Y labels. Y labels are
+  HTML overlays inside `.price-chart` (SVG text would be skewed by
+  `preserveAspectRatio="none"`, the same reason the hover tooltip
+  is HTML); X labels live in a new `#chartAxisDates` strip below
+  the chart, positioned by the same plot fraction. Pure helpers
+  `chartAxisTicks(points, min, max, range)`, `fmtAxisPrice`,
+  `fmtAxisDate` and `niceAxisStep` compute the ticks, so the Node
+  suites test them directly; `renderChartAxes` writes them into
+  the DOM from `loadChart` after every draw, and `clearChartAxes`
+  removes them when a fresh load clears the chart — so labels
+  update on range switches and ticker changes and never show a
+  stale ticker's scale. The old repeating-gradient background
+  lines on `.price-chart` were removed (they would have doubled
+  with the tick gridlines).
+- Hover/scrub (batch 2k) is unchanged in behaviour but its math
+  moved into plot coordinates: the pointer x is mapped past the
+  120-unit gutter before finding the nearest point, and the
+  crosshair/dot left position comes from `chartPlotX`, so the
+  tooltip still lands on the price line.
+- **Cache busts**: profile.js v=25, profile.css v=8 (index.html
+  updated). The version pins in `tests/test_price_history.js`,
+  `tests/test_phase3_company.js` and
+  `tests/test_profile_topholders.js` were bumped to v=25/v=8 —
+  they were already stale at v=23 from the batch 4a push.
+- Live verification (browser): still owed — see the parent task.
+  Check on the preview: open AAPL, confirm $250/$300/$350 on the
+  left and Nov 17 … Nov 13 along the bottom; switch 1Y → 5Y and
+  confirm the X labels switch to month + year; open NVDA/GE and
+  confirm their labels match their own price ranges.
+
+## Tests
+
+- New `tests/test_chart_axes.js`, **57 checks**: `fmtAxisPrice`
+  and `niceAxisStep` units; `chartPlotX` gutter geometry; tick
+  counts, labels and positions on a rising 250-point fixture;
+  no-overlap spacing at phone width; range relabelling (1Y vs
+  5Y); short, flat and single-point series; real AAPL 1y data
+  (Y ticks $250/$300/$350, X ticks Nov 17 … Nov 13); wiring pins
+  (date strip order, v=25/v=8 pins, `.chart-axis-label` /
+  `.chart-axis-dates` / `line.grid` styles, loadChart and hover
+  hookup).
+- Full suites: Python **241 tests OK**; all **19 Node suites**
+  pass (18 previous + test_chart_axes.js).
