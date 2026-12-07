@@ -27,3 +27,7 @@
 #profitTable th,#balanceTable th,#cashflowTable th,#ratiosTable th,#quarterlyTable th{cursor:pointer}
 #profitTable th.sorted-asc::after,#balanceTable th.sorted-asc::after,#cashflowTable th.sorted-asc::after,#ratiosTable th.sorted-asc::after,#quarterlyTable th.sorted-asc::after{content:" \25B2";font-size:9px}
 #profitTable th.sorted-desc::after,#balanceTable th.sorted-desc::after,#cashflowTable th.sorted-desc::after,#ratiosTable th.sorted-desc::after,#quarterlyTable th.sorted-desc::after{content:" \25BC";font-size:9px}
+.company-description{background:#fff;border:1px solid var(--line);padding:21px;margin-top:18px}
+.company-description p:not(.eyebrow){font-size:12px;line-height:1.65;color:#536059;margin:12px 0 0}
+.company-description .desc-source{font-size:11px;color:var(--muted)}
+.company-description .desc-source a{color:#2e7d4f}

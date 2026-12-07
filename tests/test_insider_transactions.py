@@ -137,50 +137,75 @@ class TestParseForm4Transactions(unittest.TestCase):
 
 
 class TestBuildInsiderTransactions(unittest.TestCase):
-    def test_build_from_temp_staging(self):
+    def test_build_from_temp_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = os.path.join(tmp, "form4-cache")
             os.makedirs(cache)
             accession = "0001140361-26-044773"
             with open(os.path.join(cache, accession + ".xml"), "wb") as fh:
                 fh.write(FIXTURE_XML.encode())
-            insiders = {
-                "quarter": "2026-06-30",
-                "entries": {
-                    "AAPL": {
-                        "top": [{
-                            "name": "COOK TIMOTHY D", "cik": "1214156",
-                            "shares": 3215700, "filing_date": "2026-10-05",
-                            "accession": accession,
-                        }],
-                    },
-                    "MSFT": {"top": []},
-                },
-            }
-            insiders_path = os.path.join(tmp, "insiders.json")
-            with open(insiders_path, "w", encoding="utf-8") as fh:
-                json.dump(insiders, fh)
             cik_path = os.path.join(tmp, "cik-map.json")
             with open(cik_path, "w", encoding="utf-8") as fh:
-                json.dump({"AAPL": {"cik": "320193", "name": "Apple Inc."}}, fh)
+                json.dump({"AAPL": {"cik": "320193", "name": "Apple Inc."},
+                           "MSFT": {"cik": "789019", "name": "Microsoft Corp"}}, fh)
             out_path = os.path.join(tmp, "out.json")
-            build_tx.INSIDERS_PATH = insiders_path
             build_tx.CACHE_DIR = cache
             build_tx.CIK_MAP_PATH = cik_path
             build_tx.OUT_PATH = out_path
             out, stats = build_tx.build()
             self.assertEqual(stats["transactions"], 3)
-            self.assertEqual(stats["cache_miss"], 0)
-            self.assertEqual(stats["issuer_mismatch"], 0)
+            self.assertEqual(stats["parse_error"], 0)
+            self.assertEqual(stats["unmapped_issuer"], 0)
             entry = out["entries"]["AAPL"]
             self.assertEqual(entry["count"], 3)
             # Newest first, with the owner attached.
             self.assertEqual(entry["transactions"][0]["date"], "2026-10-02")
             self.assertEqual(entry["transactions"][0]["owner"], "COOK TIMOTHY D")
             self.assertEqual(entry["transactions"][0]["code"], "S")
-            # The ticker with no top owners gets no entry.
+            # The ticker with no cached filings gets no entry.
             self.assertNotIn("MSFT", out["entries"])
             self.assertTrue(os.path.exists(out_path))
+
+    def test_shared_cik_covers_both_class_tickers(self):
+        # FOX/FOXA, GOOG/GOOGL, NWS/NWSA share one CIK: the same
+        # filing's transactions belong to every class ticker (the
+        # title match inside the parser filters by class letter).
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "form4-cache")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "0001140361-26-044773.xml"), "wb") as fh:
+                fh.write(FIXTURE_XML.encode())
+            cik_path = os.path.join(tmp, "cik-map.json")
+            with open(cik_path, "w", encoding="utf-8") as fh:
+                json.dump({"AAPL": {"cik": "320193", "name": "Apple Inc."},
+                           "GOOG": {"cik": "320193", "name": "Alphabet Inc."}}, fh)
+            out_path = os.path.join(tmp, "out.json")
+            build_tx.CACHE_DIR = cache
+            build_tx.CIK_MAP_PATH = cik_path
+            build_tx.OUT_PATH = out_path
+            out, _stats = build_tx.build()
+            # The bare "Common Stock" title counts for either ticker.
+            self.assertIn("AAPL", out["entries"])
+            self.assertIn("GOOG", out["entries"])
+            self.assertEqual(out["entries"]["GOOG"]["count"], 3)
+
+    def test_excluded_spoof_owner_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "form4-cache")
+            os.makedirs(cache)
+            spoof = FIXTURE_XML.replace("1214156", "1695879")
+            with open(os.path.join(cache, "0000000000-26-000001.xml"), "wb") as fh:
+                fh.write(spoof.encode())
+            cik_path = os.path.join(tmp, "cik-map.json")
+            with open(cik_path, "w", encoding="utf-8") as fh:
+                json.dump({"AAPL": {"cik": "320193", "name": "Apple Inc."}}, fh)
+            out_path = os.path.join(tmp, "out.json")
+            build_tx.CACHE_DIR = cache
+            build_tx.CIK_MAP_PATH = cik_path
+            build_tx.OUT_PATH = out_path
+            out, stats = build_tx.build()
+            self.assertEqual(stats["excluded_owner"], 1)
+            self.assertNotIn("AAPL", out["entries"])
 
 
 if __name__ == "__main__":

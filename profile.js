@@ -1080,6 +1080,7 @@ function renderFinancials(data) {
   renderHistVal(data);
   loadShareholding(data.symbol);
   loadInsiderTx(data.symbol);
+  loadDescription(data.symbol);
   loadDocuments(data.symbol);
 }
 
@@ -1171,9 +1172,53 @@ async function renderHistVal(data) {
   ]));
   if (note) note.textContent = 'Year-end close is the closest trading close to Dec 31 of each fiscal year. P/E uses reported diluted EPS; P/S and P/B use year-end shares outstanding. A blank multiple means the inputs were not reported.';
 }
+// Business description (Phase 3): the Wikipedia lead extract from
+// data/company-descriptions.json, with CC BY-SA attribution linking to
+// the article. Fetched lazily like the insider data. A ticker with no
+// verified article shows an honest "not available" line, never a guess.
+function descriptionState(entry) {
+  if (!entry || !entry.extract) return { text: 'No business description is available for this company.', url: null };
+  return { text: entry.extract, url: entry.url || null };
+}
+let companyDescData = null;
+let companyDescLoaded = false;
+async function loadDescription(symbol) {
+  const block = document.querySelector('#companyDescription');
+  const textEl = document.querySelector('#companyDescriptionText');
+  const sourceEl = document.querySelector('#companyDescriptionSource');
+  if (!block || !textEl || !sourceEl) return;
+  const fetchWithTimeout = async (url) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    try {
+      return await fetch(url, { cache: 'no-store', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+  try {
+    if (!companyDescLoaded) {
+      const response = await fetchWithTimeout('data/company-descriptions.json');
+      if (!response.ok) throw new Error('company descriptions unavailable');
+      companyDescData = await response.json();
+      companyDescLoaded = true;
+    }
+    const entry = companyDescData.entries && companyDescData.entries[symbol];
+    const state = descriptionState(entry);
+    textEl.textContent = state.text;
+    sourceEl.innerHTML = state.url
+      ? `Source: <a href="${escapeHtml(state.url)}" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA)`
+      : '';
+    block.hidden = false;
+  } catch (error) {
+    textEl.textContent = 'Business description data is still being built — check back soon.';
+    sourceEl.innerHTML = '';
+    block.hidden = false;
+  }
+}
 // Insider transactions (Phase 3): recent Form 4 transactions from
-// data/insider-transactions.json (each top insider's most recent filing).
-// Fetched lazily like the shareholding data, with a 15 s timeout.
+// data/insider-transactions.json (all cached Form 4 filings, latest 20
+// per ticker). Fetched lazily like the shareholding data, with a 15 s timeout.
 let insiderTxData = null;
 let insiderTxLoaded = false;
 async function loadInsiderTx(symbol) {
@@ -1196,14 +1241,14 @@ async function loadInsiderTx(symbol) {
     }
     const entry = insiderTxData.entries && insiderTxData.entries[symbol];
     if (!entry || !entry.transactions.length) {
-      emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'No recent insider transactions reported for this company in the latest Form 4 filings.');
+      emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'No insider transactions reported for this company in the Form 4 filings on file.');
       if (note) note.textContent = '';
       return;
     }
     table('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], entry.transactions.map(t => [
       fmtDate(t.date), t.owner, `${t.label} (${t.code})`, fmtShares(t.shares), fmtDollars(t.price), t.value == null ? '—' : fmtMillions(t.value), fmtShares(t.shares_after),
     ]));
-    if (note) note.textContent = 'Transactions from each top insider\u2019s most recent Form 4 filing (SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
+    if (note) note.textContent = 'The most recent 20 insider transactions per company, from all Form 4 filings on file (2016–2026, SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
   } catch (error) {
     emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'Insider transaction data is still being built — check back soon.');
     if (note) note.textContent = '';

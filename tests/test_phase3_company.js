@@ -72,7 +72,7 @@ const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
   'ttmCashflow', 'ttmRatios', 'halfYearly', 'halfYearlyRatios',
   'profitRowsFor', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
   'renderProfit', 'renderPeriodSection', 'renderBalance', 'renderCashflow',
-  'renderRatios', 'renderEarningsHistory', 'renderHistVal'];
+  'renderRatios', 'renderEarningsHistory', 'renderHistVal', 'descriptionState'];
 for (const name of fns) eval(extract(name));
 
 let checks = 0;
@@ -94,6 +94,15 @@ check(fmtDate('2026-09-26'), 'Sep 26, 2026', 'Sep 26 2026 formats as Sep 26, 202
 check(fmtDate('2023-12-31'), 'Dec 31, 2023', 'Dec 31 2023 formats as Dec 31, 2023');
 check(fmtDate(null), '—', 'null date formats as a dash');
 check(fmtDate(''), '—', 'empty date formats as a dash');
+
+// --- descriptionState (batch 3b) ---
+check(descriptionState(null).text, 'No business description is available for this company.', 'no entry shows the honest not-available line');
+check(descriptionState(null).url, null, 'no entry has no source URL');
+check(descriptionState({ extract: '' }).text, 'No business description is available for this company.', 'empty extract shows the honest not-available line');
+const descEntry = { extract: 'Apple Inc. is a technology company.', url: 'https://en.wikipedia.org/wiki/Apple_Inc.' };
+check(descriptionState(descEntry).text, 'Apple Inc. is a technology company.', 'description renders the stored extract');
+check(descriptionState(descEntry).url, 'https://en.wikipedia.org/wiki/Apple_Inc.', 'description keeps the article URL for attribution');
+check(descriptionState({ extract: 'Text only.' }).url, null, 'description without a URL has no source link');
 
 // --- cellNumber ---
 check(cellNumber('$12,345'), 12345, 'dollar millions parse back to a number');
@@ -237,17 +246,27 @@ check(aaplPttm.headers[1], 'TTM', 'AAPL P&L TTM view has a TTM column');
 check(aaplPttm.rows[0][1].startsWith('$'), true, 'AAPL P&L TTM revenue renders');
 const aaplEh = earningsHistoryRows(aapl.quarterly);
 check(aaplEh.length, aapl.quarterly.length, 'AAPL earnings history covers all reported quarters');
-// The static file predates the derived-Q4 end-date fix, so its three
-// derived Q4s carry no date yet; the other nine quarters do. The live
-// API serves all twelve with dates.
-check(aaplEh.filter(r => r.end != null).length >= 9, true, 'AAPL earnings history carries period-end dates');
+// The Dec 6 rebuild landed the derived-Q4 end dates in the static
+// files, so all twelve quarters carry dates now (the live API serves
+// them too).
+check(aaplEh.filter(r => r.end != null).length, aapl.quarterly.length, 'AAPL earnings history carries period-end dates on every quarter');
 const aaplHv = histValRows(aapl.annual, JSON.parse(fs.readFileSync(path.join(ROOT, 'data/chart/AAPL-10y.json'), 'utf8')).points);
 check(aaplHv.filter(r => r.pe != null).length >= 8, true, 'AAPL has a P/E for most of the last ten years');
-// P/S and P/B need the shares field, which lands in the static
-// financials files on the next full rebuild (the live API serves it now);
-// the fixture above already proves the math.
+// P/S and P/B need the shares field, which the Dec 6 rebuild landed in
+// the static files; the fixture above already proves the math.
+check(aaplHv.filter(r => r.ps != null).length >= 8, true, 'AAPL has a P/S for most of the last ten years');
+check(aaplHv.filter(r => r.pb != null).length >= 8, true, 'AAPL has a P/B for most of the last ten years');
 check(marginTrendCard(aapl.annual) != null, true, 'AAPL gets a margin-trend card');
 check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-consistency card');
+
+// --- description wiring (batch 3b) ---
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
+checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
+checkContains(indexHtml, 'profile.js?v=20', 'index.html loads profile.js?v=20');
+checkContains(indexHtml, 'profile.css?v=6', 'index.html loads profile.css?v=6');
+checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
+checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 
 // --- renderHistVal (async, stubbed chart) ---
 async function main() {

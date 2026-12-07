@@ -121,15 +121,14 @@ Form 4 holdings), `~/workspace/northstar-screener/insiders-2026Q2.json`
 - Live-browser verification of the new sections on the Vercel preview
   (TTM switch, statement search/sort/collapse, historical valuation,
   earnings history, insider transactions, segments note, insights cards,
-  15-year annuals once the rebuild lands).
-- Full multi-year insider transaction history (enumerate all Form 4s per
-  owner, not just the latest filing).
-- Business description via a verified free source (e.g. Wikipedia summary
-  with a ticker→article map, if coverage proves adequate).
-- Segment revenue if a free machine-readable source is found (e.g. parsing
-  10-K documents — a large build).
-- Static data rebuild so `data/financials/*.json` carries 15 annual years.
+  15-year annuals, business descriptions).
 - Mobile check of the new sections on a real phone.
+- Investigate the duplicate-quarter / missing-Q4 root cause in
+  `_quarterly_series` (see "Batch 3b" below): fixing it would restore
+  TTM metrics for many of the 72 tickers that went value→null on
+  `eps_ttm` in the rebuild.
+- Segment revenue stays unbuildable (see "Batch 3b" below); revisit only
+  if a free machine-readable segment source appears.
 
 ## Tests
 
@@ -148,3 +147,220 @@ Form 4 holdings), `~/workspace/northstar-screener/insiders-2026Q2.json`
   `test_profile_screenerin.js`); two version-pin assertions were bumped
   to v19 (`test_price_history.js`, `test_profile_topholders.js`).
 - Cache busts: profile.js v=19, profile.css v=5 (index.html updated).
+
+## What was built in 3b (batch 3b, Dec 6, 2026)
+
+### 1. Static data rebuild — 15-year financials
+
+- Ran the project's own `scripts/rebuild_financials.py` (8 workers,
+  ~79s). Backup:
+  `~/workspace/northstar-screener/financials-backup-3b-2026-12-06`.
+  The old validation report was preserved (copied to `.orig`, then
+  restored); the new report is
+  `scripts/financials-rebuild-validation-2026-12-06.json`.
+- **517 tickers, 0 failed**; 2,160 annual new years; 2,160 ratio new
+  years; 0 quarterly sum mismatches; 0 Q4-vs-annual mismatches; 18
+  tickers with no quarterly ratios (pre-existing coverage gap).
+- Spot checks PASS: AAPL and NVDA both have 15 annual years
+  (2012–2026), `shares` on 15/15 rows (AAPL FY2025: 14,702,703,000;
+  NVDA FY2025: 24,300,000,000), Q4 end dates present (AAPL
+  2024-09-28, 2025-09-27, 2026-09-26; NVDA 2024-01-28, 2025-01-26,
+  2026-01-25).
+- Validation details: 255 old quarterly diffs (218 EPS restatements,
+  11 net income, 2 revenue, 2 operating income, 22 label-missing =
+  quarters rolling out of the 12-quarter window, e.g. ADI Q4 FY2023,
+  NTAP Q3/Q1 FY2011); 50 annual changed values + 32 ratio changed
+  values (small SEC restatements, e.g. ADSK FY2026 EPS 5.378→5.404,
+  AVY debt restatements).
+- **117 tickers' metrics changed; 72 went value→null on `eps_ttm`
+  (74 roe, 68 pe, 30 growth, 13 roce): INVESTIGATED, NOT a rebuild
+  regression.** Root cause: the current code's strict TTM rule
+  (`_ttm_strict` in `lib/edgar.py`: None unless the last 4 quarters
+  are consecutive) applied to quarterly series that lack a derived Q4
+  or have a gap; the Nov 22 code produced a value instead (old ACN
+  `eps_ttm` 13.660916065772565 = exactly FY2026 annual net income
+  8,367,056,000 / weighted shares 612,481,327). Verified directly that
+  the LIVE API already returns the same nulls with current code
+  (`edgar.metrics("ACN", price=250)` → eps_ttm/pe/roe None, cap
+  works), so the rebuilt static files now match live behaviour. The
+  screener summary (`data/fundamentals-summary.json`) is NOT rebuilt
+  by this script, so screener P/E coverage is untouched.
+- Contributing data quirks: 22 tickers have duplicate quarterly
+  labels (e.g. ACN shows Q1 twice per FY — pre-existing in the Nov 22
+  files, caused by duplicate points in `_points` that `_quarterly`
+  dedupes by end date but `_quarterly_series` groups into duplicate
+  (fy,fp) rows; only 7 of the 72 null tickers overlap the dup-label
+  set), 32 tickers have NO Q4 row at all.
+- **Follow-up investigation item:** why the duplicate quarters /
+  missing derived Q4s occur in `_quarterly_series`; fixing it would
+  restore TTM metrics for many of the 72 tickers.
+- **PUSH SIZE: all 517 `data/financials` files changed, total
+  14.33 MB — exceeds the ~10 MB push-files size limit, so the
+  financials push must be split into 2–3 pushes (e.g. ~7 MB each).**
+
+### 2. Full multi-year insider transaction history
+
+- Assessment first (parsed all 35,895 cached Form 4 XMLs,
+  `~/workspace/northstar-screener/form4-cache/`, 307 MB): 0 parse
+  errors; 2,237 unmapped issuers skipped (filings where our CIK is
+  only a reporting owner); 20,476 filings with transactions; 13,182
+  filings with no transactions (holdings-only); **43,149 total
+  transactions across 506 tickers, date range 2008-03-11 to
+  2026-11-20**; per-ticker median 68, p90 132, max 965 (ABT), then
+  CMI 858, HUM 784, ADI 653, ACN 604; per-owner median 1 tx, p90 4,
+  max 355; filings per owner median 1, p90 3, max 28. Date skew: 2026
+  alone has 16,083 tx (cache built Nov 2026, latest filings
+  dominate); last 2 years = 22,737, last 3 years = 25,010.
+- Projected sizes at ~200 B/tx compact: all tx ~8.6 MB (too big),
+  latest 50/ticker ~4.7 MB, latest 30/ticker ~3.0 MB, latest
+  20/ticker ~2.0 MB.
+- **CAP CHOSEN: latest 20 transactions per ticker, compact JSON
+  (~2.0 MB)** — same row count the profile already displays well,
+  same file-size order as 3a (1.77 MB), but drawn from ALL cached
+  filings (2016–2026) instead of only each top owner's latest filing.
+- `scripts/build_insider_transactions.py` was REWRITTEN IN PLACE to
+  full-cache enumeration (CIK→ticker mapping, EXCLUDED_OWNER_CIKS
+  skip, joint filings to first owner, $0 price stored as no price,
+  rows sorted by transaction date only — the cache carries no filing
+  dates, so the `filing_date` field was dropped from rows; profile.js
+  does not display it).
+- First run: 506 tickers, 10,092 tx, 2.02 MB; AAPL 20 tx (was 14),
+  2026-11-17 → 2026-10-02; NVDA 20 tx, 2026-11-04 → 2026-06-25.
+- **BUG FOUND AND FIXED in that run:** FOX, GOOG, NWS were missing
+  (and BALL newly added) because three CIKs are shared by class pairs
+  (FOX/FOXA CIK 1754301, GOOG/GOOGL CIK 1652044, NWS/NWSA CIK
+  1564708) and the CIK→ticker inversion kept only one ticker per CIK.
+  Fixed with `tickers_by_cik` (CIK → sorted list) and parsing
+  transactions once per class ticker (`title_matches` filters by
+  class).
+- Final run: **509 tickers, 10,128 tx, 2.13 MB**; FOX 10 tx
+  (2019–2025), FOXA 20, GOOG 20, GOOGL 20, NWS 6, NWSA 20, BALL 20;
+  missing vs 3a: none. Old 3a file preserved at
+  `/tmp/insider-transactions-3a.json`.
+- Frontend: insider note text updated to "The most recent 20 insider
+  transactions per company, from all Form 4 filings on file
+  (2016–2026, SEC EDGAR), newest first. Gifts and grants often carry
+  no price, so their value is blank."; empty-state text updated to
+  "No insider transactions reported for this company in the Form 4
+  filings on file."
+
+### 3. Business description via Wikipedia
+
+- Verified: REST summary endpoint
+  `GET https://en.wikipedia.org/api/rest_v1/page/summary/{title}` —
+  no key, descriptive User-Agent required, returns JSON with `type`,
+  `title`, `description` (Wikidata one-liner), `extract` (plain-text
+  lead), `content_urls.desktop.page`; CORS
+  `Access-Control-Allow-Origin: *`. AAPL/Nvidia/Microsoft all HTTP
+  200 with real business-description extracts. Missing title → HTTP
+  404 — clean failure mode. (`browser.open` could NOT fetch the raw
+  API URL — page-reference failure, not an HTTP error — so
+  verification was done with a small Python urllib check; the build
+  script fetches the same endpoint the same way the project's scripts
+  fetch data.sec.gov.)
+- **Licensing verified via search: Wikipedia text is CC BY-SA 4.0;
+  attribution = a hyperlink/URL to the page re-used (a link back to
+  the article satisfies it), plus a licensing notice.** The profile
+  renders "Source: Wikipedia (CC BY-SA)" linking to the article URL
+  stored per ticker.
+- MediaWiki search API top hit verified correct for 12/12 test names
+  (Apple Inc.→Apple Inc., NVIDIA Corporation→Nvidia, Microsoft
+  Corporation→Microsoft, Alphabet Inc.→Alphabet Inc., Meta
+  Platforms, Inc.→Meta Platforms, Berkshire Hathaway Inc.→Berkshire
+  Hathaway, General Electric Company→General Electric Company, Ford
+  Motor Company, Target Corporation, Lumen Technologies, Brighthouse
+  Financial, Agilent Technologies).
+- Builder `scripts/build_descriptions.py` with guards: title match
+  after normalisation (lowercase, punctuation stripped, trailing
+  corporate suffixes dropped; equal, prefix, or token-subset), page
+  type must be "standard", defunct guard, extract capped at 800 chars
+  on a sentence boundary (first sentence kept whole up to 1,200),
+  ~4 req/s, compact JSON output `data/company-descriptions.json`
+  with entries + unmatched list with reasons.
+- **GE TRAP FOUND:** "General Electric Company" resolves to the
+  DEFUNCT BRITISH General Electric Company (GEC) — "The General
+  Electric Company (GEC) was a major British industrial
+  conglomerate..." — NOT the American company. Caught by the defunct
+  guard. Hand-verified override: GE → "GE Aerospace" (extract
+  confirms: "General Electric Company is an American aircraft engine
+  supplier... legal successor to the o[ld GE]").
+- First full build (Dec 6, ~13 min): matched 473, unmatched 44.
+  Diagnosing the 44 found three matcher bugs, all fixed and
+  regression-tested:
+  - (a) apostrophes were spaced instead of removed ("McDonald's" →
+    "mcdonald s") and accented letters were dropped ("Estée" →
+    "est e") — fixed with NFKD transliteration + apostrophe removal;
+  - (b) "&" expanded to "and" left a stray token, and "corp"/"co"
+    mid-name did not match "corporation"/"company" ("PACKAGING CORP
+    OF AMERICA") — fixed with an "and" stopword and an abbreviation
+    canonicalisation map;
+  - (c) "U.S." split into "u s" vs "us", and backslash state suffixes
+    ("US BANCORP \DE\") survived `clean_name` — fixed with a
+    "u.s."→"us" replacement and backslash splitting.
+  Plus a token-subset match rule (word order differs: "HORTON D R"
+  vs "D.R. Horton", "DEERE" vs "John Deere"; single-token subsets
+  must be ≥4 chars), and `resolve()` now skips a defunct first hit
+  and tries later hits (W. R. Berkley: the top hit is the late
+  founder, the second hit is the company).
+- **15 further hand-verified overrides** (each target's summary
+  extract was read by hand and describes the listed company): ADP →
+  "ADP (company)", BNY → "BNY", DECK → "Deckers Brands", ERIE →
+  "Erie Insurance Group", FER → "Ferrovial", FICO → "FICO", FIS →
+  "FIS (company)", KEY → "KeyCorp", MSTR → "MicroStrategy", ON →
+  "Onsemi", ORLY → "O'Reilly Auto Parts", PCG → "Pacific Gas and
+  Electric Company", PDD → "PDD Holdings", SMCI → "Supermicro", WAB
+  → "Wabtec". Note: KEY's "KeyCorp" redirects to the KeyBank article
+  and PDD's "PDD Holdings" to "Pinduoduo" — both extracts name the
+  parent company and describe its business.
+- Final file after the merge re-run: **513 entries (99.2%), 4
+  unmatched, 283.8 KB.**
+- The 4 unmatched are correctly unmatched (verified by hand):
+  - HON (Honeywell): the article is past-tense ("Honeywell
+    International Inc. was an American...") with Wikidata description
+    "Defunct..." — the company split; no current-company article
+    exists yet.
+  - TECH (Bio-Techne): past-tense extract ("was an American life
+    sciences company... Merck Group...") — acquired by Merck Group;
+    the guard correctly rejects it.
+  - PODD (Insulet): "Insulet" redirects to the "Insulin pump" device
+    article and "Insulet Corporation" is a 404 — no company article
+    exists.
+  - VYLR (Vylor): "Vylor" redirects to Corteva, a different company
+    — no article exists.
+- Frontend wiring: description div in the overview section (after
+  price-history, before overview-grid) with eyebrow "ABOUT THE
+  COMPANY", extract + "Source: Wikipedia (CC BY-SA)" link; honest
+  "No business description is available for this company." state;
+  lazy fetch with 15s timeout and "Business description data is still
+  being built — check back soon." error state. `.company-description`
+  styles in profile.css. `descriptionState()` pure helper +
+  `loadDescription()` in profile.js, called in `renderFinancials`
+  next to `loadInsiderTx`.
+
+### 4. Segment revenue: CLOSED, unbuildable
+
+- Focused check via `lib/edgar.facts("AAPL")` scan: 520 concepts,
+  25,604 points, **0 points with segment/dimension keys**; only
+  non-standard key is "start" (a period-start date for flow concepts,
+  not a segment). Leave the honest "not available" state as is;
+  document the check.
+
+### Tests (3b)
+
+- Python suite: **211 tests OK** (was 193): +10 in new
+  `tests/test_descriptions.py` (normalize/match/defunct/cap/resolve/
+  build with stubs; the defunct-first-hit-skip case), +6 in new
+  `tests/test_static_financials.py` (AAPL/NVDA 15 years, shares, Q4
+  end dates, ≤15-year cap, rebuild validation report), +2 net in
+  `tests/test_insider_transactions.py` (rewritten for the full-cache
+  builder: temp-cache build, shared-CIK class tickers, excluded spoof
+  owner).
+- Node suites: **all 17 pass**. `tests/test_phase3_company.js`
+  **88 checks** (was 74): +`descriptionState` checks, description
+  wiring checks (index.html block, profile.js?v=20 / profile.css?v=6,
+  CC BY-SA attribution), and two stale comments fixed — earnings
+  history dates now expected on all 12 quarters, P/S and P/B now
+  expected on the static AAPL file (shares landed in the rebuild).
+  Version pins bumped to v=20/v=6 in `test_price_history.js` and
+  `test_profile_topholders.js`.
+- Cache busts: profile.js v=20, profile.css v=6 (index.html updated).
