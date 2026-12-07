@@ -43,6 +43,10 @@ function checkContains(haystack, needle, label) {
   checks++;
   assert.ok(haystack.includes(needle), `${label} (missing ${needle})`);
 }
+function checkTrue(value, label) {
+  checks++;
+  assert.ok(value, label);
+}
 
 const DAY = 86400;
 // Fixture: daily closes, latest Dec 4, 2026 (a Friday) at $100.00.
@@ -177,8 +181,8 @@ checkContains(html, 'id="chartTooltipDate"', 'index.html has the tooltip date el
 checkContains(html, 'id="chartTooltipPrice"', 'index.html has the tooltip price element');
 checkContains(html, 'id="chartCrosshair"', 'index.html has the crosshair line');
 checkContains(html, 'id="chartCrosshairDot"', 'index.html has the crosshair dot');
-checkContains(html, 'profile.js?v=21', 'index.html loads profile.js?v=21');
-checkContains(html, 'profile.css?v=6', 'index.html loads profile.css?v=6');
+checkContains(html, 'profile.js?v=22', 'index.html loads profile.js?v=22');
+checkContains(html, 'profile.css?v=7', 'index.html loads profile.css?v=7');
 checkContains(css, '.chart-tooltip', 'profile.css styles the tooltip');
 checkContains(css, '.chart-crosshair', 'profile.css styles the crosshair');
 checkContains(css, '.price-history-grid', 'profile.css styles the history summary grid');
@@ -207,5 +211,45 @@ checkClose(aaplSummary.nearMatches[1].close, 355.63, 'the Nov 11 AAPL close is $
 check(fmtChartDate(aaplSummary.oneDayAgo.ts), 'Nov 12, 2026', 'AAPL 1 trading day ago is Nov 12');
 check(fmtChartDate(aaplSummary.oneWeekAgo.ts), 'Nov 6, 2026', 'AAPL 1 week ago is Nov 6');
 checkClose(aaplSummary.oneWeekAgo.close, 342.37, 'the Nov 6 AAPL close is $342.37');
+
+// --- Chart summary line above the chart: latest close with its date
+// plus the date range of the selected range, from the series the
+// chart just drew. ---
+eval(extractFunction('chartSummaryLine'));
+
+const line = chartSummaryLine(fixture, '1y');
+check(line.latestPrice, '$100.00', 'summary latest price is $100.00');
+check(line.latestDate, 'Dec 4, 2026', 'summary latest date is Dec 4, 2026');
+check(line.rangeLabel, '1 year', 'summary range label is 1 year');
+check(line.startDate, 'Nov 19, 2026', 'summary range starts at the earliest loaded close (Nov 19)');
+check(line.endDate, 'Dec 4, 2026', 'summary range ends at the latest close (Dec 4)');
+check(chartSummaryLine(fixture, '1mo').rangeLabel, '1 month', 'switching to 1M relabels the range');
+check(chartSummaryLine(fixture, 'max').rangeLabel, 'full history', 'switching to MAX relabels the range');
+const weeklyLine = chartSummaryLine(weekly, '5y');
+check(weeklyLine.latestPrice, '$100.00', 'weekly series summary latest price is $100.00');
+check(weeklyLine.startDate, 'Oct 23, 2026', 'weekly series summary starts at the earliest weekly close');
+check(weeklyLine.endDate, 'Nov 20, 2026', 'weekly series summary ends at the latest weekly close');
+check(chartSummaryLine([[ts(2026, 12, 4), 100.00]], '1y'), null, 'a single point gives no summary line');
+check(chartSummaryLine(null, '1y'), null, 'null input gives no summary line');
+
+// Real data: AAPL 1y runs Nov 17, 2025 ($267.46) to Nov 13, 2026 ($356.27).
+const aaplLine = chartSummaryLine(aapl.points, '1y');
+check(aaplLine.latestPrice, '$356.27', 'AAPL summary latest price is $356.27');
+check(aaplLine.latestDate, 'Nov 13, 2026', 'AAPL summary latest date is Nov 13, 2026');
+check(aaplLine.startDate, 'Nov 17, 2025', 'AAPL summary range starts Nov 17, 2025');
+check(aaplLine.endDate, 'Nov 13, 2026', 'AAPL summary range ends Nov 13, 2026');
+check(aaplLine.rangeLabel, '1 year', 'AAPL summary range label is 1 year');
+
+// Wiring pins: markup order, styles, and the loadChart / navigation hookup.
+checkContains(html, 'id="chartSummary"', 'index.html has the chart summary line element');
+checkTrue(html.indexOf('id="chartSummary"') > html.indexOf('id="rangeSwitch"'), 'the summary line sits below the range switch');
+checkTrue(html.indexOf('id="chartSummary"') < html.indexOf('class="price-chart"'), 'the summary line sits above the chart');
+checkContains(html, 'profile.js?v=22', 'index.html loads profile.js?v=22');
+checkContains(html, 'profile.css?v=7', 'index.html loads profile.css?v=7');
+checkContains(css, '.chart-summary', 'profile.css styles the summary line');
+checkContains(css, 'flex-wrap:wrap', 'the summary line wraps instead of overflowing on a phone');
+checkContains(src, 'renderChartSummary(points, range)', 'loadChart renders the summary line after drawing');
+checkContains(src, "setChartSummaryMessage('Loading…')", 'navigation clears the summary line to a loading state');
+checkContains(src, "setChartSummaryMessage('Price history unavailable right now.')", 'a failed chart load sets the summary line to the honest error');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

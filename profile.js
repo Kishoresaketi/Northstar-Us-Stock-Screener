@@ -1174,6 +1174,12 @@ function setPriceHistoryMessage(message) {
   const phTable = document.querySelector('#priceHistoryTable');
   if (phTable) phTable.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
 }
+// The chart summary line above the chart, set to a message (loading
+// at navigation; the error on a failed load).
+function setChartSummaryMessage(message) {
+  const el = document.querySelector('#chartSummary');
+  if (el) el.textContent = message;
+}
 // Batch 3c: the About-the-company block, set to a message (loading at
 // navigation; the honest not-available line on a failed load, when the
 // description fetch never runs).
@@ -1209,6 +1215,7 @@ function clearProfileForNavigation() {
   clearProfileShell('Loading filings…');
   clearProfileExtras();
   setPriceHistoryMessage('Loading price history…');
+  setChartSummaryMessage('Loading…');
   setDescriptionMessage('Loading business description…');
   const valNote = document.querySelector('#valNote');
   if (valNote) valNote.textContent = 'Loading valuation…';
@@ -1219,6 +1226,7 @@ function renderFinancialsUnavailable(message) {
   clearProfileShell(message);
   clearProfileExtras();
   setPriceHistoryMessage(message);
+  setChartSummaryMessage(message);
   setDescriptionMessage('No business description is available for this company.');
 }
 // Earnings history (Phase 3): one row per reported quarter, newest
@@ -1426,6 +1434,7 @@ async function loadChart(range, opts = {}) {
     chartHoverMin = min;
     chartHoverSpan = span;
     renderPriceHistory(points, range);
+    renderChartSummary(points, range);
     const legend = document.querySelector('#chartLegend');
     if (legend) {
       const show50 = ma50.some(v => v != null);
@@ -1445,6 +1454,7 @@ async function loadChart(range, opts = {}) {
     // refetch must not surface an error over the good chart — the old
     // chart stays and the next interval retries.
     if (!opts.silent) loading.textContent = 'Price history unavailable right now.';
+    if (!opts.silent) setChartSummaryMessage('Price history unavailable right now.');
   }
 }
 // --- Price history (batch 2k): the section below the chart and the
@@ -1531,6 +1541,24 @@ function chartHoverLabel(point) {
 function chartRangeLabel(range) {
   return { '1mo': '1 month', '6mo': '6 months', '1y': '1 year', '3y': '3 years', '5y': '5 years', '10y': '10 years', max: 'full history' }[range] || range;
 }
+// Chart summary line: the latest close with its date and the date
+// range of the selected range, from the series the chart just drew —
+// no extra fetch, no invented values. first is the earliest point in
+// the loaded series; latest is the most recent close. A series under
+// two points gives null, never a guess.
+function chartSummaryLine(points, range) {
+  const series = normalizeChartPoints(points);
+  if (series.length < 2) return null;
+  const first = series[0];
+  const latest = series[series.length - 1];
+  return {
+    latestPrice: fmtDollars(latest.close),
+    latestDate: fmtChartDate(latest.ts),
+    rangeLabel: chartRangeLabel(range),
+    startDate: fmtChartDate(first.ts),
+    endDate: fmtChartDate(latest.ts),
+  };
+}
 // Render the price-history section below the chart from the series
 // that was just drawn. The 1-day and 1-week rows show the date, the
 // close and the move vs the latest close; the matches table lists the
@@ -1569,6 +1597,21 @@ function renderPriceHistory(points, range) {
     note.textContent = `From the loaded ${label} chart. "Within ${bandPct}%" means a past close within ${bandPct}% of the latest close (${fmtDollars(latest.close)}).`
       + (summary.nearTotal > 10 ? ` Showing the 10 most recent of ${summary.nearTotal} matching closes.` : '');
   }
+}
+// Render the chart summary line above the chart from the series that
+// was just drawn: the latest close with its date, and the date range
+// of the selected range. Two spans that wrap on narrow screens, so
+// the line fits a phone without overflow. A short series shows an
+// honest unavailable line instead of a guess.
+function renderChartSummary(points, range) {
+  const el = document.querySelector('#chartSummary');
+  if (!el) return;
+  const line = chartSummaryLine(points, range);
+  if (!line) {
+    el.textContent = 'Price history unavailable right now.';
+    return;
+  }
+  el.innerHTML = `<span>Latest close: <strong>${line.latestPrice} on ${line.latestDate}</strong></span><span>${line.rangeLabel}: ${line.startDate} – ${line.endDate}</span>`;
 }
 // Chart hover/scrub (batch 2k): a crosshair line + dot on the price
 // line and a tooltip with the date and price at that point. The

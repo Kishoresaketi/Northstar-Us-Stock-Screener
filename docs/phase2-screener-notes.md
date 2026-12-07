@@ -652,3 +652,64 @@ after the push.
 - `tests/test_price_history.js` now **83 checks** (was 74): the
   AAPL real-data section above.
 - Python suite: **185 tests OK**. All 16 Node suites pass.
+
+## Chart summary line above the chart (Dec 6, 2026)
+
+Kishore asked for the price and dates of every stock to come first
+in Price Performance, and picked the "latest price and date line
+above the chart" option (not a price-history list above the chart).
+
+- A `<p class="chart-summary" id="chartSummary">` line now sits
+  inside the chart panel, between the section header (title +
+  range switch) and the chart. It reads, for example:
+  "Latest close: **$356.27 on Nov 13, 2026** · 1 year:
+  Nov 17, 2025 – Nov 13, 2026". The latest close is bold; the
+  range part uses the same label as the price-history note
+  ("1 year", "1 month", "full history").
+- It uses the series the chart just drew — pure helper
+  `chartSummaryLine(points, range)` in profile.js (first and last
+  points of the normalized series, formatted with the existing
+  `fmtDollars` / `fmtChartDate`), rendered by
+  `renderChartSummary(points, range)` from `loadChart` right after
+  `renderPriceHistory`. No new fetch, no new endpoint, no invented
+  dates: a series under two points shows the honest "Price history
+  unavailable right now." line.
+- It updates on every range-switch click (the handler calls
+  `loadChart`, which re-renders it) and on the silent 60 s refetch
+  (same ticker, so the update is safe). A failed non-silent load
+  sets the same honest error line; a failed silent refetch leaves
+  the good line alone.
+- Navigation (batch 3c rules): `setChartSummaryMessage('Loading…')`
+  is called from `clearProfileForNavigation`, and the error state
+  in `renderFinancialsUnavailable` writes its message into the
+  line too. The render itself sits behind loadChart's navigation
+  token check, so a late load cannot show the previous ticker's
+  price and dates.
+- Mobile: the line is two flex spans with `flex-wrap:wrap`, so on
+  a ~390px phone it stacks into two short lines instead of
+  overflowing.
+- **Cache busts**: profile.js v=22, profile.css v=7 (index.html
+  updated).
+
+## Tests
+
+- `tests/test_price_history.js` now **110 checks** (was 83):
+  `chartSummaryLine` on the fixture (latest $100.00 on Dec 4,
+  2026; 1 year: Nov 19 – Dec 4, 2026; relabelling on 1M/MAX;
+  weekly series start/end; single point and null give no line),
+  real AAPL 1y data (latest $356.27 on Nov 13, 2026; range
+  Nov 17, 2025 – Nov 13, 2026), and wiring pins (element order:
+  below the range switch, above the chart; v=22/v=7 pins;
+  `.chart-summary` with `flex-wrap:wrap`; loadChart hookup;
+  navigation-clear and error-path pins).
+- `tests/test_phase3_company.js` 3c section now **105 checks**
+  (was 103): the stale-seed now includes the summary line, and
+  the navigation clear and the error path are both asserted to
+  write into it. This caught a real bug during the build: the
+  extracted `clearProfileForNavigation` called
+  `setChartSummaryMessage`, which was not in the test's extracted
+  function list — fixed by adding it to `fns3c`. The version pins
+  in `test_phase3_company.js` and
+  `tests/test_profile_topholders.js` were also bumped to v=22/v=7.
+- Python suite: **220 tests OK** (unchanged — no Python touched).
+  All 17 Node suites pass.

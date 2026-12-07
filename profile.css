@@ -31,3 +31,6 @@
 .company-description p:not(.eyebrow){font-size:12px;line-height:1.65;color:#536059;margin:12px 0 0}
 .company-description .desc-source{font-size:11px;color:var(--muted)}
 .company-description .desc-source a{color:#2e7d4f}
+
+.chart-summary{display:flex;flex-wrap:wrap;gap:2px 14px;margin:14px 0 0;font:11px 'DM Mono',monospace;color:#65716a;line-height:1.6}
+.chart-summary strong{color:#34413a;font-weight:600}

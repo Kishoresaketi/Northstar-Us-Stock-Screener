@@ -263,8 +263,8 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(indexHtml, 'profile.js?v=21', 'index.html loads profile.js?v=21');
-checkContains(indexHtml, 'profile.css?v=6', 'index.html loads profile.css?v=6');
+checkContains(indexHtml, 'profile.js?v=22', 'index.html loads profile.js?v=22');
+checkContains(indexHtml, 'profile.css?v=7', 'index.html loads profile.css?v=7');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 
@@ -298,7 +298,7 @@ const PROFILE_NOTE_IDS = noteIds3c;
 let profileNavSeq = 0;
 let insiderTxData = null;
 let insiderTxLoaded = false;
-const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'loadInsiderTx'];
+const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setChartSummaryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'loadInsiderTx'];
 for (const name of fns3c) eval(extract(name));
 
 async function main3c() {
@@ -336,6 +336,7 @@ async function main3c() {
     el3c('#valComps').textContent = 'STALE COMPS';
     el3c('#priceHistoryBody').innerHTML = 'STALE PRICES';
     el3c('#priceHistoryTable').innerHTML = '<tbody><tr><td>STALE PRICE ROW</td></tr></tbody>';
+    el3c('#chartSummary').textContent = 'STALE SUMMARY LINE';
     el3c('#companyDescriptionText').textContent = 'STALE APPLE DESCRIPTION';
     el3c('#companyDescriptionSource').innerHTML = 'STALE SOURCE';
     el3c('#companyDescription').hidden = true;
@@ -362,6 +363,7 @@ async function main3c() {
   check(el3c('#valComps').textContent, '', 'navigation clears the peer-comparison note');
   for (const id of noteIds3c) check(el3c('#' + id).textContent, '', `navigation clears the ${id} note`);
   checkContains(el3c('#priceHistoryBody').innerHTML, 'Loading price history…', 'navigation shows a price-history loading state');
+  check(el3c('#chartSummary').textContent, 'Loading…', 'navigation clears the chart summary line to a loading state');
   check(el3c('#priceHistoryNote').textContent, '', 'navigation clears the price-history note');
   checkContains(el3c('#priceHistoryTable').innerHTML, 'Loading price history…', 'navigation clears the price-history table to a loading state');
   check(el3c('#companyDescriptionText').textContent, 'Loading business description…', 'navigation shows a description loading state');
@@ -384,6 +386,7 @@ async function main3c() {
   check(el3c('#valScenarios').innerHTML, '', 'error state empties the valuation scenarios');
   check(el3c('#companyDescriptionText').textContent, 'No business description is available for this company.', 'error state shows the honest description line');
   checkContains(el3c('#priceHistoryBody').innerHTML, 'No SEC filings found for this ticker.', 'error state writes the message into the price-history body');
+  check(el3c('#chartSummary').textContent, 'No SEC filings found for this ticker.', 'error state writes the message into the chart summary line');
 
   // Navigation token: a token from before a navigation is stale after it.
   profileNavSeq = 0;
