@@ -263,7 +263,7 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(indexHtml, 'profile.js?v=20', 'index.html loads profile.js?v=20');
+checkContains(indexHtml, 'profile.js?v=21', 'index.html loads profile.js?v=21');
 checkContains(indexHtml, 'profile.css?v=6', 'index.html loads profile.css?v=6');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
@@ -279,4 +279,143 @@ async function main() {
   checkContains(tables.histValTable.innerHTML, 'cannot be computed', 'missing chart history shows an honest empty state');
   console.log(`ALL CHECKS PASSED (${checks} checks)`);
 }
-main().catch(error => { console.error(error.message); process.exit(1); });
+// --- batch 3c: stale-profile flash ---
+// Persistent DOM stub for the clear functions: every selector returns the
+// same element object, so the tests can seed stale content and assert it
+// was cleared. Replaces global.document after main() has run.
+const els3c = new Map();
+function el3c(sel) {
+  if (!els3c.has(sel)) els3c.set(sel, { innerHTML: '', textContent: '', hidden: false });
+  return els3c.get(sel);
+}
+// The clear functions read the table/note id lists from profile.js;
+// parse the real lists out of the source so the tests stay tied to them.
+const tableIds3c = src.match(/const PROFILE_TABLE_IDS = \[([^\]]+)\]/)[1].split(',').map(s => s.trim().replace(/['"]/g, ''));
+const noteIds3c = src.match(/const PROFILE_NOTE_IDS = \[([^\]]+)\]/)[1].split(',').map(s => s.trim().replace(/['"]/g, ''));
+// The extracted clear functions close over these module-level lists.
+const PROFILE_TABLE_IDS = tableIds3c;
+const PROFILE_NOTE_IDS = noteIds3c;
+let profileNavSeq = 0;
+let insiderTxData = null;
+let insiderTxLoaded = false;
+const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'loadInsiderTx'];
+for (const name of fns3c) eval(extract(name));
+
+async function main3c() {
+  const before = checks;
+  global.document = {
+    querySelector(sel) { return el3c(sel); },
+    querySelectorAll() { return []; },
+  };
+  // Wiring pins: the token guard lives in every async profile load, and
+  // openProfile clears before it fetches.
+  checkContains(src, 'const navSeq = ++profileNavSeq;', 'openProfile bumps the navigation sequence');
+  checkContains(src, 'clearProfileForNavigation();', 'openProfile clears stale content before fetching');
+  // loadChart has a default object parameter (opts = {}), which the
+  // brace-matching extract() mistakes for the function body, so check
+  // its source slice directly instead of extracting it.
+  const loadChartStart = src.indexOf('async function loadChart');
+  const loadChartSrc = src.slice(loadChartStart, src.indexOf('\n// --- Price history', loadChartStart));
+  checkContains(loadChartSrc, 'isCurrentProfileNav', 'loadChart checks the navigation token after its await');
+  checkContains(loadChartSrc, "svg.innerHTML = '';", 'loadChart clears the drawn chart on a fresh load');
+  for (const name of ['renderHistVal', 'renderTechnicals', 'loadShareholding', 'loadInsiderTx', 'loadDescription', 'loadDocuments', 'refreshProfileQuote']) {
+    checkContains(extract(name), 'isCurrentProfileNav', `${name} checks the navigation token after its await`);
+  }
+  checkContains(extract('renderFinancialsUnavailable'), 'clearProfileShell', 'renderFinancialsUnavailable reuses the shared shell clear');
+  check(tableIds3c.includes('earningsTable') && tableIds3c.includes('dividendsTable') && tableIds3c.includes('risksTable') && tableIds3c.includes('technicalsTable'), true, 'table clear list covers earnings, dividends, risks and technicals tables');
+  check((indexHtml.match(/id="earningsNote"/g) || []).length, 1, 'earningsNote id appears exactly once (no duplicate)');
+  checkContains(indexHtml, 'id="earningsQualityNote"', 'index.html has the earnings-quality note under its own id');
+
+  // clearProfileForNavigation: seed every section with stale content.
+  const seedStale = () => {
+    for (const id of tableIds3c) el3c('#' + id).innerHTML = '<tbody><tr><td>STALE AAPL ROW</td></tr></tbody>';
+    for (const id of noteIds3c) el3c('#' + id).textContent = 'STALE AAPL NOTE';
+    el3c('#valScenarios').innerHTML = '<article>STALE DCF</article>';
+    el3c('#valNote').textContent = 'STALE VAL NOTE';
+    el3c('#valImplied').textContent = 'STALE IMPLIED';
+    el3c('#valComps').textContent = 'STALE COMPS';
+    el3c('#priceHistoryBody').innerHTML = 'STALE PRICES';
+    el3c('#priceHistoryTable').innerHTML = '<tbody><tr><td>STALE PRICE ROW</td></tr></tbody>';
+    el3c('#companyDescriptionText').textContent = 'STALE APPLE DESCRIPTION';
+    el3c('#companyDescriptionSource').innerHTML = 'STALE SOURCE';
+    el3c('#companyDescription').hidden = true;
+    el3c('#profileUpdated').textContent = 'Updated STALE';
+    el3c('#chartLegend').hidden = false;
+    el3c('#dataNotes').hidden = false;
+    el3c('#dataNotesList').innerHTML = '<li>STALE NOTE</li>';
+    el3c('#growthGrid').innerHTML = '<article>STALE GROWTH</article>';
+    el3c('#prosList').innerHTML = '<li>STALE PRO</li>';
+    statementBuilt.quarterlyTable = { headers: [], rows: [] };
+    statementSort.quarterlyTable = { col: 1, dir: 1 };
+    profitData = { annual: [] };
+    periodData = { annual: [] };
+  };
+  seedStale();
+  clearProfileForNavigation();
+  for (const id of tableIds3c) {
+    checkContains(el3c('#' + id).innerHTML, 'Loading filings…', `navigation clears ${id} to a loading state`);
+    check(el3c('#' + id).innerHTML.includes('STALE'), false, `navigation leaves no stale rows in ${id}`);
+  }
+  check(el3c('#valScenarios').innerHTML, '', 'navigation empties the valuation scenarios');
+  check(el3c('#valNote').textContent, 'Loading valuation…', 'navigation shows a valuation loading state');
+  check(el3c('#valImplied').textContent, '', 'navigation clears the implied-growth note');
+  check(el3c('#valComps').textContent, '', 'navigation clears the peer-comparison note');
+  for (const id of noteIds3c) check(el3c('#' + id).textContent, '', `navigation clears the ${id} note`);
+  checkContains(el3c('#priceHistoryBody').innerHTML, 'Loading price history…', 'navigation shows a price-history loading state');
+  check(el3c('#priceHistoryNote').textContent, '', 'navigation clears the price-history note');
+  checkContains(el3c('#priceHistoryTable').innerHTML, 'Loading price history…', 'navigation clears the price-history table to a loading state');
+  check(el3c('#companyDescriptionText').textContent, 'Loading business description…', 'navigation shows a description loading state');
+  check(el3c('#companyDescriptionSource').innerHTML, '', 'navigation clears the description source');
+  check(el3c('#companyDescription').hidden, false, 'navigation keeps the description block visible with its loading state');
+  check(el3c('#profileUpdated').textContent, 'Loading…', 'navigation shows a loading timestamp');
+  check(el3c('#chartLegend').hidden, true, 'navigation hides the chart legend');
+  check(el3c('#dataNotes').hidden, true, 'navigation hides the data-notes block');
+  check(el3c('#dataNotesList').innerHTML, '', 'navigation empties the data-notes list');
+  checkContains(el3c('#growthGrid').innerHTML, 'Loading filings…', 'navigation shows a growth loading state');
+  check(Object.keys(statementBuilt).length, 0, 'navigation drops stored statement rows');
+  check(Object.keys(statementSort).length, 0, 'navigation drops stored statement sorts');
+  check(profitData, null, 'navigation drops the profit data');
+  check(periodData, null, 'navigation drops the period data');
+
+  // renderFinancialsUnavailable: the error path clears the same sections.
+  seedStale();
+  renderFinancialsUnavailable('No SEC filings found for this ticker.');
+  for (const id of tableIds3c) checkContains(el3c('#' + id).innerHTML, 'No SEC filings found for this ticker.', `error state writes the message into ${id}`);
+  check(el3c('#valScenarios').innerHTML, '', 'error state empties the valuation scenarios');
+  check(el3c('#companyDescriptionText').textContent, 'No business description is available for this company.', 'error state shows the honest description line');
+  checkContains(el3c('#priceHistoryBody').innerHTML, 'No SEC filings found for this ticker.', 'error state writes the message into the price-history body');
+
+  // Navigation token: a token from before a navigation is stale after it.
+  profileNavSeq = 0;
+  const tok = profileNavToken();
+  check(isCurrentProfileNav(tok), true, 'token is current before any navigation');
+  profileNavSeq++;
+  check(isCurrentProfileNav(tok), false, 'token is stale after a navigation');
+  check(isCurrentProfileNav(profileNavToken()), true, 'a fresh token is current');
+
+  // Race: a late-resolving stale insider load must not overwrite the new
+  // ticker. The fetch stub returns a promise the test resolves by hand.
+  profileNavSeq = 0;
+  insiderTxLoaded = false;
+  insiderTxData = null;
+  let fetchResolve;
+  global.fetch = () => new Promise(resolve => { fetchResolve = resolve; });
+  el3c('#insiderTxTable').innerHTML = '<tbody><tr><td>Loading filings…</td></tr></tbody>';
+  const staleLoad = loadInsiderTx('AAPL');
+  profileNavSeq++; // the user navigated to another ticker mid-fetch
+  fetchResolve({ ok: true, json: async () => ({ entries: { AAPL: { transactions: [{ date: '2026-11-16', owner: 'STALE OWNER', code: 'S', label: 'Open-market sale', shares: 100, price: 150, value: 15000, shares_after: 1000 }] } } }) });
+  await staleLoad;
+  check(el3c('#insiderTxTable').innerHTML.includes('STALE OWNER'), false, 'stale insider load does not write the old ticker');
+  check(el3c('#insiderTxTable').innerHTML.includes('Loading filings…'), true, 'stale insider load leaves the loading state in place');
+  // Positive control: a current-token load renders.
+  insiderTxLoaded = false;
+  insiderTxData = null;
+  let fetchResolve2;
+  global.fetch = () => new Promise(resolve => { fetchResolve2 = resolve; });
+  const currentLoad = loadInsiderTx('NVDA');
+  fetchResolve2({ ok: true, json: async () => ({ entries: { NVDA: { transactions: [{ date: '2026-11-17', owner: 'CURRENT OWNER', code: 'S', label: 'Open-market sale', shares: 200, price: 160, value: 32000, shares_after: 2000 }] } } }) });
+  await currentLoad;
+  check(el3c('#insiderTxTable').innerHTML.includes('CURRENT OWNER'), true, 'current insider load renders the new ticker');
+  console.log(`BATCH 3C CHECKS PASSED (${checks - before} checks)`);
+}
+main().then(() => main3c()).catch(error => { console.error(error.message); process.exit(1); });

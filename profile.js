@@ -12,6 +12,13 @@ const profileMain = document.querySelector('#profileView');
 let profileSymbol = 'VST';
 let profileRange = '1y';
 let profileTimer = null;
+// Profile navigation sequence (batch 3c): increments on every openProfile
+// call. Every async profile load captures the token at entry and checks
+// it after each await, so a slow fetch from an earlier navigation can
+// never overwrite the newer ticker's content when it resolves late.
+let profileNavSeq = 0;
+function profileNavToken() { return profileNavSeq; }
+function isCurrentProfileNav(token) { return token === profileNavSeq; }
 
 function profileFor(symbol) {
   const base = companyProfiles[symbol] || { name: symbol, sector: 'US Equity' };
@@ -211,6 +218,9 @@ let shareholdingLoaded = false;
 let topHoldersData = null;
 let topHoldersLoaded = false;
 async function loadShareholding(symbol) {
+  // Batch 3c: capture the navigation token — both JSON fetches below can
+  // resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   const note = document.querySelector('#shareholdingNote');
   // A hung fetch left the ownership tables empty with no error state
   // (batch 2j): each fetch gets a 15 s timeout so it reaches the
@@ -231,6 +241,7 @@ async function loadShareholding(symbol) {
       shareholdingData = await response.json();
       shareholdingLoaded = true;
     }
+    if (!isCurrentProfileNav(navSeq)) return;
     const entry = shareholdingData.entries && shareholdingData.entries[symbol];
     if (!entry || entry.institutions_pct == null) {
       emptyTable('shareholdingTable', ['Holder', 'Share'], 'No institutional holdings reported for this company in the latest 13F quarter.');
@@ -247,8 +258,10 @@ async function loadShareholding(symbol) {
         topHoldersData = await topResponse.json();
         topHoldersLoaded = true;
       }
+      if (!isCurrentProfileNav(navSeq)) return;
       topEntry = topHoldersData.entries && topHoldersData.entries[symbol];
     } catch (error) {
+      if (!isCurrentProfileNav(navSeq)) return;
       topEntry = null;
     }
     const insiders = topEntry && topEntry.insiders;
@@ -276,6 +289,7 @@ async function loadShareholding(symbol) {
     if (insiderTop && insiderTop.length) table('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], topInsiderRows(insiderTop));
     else emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], topHoldersData ? 'No Form 4 insider holdings reported for this company.' : 'Top holder data is still being built — check back soon.');
   } catch (error) {
+    if (!isCurrentProfileNav(navSeq)) return;
     emptyTable('shareholdingTable', ['Holder', 'Share'], 'Shareholding data is still being built — check back soon.');
     emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%'], 'Shareholding data is still being built — check back soon.');
     emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], 'Shareholding data is still being built — check back soon.');
@@ -300,6 +314,9 @@ function edgarLinks(cik) {
   ];
 }
 async function loadDocuments(symbol) {
+  // Batch 3c: capture the navigation token — the CIK map fetch can
+  // resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   try {
     if (!cikMapLoaded) {
       const response = await fetch('data/cik-map.json', { cache: 'no-store' });
@@ -307,6 +324,7 @@ async function loadDocuments(symbol) {
       cikMapData = await response.json();
       cikMapLoaded = true;
     }
+    if (!isCurrentProfileNav(navSeq)) return;
     const entry = cikMapData && cikMapData[symbol];
     if (!entry || !entry.cik) {
       emptyTable('documentsTable', ['Document', 'EDGAR'], 'No SEC filing index is available for this ticker.');
@@ -315,6 +333,7 @@ async function loadDocuments(symbol) {
     table('documentsTable', ['Document', 'EDGAR'],
       edgarLinks(entry.cik).map(([label, url]) => [label, { html: `<a href="${url}" target="_blank" rel="noopener noreferrer">View on EDGAR</a>` }]));
   } catch (error) {
+    if (!isCurrentProfileNav(navSeq)) return;
     emptyTable('documentsTable', ['Document', 'EDGAR'], 'SEC filing links are unavailable right now.');
   }
 }
@@ -751,7 +770,9 @@ function earningsQualityRows(annual) {
 }
 function renderEarningsQuality(data) {
   const rows = earningsQualityRows(data.annual || []);
-  const note = document.querySelector('#earningsNote');
+  // Batch 3c: this note used to share the earnings-history note's id, so
+  // writing it wrote the history note instead. It has its own id now.
+  const note = document.querySelector('#earningsQualityNote');
   if (!rows.length) {
     emptyTable('earningsTable', ['Metric'], 'No annual filings reported for this company yet.');
     if (note) note.textContent = '';
@@ -883,10 +904,14 @@ function macdValues(closes) {
   return { macd: m, signal: s, histogram: m - s };
 }
 async function renderTechnicals(data) {
+  // Batch 3c: capture the navigation token — the 1-year chart fetch
+  // below can resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   const note = document.querySelector('#technicalsNote');
   let points = null;
   try { const chart = await NorthstarAPI.chart(data.symbol, '1y'); points = chart.points || []; }
   catch (e) { points = null; }
+  if (!isCurrentProfileNav(navSeq)) return;
   if (!points || !points.length) {
     emptyTable('technicalsTable', ['Indicator', 'Value', 'Reading'], 'No price history is available for this company.');
     if (note) note.textContent = '';
@@ -1113,7 +1138,57 @@ function renderSnapshot(profile, data) {
   document.querySelector('#insightsGrid').innerHTML = [growthCard, returnsCard, cashCard, ...extraCards].map(([title, text, icon]) => `<article class="insight-card"><i data-lucide="${icon}"></i><h3>${title}</h3><p>${text}</p></article>`).join('');
   lucide.createIcons();
 }
-function renderFinancialsUnavailable(message) {
+// Tables that show ticker-specific rows. Batch 3c: the earnings-quality,
+// dividends, risks and technicals tables were missing from this list, so
+// the previous ticker's rows stayed visible until the new filings
+// rendered.
+const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
+// Notes that carry ticker-specific text (batch 3c). The earnings-quality
+// note used to share the earnings-history note's id, so writing one
+// wrote the other; it now has its own id (see index.html).
+const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
+function clearProfileTables(message) {
+  PROFILE_TABLE_IDS.forEach(id => {
+    const el = document.querySelector(`#${id}`);
+    if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
+  });
+}
+// Batch 3c: blank every ticker-specific note, valuation card and header
+// timestamp. Called on navigation and on a failed load, so the previous
+// ticker's text never survives into the next profile.
+function clearProfileExtras() {
+  const grid = document.querySelector('#valScenarios');
+  if (grid) grid.innerHTML = '';
+  ['valNote', 'valImplied', 'valComps'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  PROFILE_NOTE_IDS.forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  const updated = document.querySelector('#profileUpdated');
+  if (updated) updated.textContent = '';
+  const legend = document.querySelector('#chartLegend');
+  if (legend) legend.hidden = true;
+}
+// Batch 3c: the price-history section below the chart, set to a message
+// (loading at navigation, the error on a failed load).
+function setPriceHistoryMessage(message) {
+  const body = document.querySelector('#priceHistoryBody');
+  if (body) body.innerHTML = `<div><span>Recent prices</span><strong>—</strong><em>${message}</em></div>`;
+  const phTable = document.querySelector('#priceHistoryTable');
+  if (phTable) phTable.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
+}
+// Batch 3c: the About-the-company block, set to a message (loading at
+// navigation; the honest not-available line on a failed load, when the
+// description fetch never runs).
+function setDescriptionMessage(message) {
+  const textEl = document.querySelector('#companyDescriptionText');
+  const sourceEl = document.querySelector('#companyDescriptionSource');
+  const block = document.querySelector('#companyDescription');
+  if (textEl) textEl.textContent = message;
+  if (sourceEl) sourceEl.innerHTML = '';
+  if (block) block.hidden = false;
+}
+// Shared shell for the navigation clear and the error state: drop stored
+// statement rows/sorts, hide the data-notes block, put the message in
+// the growth card and in every profile table.
+function clearProfileShell(message) {
   profitData = null;
   periodData = null;
   // Drop any stored statement rows/sorts so a search or sort on the
@@ -1124,10 +1199,27 @@ function renderFinancialsUnavailable(message) {
   if (notesBox) { notesBox.hidden = true; const notesList = document.querySelector('#dataNotesList'); if (notesList) notesList.innerHTML = ''; }
   const growthGrid = document.querySelector('#growthGrid');
   if (growthGrid) growthGrid.innerHTML = `<article class="insight-card"><h3>Growth</h3><p>${message}</p></article>`;
-  ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable'].forEach(id => {
-    const el = document.querySelector(`#${id}`);
-    if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
-  });
+  clearProfileTables(message);
+}
+// Batch 3c: clear every profile section that shows ticker-specific data
+// to a loading state, before any fetch starts. Called at the top of
+// openProfile so no stale content from the previous ticker is visible,
+// not even briefly, while the new ticker's filings load.
+function clearProfileForNavigation() {
+  clearProfileShell('Loading filings…');
+  clearProfileExtras();
+  setPriceHistoryMessage('Loading price history…');
+  setDescriptionMessage('Loading business description…');
+  const valNote = document.querySelector('#valNote');
+  if (valNote) valNote.textContent = 'Loading valuation…';
+  const updated = document.querySelector('#profileUpdated');
+  if (updated) updated.textContent = 'Loading…';
+}
+function renderFinancialsUnavailable(message) {
+  clearProfileShell(message);
+  clearProfileExtras();
+  setPriceHistoryMessage(message);
+  setDescriptionMessage('No business description is available for this company.');
 }
 // Earnings history (Phase 3): one row per reported quarter, newest
 // first, with the period-end date and YoY EPS growth. No estimates or
@@ -1149,6 +1241,9 @@ function renderEarningsHistory(data) {
 // year-end close is the closest trading close to Dec 31; a blank
 // multiple means the inputs were not reported.
 async function renderHistVal(data) {
+  // Batch 3c: capture the navigation token — the 10-year chart fetch
+  // below can resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   const note = document.querySelector('#histValNote');
   const annual = data.annual || [];
   if (!annual.length) {
@@ -1161,6 +1256,7 @@ async function renderHistVal(data) {
     const chart = await NorthstarAPI.chart(data.symbol, '10y');
     points = chart.points || [];
   } catch (error) { /* history stays blank */ }
+  if (!isCurrentProfileNav(navSeq)) return;
   if (!points || !points.length) {
     emptyTable('histValTable', ['Fiscal year', 'Year-end close', 'P/E', 'P/S', 'P/B'], 'No 10-year price history is available, so historical valuation multiples cannot be computed.');
     if (note) note.textContent = '';
@@ -1183,6 +1279,9 @@ function descriptionState(entry) {
 let companyDescData = null;
 let companyDescLoaded = false;
 async function loadDescription(symbol) {
+  // Batch 3c: capture the navigation token — the descriptions fetch can
+  // resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   const block = document.querySelector('#companyDescription');
   const textEl = document.querySelector('#companyDescriptionText');
   const sourceEl = document.querySelector('#companyDescriptionSource');
@@ -1203,6 +1302,7 @@ async function loadDescription(symbol) {
       companyDescData = await response.json();
       companyDescLoaded = true;
     }
+    if (!isCurrentProfileNav(navSeq)) return;
     const entry = companyDescData.entries && companyDescData.entries[symbol];
     const state = descriptionState(entry);
     textEl.textContent = state.text;
@@ -1211,6 +1311,7 @@ async function loadDescription(symbol) {
       : '';
     block.hidden = false;
   } catch (error) {
+    if (!isCurrentProfileNav(navSeq)) return;
     textEl.textContent = 'Business description data is still being built — check back soon.';
     sourceEl.innerHTML = '';
     block.hidden = false;
@@ -1222,6 +1323,9 @@ async function loadDescription(symbol) {
 let insiderTxData = null;
 let insiderTxLoaded = false;
 async function loadInsiderTx(symbol) {
+  // Batch 3c: capture the navigation token — the transactions fetch can
+  // resolve after the user has moved to another ticker.
+  const navSeq = profileNavToken();
   const note = document.querySelector('#insiderTxNote');
   const fetchWithTimeout = async (url) => {
     const controller = new AbortController();
@@ -1239,6 +1343,7 @@ async function loadInsiderTx(symbol) {
       insiderTxData = await response.json();
       insiderTxLoaded = true;
     }
+    if (!isCurrentProfileNav(navSeq)) return;
     const entry = insiderTxData.entries && insiderTxData.entries[symbol];
     if (!entry || !entry.transactions.length) {
       emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'No insider transactions reported for this company in the Form 4 filings on file.');
@@ -1250,6 +1355,7 @@ async function loadInsiderTx(symbol) {
     ]));
     if (note) note.textContent = 'The most recent 20 insider transactions per company, from all Form 4 filings on file (2016–2026, SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
   } catch (error) {
+    if (!isCurrentProfileNav(navSeq)) return;
     emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'Insider transaction data is still being built — check back soon.');
     if (note) note.textContent = '';
   }
@@ -1259,6 +1365,15 @@ async function loadChart(range, opts = {}) {
   // A redraw replaces the chart under any visible hover tooltip, so hide
   // it first (batch 2k); it reappears on the next pointer move.
   hideChartHover();
+  // Batch 3c: capture the navigation token, and on a fresh (non-silent)
+  // load clear the drawn chart and hover state before the fetch, so the
+  // previous ticker's line is never visible while the new one loads.
+  // Silent background refetches keep the rendered chart.
+  const navSeq = profileNavToken();
+  if (!opts.silent) {
+    svg.innerHTML = '';
+    chartHoverPoints = null; chartHoverMin = null; chartHoverSpan = null;
+  }
   // Silent background refetches (the 60 s interval in live mode) must
   // not show the loader over the already-rendered chart (batch 2j):
   // the old code showed it on every call and a slow fetch left
@@ -1271,6 +1386,9 @@ async function loadChart(range, opts = {}) {
       NorthstarAPI.chart(profileSymbol, range),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Chart request timed out')), 20000)),
     ]);
+    // Batch 3c: a navigation that started while this fetch was in flight
+    // owns the view now; a late chart must not redraw the new ticker.
+    if (!isCurrentProfileNav(navSeq)) return;
     const { points } = data;
     const cell = document.querySelector('#metric52w');
     if (cell && data.fiftyTwoWeekHigh != null && data.fiftyTwoWeekLow != null) {
@@ -1320,6 +1438,9 @@ async function loadChart(range, opts = {}) {
     }
     loading.hidden = true;
   } catch (error) {
+    // Batch 3c: a stale load must not write its error over the new
+    // ticker's chart either.
+    if (!isCurrentProfileNav(navSeq)) return;
     // In silent mode the loader was never shown, so a failed background
     // refetch must not surface an error over the good chart — the old
     // chart stays and the next interval retries.
@@ -1528,8 +1649,13 @@ function fillMovingAverages() {
   if (ma200) ma200.textContent = fmtDollars(ma200Value);
 }
 async function refreshProfileQuote() {
+  // Batch 3c: capture the symbol and navigation token — the quote fetch
+  // can resolve after the user has moved to another ticker.
+  const symbol = profileSymbol;
+  const navSeq = profileNavToken();
   try {
-    const quote = (await NorthstarAPI.quotes([profileSymbol])).quotes[0];
+    const quote = (await NorthstarAPI.quotes([symbol])).quotes[0];
+    if (!isCurrentProfileNav(navSeq) || symbol !== profileSymbol) return;
     if (!quote) return;
     profilePrice.textContent = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     profileChange.textContent = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
@@ -1554,6 +1680,10 @@ function stopProfileRefresh() {
   if (profileTimer) { clearInterval(profileTimer); profileTimer = null; }
 }
 window.openProfile = async function(symbol, section) {
+  // Batch 3c: every async load below captures this token; a second
+  // navigation bumps the sequence, so the first navigation's late
+  // resolves are discarded instead of overwriting the new ticker.
+  const navSeq = ++profileNavSeq;
   profileSymbol = symbol; ma50Value = null; ma200Value = null; const profile = profileFor(symbol); const stock = stocks.find(item => item.ticker === symbol);
   document.querySelector('#detailDrawer')?.classList.remove('open'); document.querySelector('#scrim').classList.remove('open'); showView('profile');
   // Persist the profile in the URL (batch 2j): showView wrote
@@ -1562,7 +1692,10 @@ window.openProfile = async function(symbol, section) {
   profileInitial.textContent = symbol[0]; profileName.textContent = profile.name; profileTicker.textContent = `${symbol} · ${profile.sector}`; chartTitle.textContent = `${symbol} share price`;
   syncFollowButton(symbol);
   if (stock) { profilePrice.textContent = stock.price; profileChange.textContent = stock.change; profileChange.className = stock.change.startsWith('-') ? 'negative' : 'positive'; }
-  renderFinancialsUnavailable('Loading filings…');
+  // Batch 3c: clear every ticker-specific section to a loading state
+  // before any fetch starts — the previous ticker's content must not
+  // stay visible, not even briefly, while the new one loads.
+  clearProfileForNavigation();
   renderSnapshot(profile, null);
   profileRange = '1y';
   document.querySelectorAll('#rangeSwitch button').forEach(button => button.classList.toggle('selected', button.dataset.range === '1y'));
@@ -1570,6 +1703,9 @@ window.openProfile = async function(symbol, section) {
   startProfileRefresh();
   try {
     const data = await NorthstarAPI.financials(symbol);
+    // Batch 3c: a second navigation may have started while the filings
+    // were loading; its render owns the view now.
+    if (!isCurrentProfileNav(navSeq)) return;
     profileName.textContent = data.name || profile.name;
     if (data.sector) profileTicker.textContent = `${symbol} · ${data.sector}`;
     profilePrice.textContent = `$${Number(data.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1580,6 +1716,9 @@ window.openProfile = async function(symbol, section) {
     renderFinancials(data);
     renderSnapshot(profile, data);
   } catch (error) {
+    // Batch 3c: a stale load must not paint its error state over the
+    // new ticker either.
+    if (!isCurrentProfileNav(navSeq)) return;
     if (error.status === 404) {
       renderFinancialsUnavailable('No SEC filings found for this ticker. Financial statements are only available for US-listed companies that file with the SEC.');
     } else {

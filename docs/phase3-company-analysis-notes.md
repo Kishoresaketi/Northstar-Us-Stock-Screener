@@ -364,3 +364,100 @@ Form 4 holdings), `~/workspace/northstar-screener/insiders-2026Q2.json`
   Version pins bumped to v=20/v=6 in `test_price_history.js` and
   `test_profile_topholders.js`.
 - Cache busts: profile.js v=20, profile.css v=6 (index.html updated).
+
+## What was built in 3c (batch 3c, Dec 6, 2026)
+
+Fix for the stale-profile flash found by the live Vercel preview check
+(Dec 6, 19:26 CST): switching profiles by hash showed the previous
+ticker's content for a few seconds while the new ticker's filings
+loaded (GE briefly showed Apple's About text, HON briefly showed GE's,
+NVDA briefly showed HON's figures).
+
+### Root cause (two defects, not one)
+
+1. **Incomplete clearing.** `openProfile` called
+   `renderFinancialsUnavailable('Loading filings…')` at navigation
+   start, but that function cleared only 13 of the 17 profile tables
+   (earnings-quality, dividends, risks and technicals were missing) and
+   nothing else. The DCF valuation cards, every section note, the
+   price-history section below the chart, the About-the-company block
+   and the header timestamp all kept the previous ticker's content
+   until the new filings rendered.
+2. **No out-of-order guard.** Every async profile load
+   (`NorthstarAPI.financials`, the chart fetch, the 10y/1y chart fetches
+   in historical valuation and technicals, the four lazy JSON loads,
+   the 60 s quote refresh) rendered unconditionally when it resolved.
+   A slow fetch from an earlier navigation could overwrite the newer
+   ticker's sections after they had already rendered.
+
+### The fix
+
+- **Navigation token.** Module-level `profileNavSeq`, bumped on every
+  `openProfile` call (`profileNavToken()` / `isCurrentProfileNav()`).
+  Every async load captures the token at entry and returns early after
+  each await if it is stale: `openProfile` (financials fetch and its
+  error path), `loadChart`, `renderHistVal`, `renderTechnicals`,
+  `loadShareholding` (both JSON fetches), `loadInsiderTx`,
+  `loadDescription`, `loadDocuments`, `refreshProfileQuote` (captures
+  the symbol too). A sequence number, not the symbol, is the guard:
+  navigating A → B → A must still discard the first A's late load.
+- **Full clear on navigation.** New `clearProfileForNavigation()`,
+  called at the top of `openProfile` before any fetch: all 17 tables
+  to "Loading filings…", valuation grid emptied with a "Loading
+  valuation…" note, all 9 section notes blanked, price history to
+  "Loading price history…", description to "Loading business
+  description…", header timestamp to "Loading…", chart legend hidden,
+  statement search/sort state and data-notes dropped. Shared pieces
+  (`clearProfileShell`, `clearProfileTables`, `clearProfileExtras`,
+  `setPriceHistoryMessage`, `setDescriptionMessage`) are reused by
+  `renderFinancialsUnavailable`, so a failed load clears the same
+  sections instead of leaving the previous ticker's content behind.
+- **Chart cleared on a fresh load.** Non-silent `loadChart` clears the
+  SVG and the hover state before fetching; the loading overlay already
+  covered the chart area, but the drawn line underneath was stale.
+  Silent 60 s refetches keep the rendered chart (batch 2j rule).
+- **Duplicate id fixed.** The earnings-quality note shared the
+  earnings-history note's `id="earningsNote"`, so writing one wrote
+  the other (the quality note never displayed). It is now
+  `id="earningsQualityNote"` in `index.html` and
+  `renderEarningsQuality`, and it is in the note-clear list.
+
+### Other view transitions checked
+
+- Screener → profile, home cards → profile, hashchange → profile all
+  go through `openProfile`, so they are covered by the same clear +
+  token. Back-to-screener is a plain `showView` with no data load.
+  The 60 s interval and the range switch call `loadChart`, which is
+  guarded. No router redesign was needed.
+
+### Tests (3c)
+
+- Python suite: **211 tests OK** (unchanged — no Python touched).
+- Node suites: **all 17 pass**. `tests/test_phase3_company.js` now
+  **88 + 103 checks**: the 3c block seeds every section with stale
+  content and asserts the navigation clear and the error clear remove
+  it, asserts the token goes stale after a navigation, and runs a
+  real race against the extracted `loadInsiderTx` with a hand-resolved
+  fetch stub (a stale load writes nothing; a current-token load
+  renders). Wiring pins assert the guard lives in all nine async
+  loaders and that the clear runs in `openProfile`. One harness
+  lesson: the brace-matching `extract()` helper mistakes a default
+  object parameter (`opts = {}`) for the function body, so `loadChart`
+  is checked by source slice instead of extraction.
+- Cache bust: profile.js v=21 (index.html updated; profile.css
+  unchanged at v=6). Version pins bumped to v=21 in
+  `test_phase3_company.js`, `test_price_history.js` and
+  `test_profile_topholders.js`.
+- Verified every id the new clear code references exists in
+  `index.html`, and `earningsNote` now occurs exactly once.
+
+### Remaining for follow-up batches
+
+- Live-browser check of the fix on the Vercel preview (navigate
+  AAPL → GE → HON → NVDA quickly and confirm no stale content
+  flashes; also confirm the earnings-quality note now displays).
+- Mobile check on Kishore's phone (still owed).
+- The `_quarterly_series` duplicate-quarter / missing-Q4 investigation
+  (72 tickers lost TTM values in the 3b rebuild — not a regression).
+- Segment revenue stays unbuildable; merge of `universe-expansion`
+  to main is still Kishore's call.

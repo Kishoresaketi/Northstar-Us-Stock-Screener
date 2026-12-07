@@ -177,7 +177,7 @@ checkContains(html, 'id="chartTooltipDate"', 'index.html has the tooltip date el
 checkContains(html, 'id="chartTooltipPrice"', 'index.html has the tooltip price element');
 checkContains(html, 'id="chartCrosshair"', 'index.html has the crosshair line');
 checkContains(html, 'id="chartCrosshairDot"', 'index.html has the crosshair dot');
-checkContains(html, 'profile.js?v=20', 'index.html loads profile.js?v=20');
+checkContains(html, 'profile.js?v=21', 'index.html loads profile.js?v=21');
 checkContains(html, 'profile.css?v=6', 'index.html loads profile.css?v=6');
 checkContains(css, '.chart-tooltip', 'profile.css styles the tooltip');
 checkContains(css, '.chart-crosshair', 'profile.css styles the crosshair');
