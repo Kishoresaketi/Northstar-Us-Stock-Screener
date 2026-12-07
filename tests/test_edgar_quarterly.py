@@ -232,5 +232,227 @@ class TestTtm(unittest.TestCase):
         self.assertEqual(edgar._prev_q(2026, "Q3"), (2026, "Q2"))
 
 
+def k10q(end, val, frame, **kw):
+    """A 10-K restatement of one quarter: form 10-K, fp FY, and the
+    calendar-quarter frame of the quarter's end date."""
+    d = {"end": end, "form": "10-K", "fp": "FY", "val": val, "frame": frame}
+    d.update(kw)
+    return d
+
+
+NI = "NetIncomeLoss"
+NI_PREF = "NetIncomeLossAvailableToCommonStockholdersBasic"
+PL = "ProfitLoss"
+
+
+class TestFiscalQuarterLabels(unittest.TestCase):
+    """Batch 3d: a 10-K restatement carries the CALENDAR quarter in its
+    frame, which is the fiscal quarter only for December year-ends.
+    The fiscal quarter comes from the 10-Q for the same end, else from
+    the end's position inside its fiscal year."""
+
+    def test_10k_frame_relabelled_to_fiscal_quarter(self):
+        # Accenture-style fiscal year ending Aug 31: the 10-K restates
+        # fiscal Q1 (ends Nov 30) with a CY2025Q4 frame, fiscal Q2
+        # (ends Feb 28) with CY2026Q1, fiscal Q3 (ends May 31) with
+        # CY2026Q2. The restated values win, but the labels stay Q1/Q2/Q3.
+        f = facts_for({NI: [
+            k10("2025-08-31", 7000, filed="2025-10-15"),
+            k10("2026-08-31", 8000, filed="2026-10-16"),
+            q10("2025-11-30", "Q1", 2000, filed="2025-12-15"),
+            k10q("2025-11-30", 2100, "CY2025Q4", filed="2026-10-16"),
+            q10("2026-02-28", "Q2", 1800, filed="2026-03-15"),
+            k10q("2026-02-28", 1850, "CY2026Q1", filed="2026-10-16"),
+            q10("2026-05-31", "Q3", 2300, filed="2026-06-15"),
+            k10q("2026-05-31", 2350, "CY2026Q2", filed="2026-10-16"),
+        ]})
+        pts = {(p["end"], p["fp"]): p["val"] for p in edgar._quarterly(f, NI)}
+        self.assertEqual(pts.get(("2025-11-30", "Q1")), 2100)
+        self.assertEqual(pts.get(("2026-02-28", "Q2")), 1850)
+        self.assertEqual(pts.get(("2026-05-31", "Q3")), 2350)
+        self.assertNotIn(("2025-11-30", "Q4"), pts)
+        series = edgar._quarterly_series(f, NI)
+        fy26 = [(p["fp"], p["val"], p["derived"]) for p in series if p["fy"] == 2026]
+        self.assertEqual(fy26, [("Q1", 2100, False), ("Q2", 1850, False),
+                                ("Q3", 2350, False), ("Q4", 1700, True)])
+        self.assertEqual(edgar._ttm_strict(series), 8000)
+
+    def test_comparative_column_does_not_rename_quarter(self):
+        # Autodesk-style: the Q3 10-Q's comparative column reports the
+        # fiscal Q1 figure (ends Apr 30) as fp Q3 with a CY2026Q1 frame.
+        # The framed comparative wins on value, but the label comes from
+        # the quarter's own 10-Q (earliest filing, fp Q1).
+        f = facts_for({NI: [
+            k10("2026-01-31", 5000, filed="2026-03-15"),
+            k10("2027-01-31", 6000, filed="2027-03-15"),
+            q10("2026-04-30", "Q1", 1000, filed="2026-05-29"),
+            q10("2026-04-30", "Q2", 1000, filed="2026-08-28"),
+            q10("2026-04-30", "Q3", 1000, frame="CY2026Q1", filed="2026-11-25"),
+            q10("2026-07-31", "Q2", 1100, filed="2026-08-28"),
+            q10("2026-07-31", "Q3", 1100, frame="CY2026Q2", filed="2026-11-25"),
+            q10("2026-10-31", "Q3", 1200, filed="2026-11-25"),
+            q10("2026-10-31", "Q3", 1200, frame="CY2026Q3", filed="2026-11-25"),
+        ]})
+        pts = {(p["end"], p["fp"]): p["val"] for p in edgar._quarterly(f, NI)}
+        self.assertEqual(pts.get(("2026-04-30", "Q1")), 1000)
+        self.assertEqual(pts.get(("2026-07-31", "Q2")), 1100)
+        self.assertEqual(pts.get(("2026-10-31", "Q3")), 1200)
+        series = edgar._quarterly_series(f, NI)
+        self.assertEqual(edgar._ttm_strict(series), 6000)
+
+    def test_annual_figure_restated_as_quarter_is_skipped(self):
+        # Oracle-style: a 10-K restates the FY2018 annual revenue
+        # ($39.4B full-year) with a CY2018Q2 frame. Its value equals the
+        # annual figure for that year-end, so it is the annual figure,
+        # not a quarter, and must not displace the real Q4.
+        f = facts_for({NI: [
+            k10("2025-05-31", 9000, filed="2025-06-20"),
+            k10("2026-05-31", 10000, filed="2026-06-20"),
+            q10("2025-08-31", "Q1", 2000, filed="2025-09-15"),
+            q10("2025-11-30", "Q2", 2500, filed="2025-12-15"),
+            q10("2026-02-28", "Q3", 3000, filed="2026-03-15"),
+            k10q("2026-05-31", 10000, "CY2026Q2", filed="2026-06-20"),
+            k10q("2026-05-31", 2400, "CY2026Q2", filed="2026-06-20", accn="b"),
+        ]})
+        pts = {p["end"]: (p["fp"], p["val"]) for p in edgar._quarterly(f, NI)}
+        # The reported Q4 (2400) survives; the annual figure (10000) does not.
+        self.assertEqual(pts.get("2026-05-31"), ("Q4", 2400))
+        series = edgar._quarterly_series(f, NI)
+        fy26 = [(p["fp"], p["val"], p["derived"]) for p in series if p["fy"] == 2026]
+        # Q1-Q3 complete: the derived Q4 wins over the reported one, so
+        # the four quarters sum to the annual.
+        self.assertEqual(fy26, [("Q1", 2000, False), ("Q2", 2500, False),
+                                ("Q3", 3000, False), ("Q4", 2500, True)])
+
+    def test_reported_q4_used_when_q1_q3_incomplete(self):
+        # A reported Q4 is a real quarter: with Q3 missing there is no
+        # derivation, so the reported Q4 stands (and the TTM stays
+        # unknown — a missing quarter is never papered over).
+        f = facts_for({NI: [
+            k10("2025-12-31", 4000, filed="2026-01-20"),
+            k10("2026-12-31", 5000, filed="2027-01-20"),
+            q10("2026-03-31", "Q1", 1000, filed="2026-04-20"),
+            q10("2026-06-30", "Q2", 1200, filed="2026-07-20"),
+            k10q("2026-12-31", 1500, "CY2026Q4", filed="2027-01-20"),
+        ]})
+        series = edgar._quarterly_series(f, NI)
+        fy26 = [(p["fp"], p["val"], p["derived"]) for p in series if p["fy"] == 2026]
+        self.assertEqual(fy26, [("Q1", 1000, False), ("Q2", 1200, False),
+                                ("Q4", 1500, False)])
+        self.assertIsNone(edgar._ttm_strict(series))
+
+    def test_ancient_quarters_not_labelled_as_current_year(self):
+        # Oracle-style sparse preferred series: 2011 quarters must not
+        # be labelled FY2026 (and must not feed a derived Q4) just
+        # because the annual for the intervening years is missing.
+        f = facts_for({NI: [
+            k10("2024-05-31", 5000, filed="2024-06-20"),
+            k10("2026-05-31", 6000, filed="2026-06-20"),
+            q10("2011-08-31", "Q1", 100, filed="2011-09-15"),
+            q10("2011-11-30", "Q2", 150, filed="2011-12-15"),
+            q10("2012-02-29", "Q3", 200, filed="2012-03-15"),
+            q10("2025-08-31", "Q1", 1000, filed="2025-09-15"),
+            q10("2025-11-30", "Q2", 1100, filed="2025-12-15"),
+            q10("2026-02-28", "Q3", 1200, filed="2026-03-15"),
+        ]})
+        series = edgar._quarterly_series(f, NI)
+        self.assertNotIn("2011-08-31", [p["end"] for p in series])
+        self.assertNotIn("2011-11-30", [p["end"] for p in series])
+        self.assertNotIn("2012-02-29", [p["end"] for p in series])
+        fy26 = [(p["fp"], p["val"], p["derived"]) for p in series if p["fy"] == 2026]
+        self.assertEqual(fy26, [("Q1", 1000, False), ("Q2", 1100, False),
+                                ("Q3", 1200, False), ("Q4", 2700, True)])
+
+    def test_10q_with_wrong_fp_labelled_by_date(self):
+        # Arch Capital / PPG pattern: a quarter's own 10-Q can carry the
+        # previous quarter's fp (the Sep 2024 quarter tagged fp Q2, the
+        # Jun 2023 quarter tagged fp Q1). The end date is the ground
+        # truth — Sep 30 is Q3 and Jun 30 is Q2 for a December year-end
+        # — so the series keeps all four quarters and the prior TTM.
+        f = facts_for({NI: [
+            k10("2023-12-31", 6000, filed="2024-02-15"),
+            k10("2024-12-31", 7000, filed="2025-02-15"),
+            q10("2024-03-31", "Q1", 1500, filed="2024-04-20"),
+            q10("2024-06-30", "Q1", 1700, filed="2024-07-21"),
+            q10("2024-06-30", "Q2", 1700, frame="CY2024Q2", filed="2025-07-19"),
+            q10("2024-09-30", "Q2", 1900, filed="2024-11-07"),
+            q10("2024-09-30", "Q3", 1900, frame="CY2024Q3", filed="2025-11-06"),
+        ]})
+        pts = {(p["end"], p["fp"]): p["val"] for p in edgar._quarterly(f, NI)}
+        self.assertEqual(pts.get(("2024-06-30", "Q2")), 1700)
+        self.assertEqual(pts.get(("2024-09-30", "Q3")), 1900)
+        self.assertNotIn(("2024-09-30", "Q2"), pts)
+        series = edgar._quarterly_series(f, NI)
+        fy24 = [(p["fp"], p["val"], p["derived"]) for p in series if p["fy"] == 2024]
+        self.assertEqual(fy24, [("Q1", 1500, False), ("Q2", 1700, False),
+                                ("Q3", 1900, False), ("Q4", 1900, True)])
+        self.assertEqual(edgar._ttm_strict(series), 7000)
+
+    def test_fiscal_quarter_from_date(self):
+        self.assertEqual(edgar._fiscal_quarter("2026-08-31", ["2026-08-31"]), "Q4")
+        self.assertEqual(edgar._fiscal_quarter("2026-02-28", ["2026-08-31"]), "Q2")
+        self.assertEqual(edgar._fiscal_quarter("2025-11-30", ["2026-08-31"]), "Q1")
+        self.assertIsNone(edgar._fiscal_quarter("2026-02-28", ["2025-08-31"]))
+        self.assertIsNone(edgar._fiscal_quarter("2020-01-31", ["2026-08-31"]))
+
+
+class TestQuarterlyConceptMerge(unittest.TestCase):
+    """Batch 3d: _quarterly_concept merges across synonym tags per
+    quarter instead of picking one concept wholesale."""
+
+    def test_preferred_concept_hole_filled_from_base(self):
+        # Tesla-style: the preferred tag has no Q1 FY2026; the base tag
+        # does. The preferred value wins where present; the base fills
+        # the hole so the TTM comes back.
+        f = facts_for({
+            NI: [
+                k10("2025-12-31", 2000, filed="2026-01-20"),
+                k10("2026-12-31", 2400, filed="2027-01-20"),
+                q10("2026-03-31", "Q1", 500, filed="2026-04-20"),
+                q10("2026-06-30", "Q2", 600, filed="2026-07-20"),
+                q10("2026-09-30", "Q3", 700, filed="2026-10-20"),
+            ],
+            NI_PREF: [
+                k10("2025-12-31", 2000, filed="2026-01-20"),
+                k10("2026-12-31", 2400, filed="2027-01-20"),
+                q10("2026-06-30", "Q2", 610, filed="2026-07-20"),
+                q10("2026-09-30", "Q3", 710, filed="2026-10-20"),
+            ],
+        })
+        series = edgar._quarterly_series(f, NI, (PL, NI_PREF), prefer=NI_PREF)
+        fy26 = [(p["fp"], p["val"]) for p in series if p["fy"] == 2026]
+        self.assertEqual(fy26, [("Q1", 500), ("Q2", 610), ("Q3", 710),
+                                ("Q4", 580)])
+        self.assertEqual(edgar._ttm_strict(series), 2400)
+
+    def test_stale_preferred_concept_does_not_win(self):
+        # Freeport-style: the base tag is current (latest end Sep 2026)
+        # but lacks the Q1s; the preferred tag is stale (latest end Jun
+        # 2026) yet has them. The base wins each quarter it has; the
+        # preferred fills the Q1 holes.
+        f = facts_for({
+            NI: [
+                k10("2025-12-31", 1800, filed="2026-01-20"),
+                k10("2026-12-31", 2400, filed="2027-01-20"),
+                q10("2025-06-30", "Q2", 400, filed="2025-07-20"),
+                q10("2025-09-30", "Q3", 450, filed="2025-10-20"),
+                q10("2026-06-30", "Q2", 600, filed="2026-07-20"),
+                q10("2026-09-30", "Q3", 700, filed="2026-10-20"),
+            ],
+            NI_PREF: [
+                k10("2025-12-31", 1800, filed="2026-01-20"),
+                k10("2026-12-31", 2400, filed="2027-01-20"),
+                q10("2025-03-31", "Q1", 350, filed="2025-04-20"),
+                q10("2026-03-31", "Q1", 500, filed="2026-04-20"),
+                q10("2026-06-30", "Q2", 610, filed="2026-07-20"),
+            ],
+        })
+        series = edgar._quarterly_series(f, NI, (PL, NI_PREF), prefer=NI_PREF)
+        fy26 = [(p["fp"], p["val"]) for p in series if p["fy"] == 2026]
+        self.assertEqual(fy26, [("Q1", 500), ("Q2", 600), ("Q3", 700),
+                                ("Q4", 600)])
+        self.assertEqual(edgar._ttm_strict(series), 2400)
+
+
 if __name__ == "__main__":
     unittest.main()

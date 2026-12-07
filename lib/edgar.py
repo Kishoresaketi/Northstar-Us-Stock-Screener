@@ -351,6 +351,61 @@ def _is_quarter_frame(point):
     return bool(frame) and "YTD" not in frame and frame.endswith(("Q1", "Q2", "Q3", "Q4"))
 
 
+def _fiscal_quarter(end, year_ends):
+    """Fiscal quarter (Q1-Q4) for a quarter end, from its position
+    inside its fiscal year.
+
+    The enclosing year-end is the first year-end on or after the end
+    date; 0-45 days before it is Q4, 46-135 Q3, 136-225 Q2, 226-320
+    Q1 (a quarter is ~90 days, so the midpoints split the year).
+    None when no year-end bounds the date, or the end is more than
+    320 days before the enclosing year-end — then the year-ends are
+    incomplete for this concept and a label would be a guess, so the
+    caller skips the point rather than mislabelling it.
+    """
+    from datetime import date
+    d = date.fromisoformat(end[:10])
+    for ye in year_ends:
+        y = date.fromisoformat(ye[:10])
+        if y >= d:
+            gap = (y - d).days
+            if gap <= 45:
+                return "Q4"
+            if gap <= 135:
+                return "Q3"
+            if gap <= 225:
+                return "Q2"
+            if gap <= 320:
+                return "Q1"
+            return None
+    return None
+
+
+def _extrapolated_year_ends(annual):
+    """Fiscal year-ends, extended past the last reported annual.
+
+    The year-end month/day is stable (a December year-end stays
+    December), so the years after the last 10-K can be projected —
+    a concept whose annuals stop (PPG's operating income ends at
+    FY2023) still has quarters after that, and their fiscal quarter
+    is fixed by the projected year-end. Feb 29 becomes Feb 28 in
+    non-leap years. Five projected years cover any realistic lag.
+    """
+    from datetime import date
+    ends = sorted(p["end"] for p in annual)
+    if not ends:
+        return ends
+    last = date.fromisoformat(ends[-1][:10])
+    out = list(ends)
+    for n in range(1, 6):
+        try:
+            nxt = last.replace(year=last.year + n)
+        except ValueError:
+            nxt = last.replace(year=last.year + n, day=28)
+        out.append(nxt.isoformat())
+    return out
+
+
 def _quarterly(facts, concept):
     """One 10-Q point per quarter-end.
 
@@ -366,18 +421,56 @@ def _quarterly(facts, concept):
     count here too — otherwise the quarters stay on the pre-spin-off
     vintage while the annuals move to the restated one, and the derived
     Q4 goes negative (DuPont: Q4 FY2024 revenue -$2,245M). Among framed
-    points the latest filing wins; the quarter comes from the frame.
+    points the latest filing wins.
+
+    The fiscal quarter is read off the END DATE, not off any filing's
+    fp or frame: both are unreliable. A 10-K restatement carries the
+    CALENDAR quarter in its frame (Accenture's fiscal Q2, ends Feb,
+    carries CY2025Q1), and a quarter's own 10-Q can carry the wrong
+    fp too — Arch Capital's Q3 FY2024 10-Q tags the Sep 2024 quarter
+    as fp Q2, and PPG's Q2 FY2023 10-Q tags Jun 2023 as fp Q1 — while
+    a later comparative filing carries the right one. The date is the
+    ground truth: the quarter's position inside its fiscal year (the
+    year-ends, projected past the last reported annual when a concept
+    goes stale). A filing's fp is only a fallback when the date cannot
+    be placed, and a point that cannot be placed at all is skipped,
+    never guessed. A 10-K point ending on a fiscal year-end is the
+    fiscal Q4 (or the annual figure: a point whose value equals the
+    annual figure for that year-end is the annual figure restated, not
+    a quarter — Oracle FY2018's $39.4B full-year revenue carries a
+    CY2018Q2 frame — and is skipped).
     """
+    annual = _annual(facts, concept)
+    year_ends = _extrapolated_year_ends(annual)
+    annual_by_end = {p["end"]: p["val"] for p in annual}
+    # The fiscal quarter a 10-Q point names, by end date — fallback
+    # only, for ends the date cannot place. The earliest filing for an
+    # end is the quarter's own 10-Q; a later 10-Q's comparative column
+    # carries the filing's own fp instead (Apple's Dec 2024 quarter is
+    # reported by the Q2 FY2026 10-Q as fp Q2).
+    fp10q_by_end = {}
+    for p in _points(facts, concept):
+        if p["form"] == "10-Q" and p["fp"] in ("Q1", "Q2", "Q3"):
+            cur = fp10q_by_end.get(p["end"])
+            if cur is None or (p["filed"], p["accn"]) < cur[0]:
+                fp10q_by_end[p["end"]] = ((p["filed"], p["accn"]), p["fp"])
+    fp10q_by_end = {end: fp for end, (_filed, fp) in fp10q_by_end.items()}
     by_end = {}
     for p in _points(facts, concept):
         framed = _is_quarter_frame(p)
         if p["form"] == "10-Q":
             if p["fp"] not in ("Q1", "Q2", "Q3"):
                 continue
-            fp = p["fp"]
-        elif p["form"] == "10-K" and framed and p["frame"][-2:] in ("Q1", "Q2", "Q3"):
-            fp = p["frame"][-2:]
+            fp = (_fiscal_quarter(p["end"], year_ends)
+                  or fp10q_by_end.get(p["end"]) or p["fp"])
+        elif p["form"] == "10-K" and framed and p["frame"][-2:] in ("Q1", "Q2", "Q3", "Q4"):
+            if annual_by_end.get(p["end"]) == p["val"]:
+                continue
+            fp = (_fiscal_quarter(p["end"], year_ends)
+                  or fp10q_by_end.get(p["end"]) or p["frame"][-2:])
         else:
+            continue
+        if fp is None:
             continue
         key = p["end"]
         current = by_end.get(key)
@@ -503,6 +596,20 @@ def _annual_derived(facts, concept, flow):
 
 
 def _quarterly_concept(facts, concepts, prefer=None):
+    """Quarterly points merged across concepts, one value per quarter-end.
+
+    The concept with the most recent coverage wins each quarter (and the
+    preferred concept wins when it is as current as the best, as before)
+    — but a quarter the winner lacks is filled from the next concept
+    instead of leaving a hole. The old whole-series pick dropped
+    quarters wholesale: KDP's preferred net-income tag has only 4
+    quarterly points against 53 for NetIncomeLoss, yet won because its
+    latest end tied; FCX's NetIncomeLoss has 6 against 56 for
+    ProfitLoss; Tesla's preferred tag has no Q1 FY2026 at all. A filled
+    quarter comes from a synonym tag for the same line, never from a
+    different line, and a concept never overrides a quarter the winner
+    already has.
+    """
     by_concept = {}
     for concept in concepts:
         points = _quarterly(facts, concept)
@@ -511,29 +618,59 @@ def _quarterly_concept(facts, concepts, prefer=None):
     if not by_concept:
         return []
     best = max(by_concept.values(), key=lambda pts: pts[-1]["end"])
+    order = sorted(by_concept, key=lambda c: by_concept[c][-1]["end"], reverse=True)
     if prefer in by_concept:
         pref = by_concept[prefer]
         if _days_between(pref[-1]["end"], best[-1]["end"]) <= 45:
-            return pref
-    return best
+            order.remove(prefer)
+            order.insert(0, prefer)
+    merged = {}
+    for concept in order:
+        for p in by_concept[concept]:
+            merged.setdefault(p["end"], p)
+    return sorted(merged.values(), key=lambda p: p["end"])
 
 
 def _quarterly_series(facts, concept, fallbacks=(), prefer=None):
-    """Chronological quarters including Q4 derived as FY minus Q1-Q3."""
+    """Chronological quarters including Q4 derived as FY minus Q1-Q3.
+
+    Only quarters of the fiscal year itself are used: a quarter ending
+    more than 400 days before the year-end belongs to an earlier fiscal
+    year whose annual is missing (a sparse preferred series), and
+    labelling it this year's quarter — and deriving a Q4 from it — is
+    wrong (Oracle: 2011 quarters labelled FY2024, with a derived Q4
+    built from them). A fiscal year is ~365 days; 400 leaves room for
+    53-week years. Quarters are deduplicated by fiscal quarter (latest
+    end wins), so a restated quarter claiming a quarter twice cannot
+    break the Q4 derivation. A reported Q4 is used only when Q1-Q3 are
+    incomplete; when they are complete the derived Q4 wins, so the four
+    quarters always sum to the annual.
+    """
     annual = _annual_concept(facts, [concept, *fallbacks], prefer=prefer)
     quarters = _quarterly_concept(facts, [concept, *fallbacks], prefer=prefer)
     out = []
     prev_end = None
     for a in annual:
-        qs = [q for q in quarters if (prev_end is None or q["end"] > prev_end) and q["end"] <= a["end"]]
+        qs = [q for q in quarters
+              if (prev_end is None or q["end"] > prev_end)
+              and q["end"] <= a["end"]
+              and _days_between(q["end"], a["end"]) <= 400]
+        by_fp = {}
         for q in qs:
+            if q["fp"] not in by_fp or q["end"] > by_fp[q["fp"]]["end"]:
+                by_fp[q["fp"]] = q
+        q123 = [by_fp[fp] for fp in ("Q1", "Q2", "Q3") if fp in by_fp]
+        for q in sorted(q123, key=lambda q: q["end"]):
             out.append({"fy": int(a["end"][:4]), "fp": q["fp"], "end": q["end"], "val": q["val"], "derived": False})
-        if len(qs) == 3:
+        if len(q123) == 3:
             # The derived Q4 ends on the fiscal year-end date (the 10-K
             # period end) — a reported fact, so the quarter carries a
             # reporting date like every other quarter.
             out.append({"fy": int(a["end"][:4]), "fp": "Q4", "end": a["end"],
-                        "val": a["val"] - sum(q["val"] for q in qs), "derived": True})
+                        "val": a["val"] - sum(q["val"] for q in q123), "derived": True})
+        elif "Q4" in by_fp:
+            q = by_fp["Q4"]
+            out.append({"fy": int(a["end"][:4]), "fp": "Q4", "end": q["end"], "val": q["val"], "derived": False})
         prev_end = a["end"]
     last_annual_year = int(annual[-1]["end"][:4]) if annual else 0
     for q in quarters:

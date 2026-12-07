@@ -458,6 +458,171 @@ NVDA briefly showed HON's figures).
   flashes; also confirm the earnings-quality note now displays).
 - Mobile check on Kishore's phone (still owed).
 - The `_quarterly_series` duplicate-quarter / missing-Q4 investigation
-  (72 tickers lost TTM values in the 3b rebuild — not a regression).
+  is DONE in batch 3d below (66 of 72 tickers regained TTM values;
+  6 remain null on genuine EDGAR data holes).
+- Segment revenue stays unbuildable; merge of `universe-expansion`
+  to main is still Kishore's call.
+
+## What was built in 3d (batch 3d, Dec 6–7, 2026)
+
+Fixes the duplicate-quarter / missing-Q4 root cause in the quarterly
+series, so TTM values come back for the tickers that lost them in the
+3b rebuild. The 3b rebuild was NOT a regression: the Nov 22 code
+produced values from mislabelled quarters, and the strict TTM rule
+(`_ttm_strict`: None unless the last 4 quarters are consecutive)
+correctly refused to sum them. The fix is in `lib/edgar.py`
+(`_quarterly`, `_quarterly_concept`, `_quarterly_series`, plus two new
+helpers); no frontend file changed, so no cache bust was needed.
+
+### Root causes (four, all verified against live EDGAR facts)
+
+1. **10-K restatements carry the CALENDAR quarter in their frame.**
+   `_quarterly` took the fiscal quarter from the frame, which is the
+   fiscal quarter only for December year-ends. For a non-calendar
+   fiscal year the 10-K restatement of a quarter gets the wrong label:
+   Accenture (FY ends Aug 31) fiscal Q2 (ends Feb) carries a CY2025Q1
+   frame and was labelled Q1, colliding with the real fiscal Q1 (ends
+   Nov); every fiscal year showed duplicate `(fy, Q1)` labels, the
+   derived Q4 never fired (`len(qs) == 4`, not 3), and the TTM broke.
+   This is the dominant cause: 63 of the 72 tickers had duplicate
+   labels, almost all of them non-calendar fiscal years (Jan year-ends
+   such as ADSK, CRM, TGT show only Q3/Q4 per year; Aug year-ends
+   such as ACN, EMR show Q1/Q2/Q3 with a duplicated Q1).
+2. **A quarter's own 10-Q can carry the wrong fp, and so can a later
+   comparative filing — in opposite directions.** Arch Capital's Q3
+   FY2024 10-Q tags the Sep 2024 quarter as fp Q2, and PPG's Q2 FY2023
+   10-Q tags Jun 2023 as fp Q1; meanwhile Autodesk's fiscal Q1 (ends
+   Apr 30) is reported by the Q3 10-Q as fp Q3 with a CY2026Q1 frame.
+   Neither "earliest filing wins" nor "latest filing wins" is right
+   for the label. The first 3d attempt used the earliest 10-Q fp and
+   fixed ADSK but broke ACGL and PPG (their growth/roce went null);
+   the date is the only ground truth.
+3. **Annual figures leak into the quarterly series.** A 10-K
+   restatement of an ANNUAL figure can carry a quarter frame: Oracle
+   FY2018's $39.4B full-year revenue carries a CY2018Q2 frame and was
+   accepted as a Q2 point with the full-year value.
+4. **`_quarterly_concept` picked ONE concept wholesale.** When the
+   preferred net-income tag was current but sparse it won the whole
+   series and dropped quarters another tag has: KDP's preferred tag
+   has 4 quarterly points against 53 for NetIncomeLoss, yet won
+   because its latest end tied; FCX's NetIncomeLoss has 6 against 56
+   for ProfitLoss; Tesla's preferred tag has no Q1 FY2026 at all
+   (the base tag does). A fifth, related defect: when the preferred
+   annual series is sparse, quarters from gap years were labelled
+   with a much later fiscal year (Oracle: 2011 quarters labelled
+   FY2024, with a derived Q4 built from them).
+
+### The fix
+
+- **Date-first labelling.** The fiscal quarter is read off the END
+  DATE (`_fiscal_quarter`: position inside its fiscal year, from the
+  year-ends), never off a filing's fp or frame. A filing's fp is only
+  a fallback when the date cannot be placed (no enclosing year-end),
+  then the frame; a point that cannot be placed at all is skipped.
+  Year-ends are projected up to 5 years past the last reported annual
+  (`_extrapolated_year_ends`, same month/day), so a concept whose
+  annuals stop (PPG's operating income ends at FY2023) still labels
+  its later quarters correctly.
+- **Annual-figure exclusion.** A 10-K candidate whose value equals
+  the annual figure for that year-end is skipped (Oracle). 10-K
+  frames ending Q4 are now accepted too, so a restated quarter ending
+  in Oct–Dec (e.g. Accenture's fiscal Q1, frame CY2025Q4) keeps its
+  restated value; it is labelled by date, not by the frame.
+- **Per-quarter concept merge.** `_quarterly_concept` merges across
+  synonym tags keyed by end date: the most current concept (or the
+  preferred one, when it is within 45 days of the best) wins each
+  quarter it has, and the next concept fills quarters it lacks. A
+  filled quarter comes from a synonym tag for the same line, never
+  from a different line, and a concept never overrides a quarter the
+  winner already has.
+- **Honest Q4 derivation in `_quarterly_series`.** Quarters are
+  deduplicated by fiscal quarter (latest end wins) and restricted to
+  those ending within 400 days before the year-end, so gap-year
+  quarters cannot feed a derived Q4. When Q1–Q3 are complete the
+  derived Q4 wins over a reported Q4 (the four quarters sum to the
+  annual); when they are incomplete a reported Q4 stands as-is. The
+  trailing-quarters branch is unchanged.
+
+### Before / after (3b output → 3d rebuild, all 517 files)
+
+| metric | null before | null after | regained | lost |
+|---|---|---|---|---|
+| eps_ttm | 86 | 20 | 66 | 0 |
+| roe | 91 | 23 | 68 | 0 |
+| pe | 107 | 45 | 62 | 0 |
+| growth | 57 | 35 | 22 | 0 |
+| roce | 178 | 171 | 7 | 0 |
+
+Of the 72 tickers that lost `eps_ttm` in 3b, **66 regained a value
+and 6 remain null**. Spot checks: ACN `eps_ttm` 13.6609 — exactly
+the Nov 22 value (FY2026 quarters sum to the FY2026 annual net
+income, 8,367,056,000); ADSK 8.95, ORCL 6.20, TSLA 0.81, FCX 2.45,
+KDP 1.10. The ACGL growth and PPG roce regressions found in the
+first 3d attempt (both went null under earliest-fp labelling) are
+gone: both now equal their 3b values exactly. 112 files changed on
+metrics; 265 files changed in total (7.65 MB — the rest are quarterly
+table / annual-debt corrections with no metric change, e.g. ABT and
+AMZN each gained a Q4 FY2023 interest value). Validation report:
+`scripts/financials-rebuild-validation-2026-12-06-3d.json` —
+quarterly sum mismatches 0, Q4-vs-annual mismatches 0, metrics
+changed 112. 24 annual rows changed, all in the `debt` field for old
+years (2011–2023): derived year-end balances that now pick the
+correct year-end quarter instead of a mislabelled one (e.g. BMY 2011
+debt 115M → 5,437M).
+
+### What remains null and why (all 6 are genuine EDGAR holes)
+
+CAH, DOW, EIX, HONA, URI, XOM. For each, an entire quarter's 10-Q
+is absent from EDGAR's companyfacts — zero 10-Q points at that
+quarter-end under ANY concept — so no code fix can restore it and
+the TTM stays honestly null:
+
+- DOW Q2 FY2026 (ends 2026-06-30): no 10-Q point at that end, any concept.
+- CAH Q3 FY2026 (ends 2026-03-31): same.
+- XOM Q1 FY2025 and Q1 FY2026: same (only Q2/Q3 points exist under
+  NetIncomeLoss / ProfitLoss).
+- HONA Q1 FY2025 and Q1 FY2026: same pattern as XOM.
+- URI Q2 FY2026 (ends 2026-06-30): same.
+- EIX Q2 FY2026 (ends 2026-06-30): the Q3 10-Q's comparative columns
+  carry 8 points at that end, but none is a net-income figure — the
+  Q2 income statement was not ingested.
+
+These 6 also had values under the Nov 22 code; those values were
+computed from the mislabelled quarters and are not recoverable from
+the current facts. If EDGAR later ingests the missing quarters, a
+plain rebuild restores them.
+
+### Tests (3d)
+
+- Python suite: **220 tests OK** (211 + 9 new, all fixture-based, no
+  network). `tests/test_edgar_quarterly.py` gains
+  `TestFiscalQuarterLabels` (10-K frame relabelling on an Aug
+  year-end fixture with Q4 derivation; comparative column not
+  renaming the quarter; annual figure restated as a quarter skipped
+  with the derived Q4 winning over a reported one; reported Q4 used
+  when Q1–Q3 are incomplete; ancient quarters not labelled as the
+  current year; a 10-Q with the wrong fp labelled by date;
+  `_fiscal_quarter` unit checks) and `TestQuarterlyConceptMerge`
+  (preferred-concept hole filled from the base tag; stale preferred
+  concept not winning). The intermediate earliest-fp version is
+  documented in the 3d section above as the fix that regressed ACGL
+  and PPG — do not revert to it.
+- Node suites: **all 17 pass** (unchanged — no frontend touched).
+- No frontend change, so no cache bust and no version-pin change.
+
+### Remaining for follow-up batches
+
+- Live-browser check of the 3d fix on the Vercel preview (spot-check
+  ACN, ADSK, and one of the six still-null tickers, e.g. XOM, to
+  confirm the restored values render and the nulls render as
+  unknown, not as a wrong number).
+- Mobile check on Kishore's phone (still owed).
+- The trailing-quarters fiscal-year label: when a concept's annuals
+  are stale by more than a year, trailing quarters all carry
+  `last_annual_year + 1` as their fy, so a TTM window can mix a
+  recent quarter with a much older Q4 (PPG operating income). The
+  values match the pre-3b behaviour, but the label is wrong; a
+  follow-up could assign trailing fiscal years by year-offset from
+  the last annual end.
 - Segment revenue stays unbuildable; merge of `universe-expansion`
   to main is still Kishore's call.
