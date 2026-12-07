@@ -57,6 +57,39 @@ files, the `data/fundamentals-summary.json` screener table, and the live
 | PEG | `peg` | P/E / (EPS growth × 100), EPS growth = TTM income / prior TTM income − 1 | P/E missing, or EPS growth ≤ 0 (a PEG for shrinking earnings is not a signal) |
 | Book value / share | `book_value_per_share` | latest equity / shares | equity or shares missing |
 
+## Historical valuation (Phase 5)
+
+Year-end multiples come from `histValRows()` in `profile.js`: the
+year-end close is the closest trading close to Dec 31 of each fiscal
+year (within 14 days, else that year is blank), combined with that
+year's reported filings.
+
+| Multiple | Formula (per fiscal year) | Unknown when |
+|---|---|---|
+| P/E | year-end close / reported diluted EPS | EPS ≤ 0 or missing |
+| Price / sales | year-end close / (revenue / shares) | revenue or shares missing, or revenue per share ≤ 0 |
+| Price / book | year-end close / (equity / shares) | equity or shares missing, or book value per share ≤ 0 |
+| EV / EBITDA | (close × shares + debt − cash) / (operating income + depreciation) | close, shares, debt or cash missing; EBITDA ≤ 0 or missing |
+| Price / FCF | year-end close / (FCF / shares) | close, FCF or shares missing; FCF per share ≤ 0 |
+
+- **Valuation percentile**: the current multiple (live price, TTM
+  figures from `metrics()`) ranked against its own year-end values.
+  Midrank percentile: 100 × (below + 0.5 × equal) / n, rounded to a
+  whole percent. A rank needs at least three past year-ends; fewer is
+  noise, so the row says so instead of showing a rank. The current
+  multiple and the history are close cousins, not twins: the current
+  one uses TTM figures, the history uses reported fiscal-year figures.
+- **Peer valuation table**: the same four multiples (P/E, EV/EBITDA,
+  price/FCF, price/sales) for the company and its closest peers, plus
+  the peer median — peers only, per multiple, over the peers with a
+  reported value for that multiple. A peer missing a multiple shows a
+  dash. Peer multiples are build-time values (from each peer's stored
+  metrics), like the peer P/E already in the comparison table; the
+  live `/api/financials` endpoint returns full peer metrics dicts.
+- **Forward P/E** stays unbuilt: there is no free source for analyst
+  earnings estimates (see "Not computed" below). The same holds for
+  earnings estimates/surprise and short interest.
+
 ## Profitability
 
 | Metric | Key | Formula | Unknown when |

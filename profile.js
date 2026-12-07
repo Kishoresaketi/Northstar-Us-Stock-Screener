@@ -116,6 +116,11 @@ function sortStatementRows(rows, col, dir) {
 // the nearest chart close to Dec 31 of the fiscal year (within 14 days,
 // else null — weekly chart points can leave a gap over the holidays).
 // P/E uses reported EPS; P/S and P/B use year-end shares outstanding.
+// EV/EBITDA (Phase 5) uses year-end enterprise value — close × shares
+// plus net debt — over operating income plus depreciation; P/FCF uses
+// year-end close over FCF per share. A multiple is null when its inputs
+// are missing or when the denominator is not positive (negative earnings,
+// cash-burning years and negative EBITDA carry no valuation signal).
 // Pure.
 function histValRows(annual, points) {
   const pts = (points || []).filter(p => Array.isArray(p) && p[1] != null);
@@ -132,13 +137,68 @@ function histValRows(annual, points) {
     const close = yearEndClose(r.fy);
     const revPerShare = (r.revenue != null && r.shares) ? r.revenue / r.shares : null;
     const bvPerShare = (r.equity != null && r.shares) ? r.equity / r.shares : null;
+    const ebitda = (r.operating_income != null && r.depreciation != null) ? r.operating_income + r.depreciation : null;
+    const ev = (close != null && r.shares && r.debt != null && r.cash != null) ? close * r.shares + r.debt - r.cash : null;
+    const fcfPerShare = (r.fcf != null && r.shares) ? r.fcf / r.shares : null;
     return {
       fy: r.fy, close,
       pe: (close != null && r.eps > 0) ? close / r.eps : null,
       ps: (close != null && revPerShare > 0) ? close / revPerShare : null,
       pb: (close != null && bvPerShare > 0) ? close / bvPerShare : null,
+      evEbitda: (ev != null && ebitda != null && ebitda > 0) ? ev / ebitda : null,
+      pfcf: (close != null && fcfPerShare != null && fcfPerShare > 0) ? close / fcfPerShare : null,
     };
   });
+}
+// Valuation percentile (Phase 5): where today's multiple sits in its own
+// history. Midrank percentile — 100 × (below + 0.5 × equal) / n — so a
+// value equal to every past year-end scores 50, not 0. Needs at least
+// three past year-ends; fewer is noise, not a signal. Returns
+// {pct, n} or null (no current value, or too little history). Pure.
+function valuationPercentile(current, history) {
+  if (current == null || !Number.isFinite(current)) return null;
+  const values = (history || []).filter(v => v != null && Number.isFinite(v));
+  if (values.length < 3) return null;
+  let below = 0, equal = 0;
+  for (const v of values) {
+    if (v < current) below++;
+    else if (v === current) equal++;
+  }
+  return { pct: Math.round(100 * (below + 0.5 * equal) / values.length), n: values.length };
+}
+// One plain-language percentile line: what the rank means in words.
+// Pure.
+function valuationPercentileSentence(current, result) {
+  if (current == null) return 'No current value to rank — this multiple is not available today.';
+  if (!result) return 'Not enough history to rank — fewer than three past year-ends report this multiple.';
+  if (result.pct < 40) return `Cheaper than ${100 - result.pct}% of the last ${result.n} year-ends — cheaper than this company usually trades.`;
+  if (result.pct > 60) return `Pricier than ${result.pct}% of the last ${result.n} year-ends — pricier than this company usually trades.`;
+  return `Around the middle of the last ${result.n} year-ends — about typical for this company.`;
+}
+// Median of the non-null values; null when there is nothing to take a
+// median of. Pure.
+function median(values) {
+  const vals = (values || []).filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+  if (!vals.length) return null;
+  const mid = Math.floor(vals.length / 2);
+  return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+}
+// Peer valuation rows (Phase 5): the company first, then its closest
+// peers, then the peer median (peers only, per multiple, over the
+// non-null values). A peer missing a multiple shows a dash, never a
+// fabricated value. The first and last rows are highlighted by CSS
+// (#peerValTable first-child / last-child). Pure.
+function peerValuationRows(data) {
+  const m = data.metrics || {};
+  const fmt = v => (v == null ? '—' : fmtNum(v, 1));
+  const rows = [[data.name || data.symbol, fmt(m.pe), fmt(m.ev_ebitda), fmt(m.pfcf), fmt(m.ps)]];
+  const peers = data.peers || [];
+  for (const p of peers) {
+    rows.push([p.name || p.symbol, fmt(p.pe), fmt(p.ev_ebitda), fmt(p.pfcf), fmt(p.ps)]);
+  }
+  const med = key => median(peers.map(p => p[key]));
+  rows.push([`Peer median (n=${peers.length})`, fmt(med('pe')), fmt(med('ev_ebitda')), fmt(med('pfcf')), fmt(med('ps'))]);
+  return rows;
 }
 // Earnings history: one row per reported quarter, newest first, with the
 // period-end date and YoY EPS growth vs the same quarter a year ago
@@ -1185,6 +1245,7 @@ function renderFinancials(data) {
   renderGrowth(data);
   renderEarningsHistory(data);
   renderHistVal(data);
+  renderValMultiples(data);
   loadShareholding(data.symbol);
   loadInsiderTx(data.symbol);
   loadDescription(data.symbol);
@@ -1224,11 +1285,11 @@ function renderSnapshot(profile, data) {
 // dividends, risks and technicals tables were missing from this list, so
 // the previous ticker's rows stayed visible until the new filings
 // rendered.
-const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
+const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
 // Notes that carry ticker-specific text (batch 3c). The earnings-quality
 // note used to share the earnings-history note's id, so writing one
 // wrote the other; it now has its own id (see index.html).
-const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
+const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'valPctMethod', 'peerValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
 function clearProfileTables(message) {
   PROFILE_TABLE_IDS.forEach(id => {
     const el = document.querySelector(`#${id}`);
@@ -1357,6 +1418,56 @@ async function renderHistVal(data) {
     `FY${r.fy}`, fmtDollars(r.close), r.pe == null ? '—' : fmtNum(r.pe, 1), r.ps == null ? '—' : fmtNum(r.ps, 1), r.pb == null ? '—' : fmtNum(r.pb, 1),
   ]));
   if (note) note.textContent = 'Year-end close is the closest trading close to Dec 31 of each fiscal year. P/E uses reported diluted EPS; P/S and P/B use year-end shares outstanding. A blank multiple means the inputs were not reported.';
+}
+// Valuation multiples (Phase 5): today's P/E, EV/EBITDA, price/FCF and
+// price/sales against the company's own year-end history, and against
+// its closest peers. The percentile table needs the 10-year chart
+// history — the same fetch as renderHistVal, served from the browser
+// cache on the second call; the peer table renders from the stored peer
+// multiples immediately. The navigation token guards the async path so
+// a slow fetch never writes another ticker's percentiles.
+async function renderValMultiples(data) {
+  const navSeq = profileNavToken();
+  const m = data.metrics || {};
+  const peers = data.peers || [];
+  if (peers.length) {
+    table('peerValTable', ['Company', 'P/E', 'EV / EBITDA', 'Price / FCF', 'Price / sales'], peerValuationRows(data));
+  } else {
+    emptyTable('peerValTable', ['Company', 'P/E', 'EV / EBITDA', 'Price / FCF', 'Price / sales'], 'No closest peers are known for this company, so there is no peer valuation to compare against.');
+  }
+  const peerNote = document.querySelector('#peerValNote');
+  if (peerNote) peerNote.textContent = peers.length
+    ? 'Closest peers from the peer map (same sub-industry, then same sector). The median is across the peers with a reported value for that multiple; a dash means that multiple is not available for that peer. Peer multiples are build-time values, like the peer P/E in the comparison table.'
+    : '';
+  const annual = data.annual || [];
+  if (!annual.length) {
+    emptyTable('valPctTable', ['Multiple', 'Current', 'Against its own history'], 'No annual filings reported for this company yet.');
+    return;
+  }
+  let points = null;
+  try {
+    const chart = await NorthstarAPI.chart(data.symbol, '10y');
+    points = chart.points || [];
+  } catch (error) { /* history stays blank */ }
+  if (!isCurrentProfileNav(navSeq)) return;
+  if (!points || !points.length) {
+    emptyTable('valPctTable', ['Multiple', 'Current', 'Against its own history'], 'No 10-year price history is available, so the multiples cannot be ranked against their own history.');
+    return;
+  }
+  const rows = histValRows(annual, points);
+  const defs = [
+    { label: 'P/E', current: m.pe, key: 'pe' },
+    { label: 'EV / EBITDA', current: m.ev_ebitda, key: 'evEbitda' },
+    { label: 'Price / FCF', current: m.pfcf, key: 'pfcf' },
+    { label: 'Price / sales', current: m.ps, key: 'ps' },
+  ];
+  table('valPctTable', ['Multiple', 'Current', 'Against its own history'], defs.map(d => [
+    d.label,
+    d.current == null ? '—' : `${fmtNum(d.current, 1)}x`,
+    valuationPercentileSentence(d.current, valuationPercentile(d.current, rows.map(r => r[d.key]))),
+  ]));
+  const method = document.querySelector('#valPctMethod');
+  if (method) method.textContent = 'Each multiple is ranked against its own year-end values (closest trading close to Dec 31). The current multiple uses the live price and trailing-twelve-month figures; the history uses reported fiscal-year figures, so the two are close cousins, not twins. A rank needs at least three past year-ends.';
 }
 // Business description (Phase 3): the Wikipedia lead extract from
 // data/company-descriptions.json, with CC BY-SA attribution linking to

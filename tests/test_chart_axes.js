@@ -134,8 +134,8 @@ checkTrue(aaplTicks.yTicks.every(t => t.topPct > 0 && t.topPct < 100), 'AAPL Y t
 checkContains(html, 'id="chartAxisDates"', 'index.html has the X-axis date strip');
 checkTrue(html.indexOf('id="chartAxisDates"') > html.indexOf('class="price-chart"'), 'the date strip sits below the chart');
 checkTrue(html.indexOf('id="chartAxisDates"') < html.indexOf('id="chartLegend"'), 'the date strip sits above the legend');
-checkContains(html, 'profile.js?v=25', 'index.html loads profile.js?v=25');
-checkContains(html, 'profile.css?v=8', 'index.html loads profile.css?v=8');
+checkContains(html, 'profile.js?v=26', 'index.html loads profile.js?v=26');
+checkContains(html, 'profile.css?v=9', 'index.html loads profile.css?v=9');
 checkContains(css, '.chart-axis-label', 'profile.css styles the Y-axis labels');
 checkContains(css, '.chart-axis-dates', 'profile.css styles the X-axis date strip');
 checkContains(css, '#priceChart line.grid', 'profile.css styles the axis gridlines');

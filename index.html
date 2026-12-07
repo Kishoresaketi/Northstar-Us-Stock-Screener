@@ -13,7 +13,7 @@
     <script src="vendor/lucide.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=9" />
     <link rel="stylesheet" href="search.css?v=2" />
-    <link rel="stylesheet" href="profile.css?v=8" />
+    <link rel="stylesheet" href="profile.css?v=9" />
     <link rel="stylesheet" href="fixes.css?v=3" />
   </head>
   <body>
@@ -258,7 +258,7 @@
         <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">—</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">—</h1><p id="profileTicker">—</p></div></div>
         <div class="profile-quote"><strong id="profilePrice">—</strong><span id="profileChange">—</span><small id="profileUpdated">Loading…</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
       </section>
-      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a></nav>
+      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#valmultiples">Valuation multiples</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a></nav>
       <div class="profile-body">
         <div id="dataNotes" class="data-notes" hidden><h3><i data-lucide="info"></i> Data notes</h3><ul id="dataNotesList"></ul></div>
         <section class="profile-section" id="overview">
@@ -270,6 +270,7 @@
         <section class="profile-section" id="comparison"><div class="section-heading"><p class="eyebrow">PEER ANALYSIS</p><h2>Pure comparison</h2><p>Compare valuation, profitability, growth, and scale against the closest listed peers.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Peer set</span><button class="button button-quiet" id="peerSetBtn">Closest peers <i data-lucide="chevron-down"></i></button></div><div class="data-table-wrap"><table id="comparisonTable"></table></div></div></section>
         <section class="profile-section" id="valuation"><div class="section-heading"><p class="eyebrow">VALUATION</p><h2>Intrinsic value</h2><p>Discounted cash flow from reported free cash flow, with editable assumptions. A model is not investment advice, and a high value is not a buy signal.</p></div><div class="data-panel"><div class="val-inputs"><label>Base growth <input type="number" id="valGrowth" min="-20" max="30" step="0.5"> %</label><label>Discount rate <input type="number" id="valDiscount" min="1" max="30" step="0.5"> %</label><label>Terminal growth <input type="number" id="valTerminal" min="0" max="10" step="0.5"> %</label><button class="button button-quiet" id="valReset">Reset assumptions</button></div><div class="insights-grid" id="valScenarios"></div><p class="val-note" id="valNote"></p><p class="val-note" id="valImplied"></p><p class="val-note" id="valComps"></p></div></section>
         <section class="profile-section" id="histval"><div class="section-heading"><p class="eyebrow">HISTORICAL VALUATION</p><h2>Historical valuation</h2><p id="histValNote">Year-end P/E, P/S and P/B per fiscal year.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="histValTable"></table></div></div></section>
+        <section class="profile-section" id="valmultiples"><div class="section-heading"><p class="eyebrow">VALUATION MULTIPLES</p><h2>Valuation multiples</h2><p>Today's P/E, EV/EBITDA, price/FCF and price/sales against the company's own history, and against its closest peers.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="valPctTable"></table></div><p class="val-note" id="valPctMethod"></p></div><div class="data-panel"><div class="data-table-wrap"><table id="peerValTable"></table></div><p class="val-note" id="peerValNote"></p></div></section>
         <section class="profile-section" id="quarterly"><div class="section-heading"><p class="eyebrow">LAST 12 QUARTERS</p><h2>Quarterly results</h2><p>Quarter-by-quarter operating performance.</p></div><div class="data-panel"><div class="compare-toolbar"><input class="stmt-search" type="search" data-table="quarterlyTable" placeholder="Filter metrics" aria-label="Filter quarterly results rows"><button type="button" class="button button-quiet stmt-collapse" data-table="quarterlyTable">Collapse</button></div><div class="data-table-wrap"><table id="quarterlyTable"></table></div></div></section>
         <section class="profile-section" id="earnings"><div class="section-heading"><p class="eyebrow">EARNINGS HISTORY</p><h2>Earnings history</h2><p id="earningsNote">Reported diluted EPS per quarter, newest first.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="earningsHistoryTable"></table></div></div></section>
         <section class="profile-section" id="growth"><div class="section-heading"><p class="eyebrow">GROWTH</p><h2>Growth</h2><p>Latest reported quarter vs the same quarter a year ago and vs the prior quarter, plus compound growth over 10, 5 and 3 years and the trailing twelve months, from reported figures.</p></div><div class="insights-grid" id="growthGrid"></div></section>
@@ -296,6 +297,6 @@
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js?v=1"></script><script src="app.js?v=17"></script><script src="dcf.js"></script><script src="profile.js?v=25"></script>
+    <script src="api-client.js?v=1"></script><script src="app.js?v=17"></script><script src="dcf.js"></script><script src="profile.js?v=26"></script>
   </body>
 </html>

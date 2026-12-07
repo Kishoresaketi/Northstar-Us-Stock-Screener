@@ -1,0 +1,132 @@
+# Phase 5 batch 5a — profile valuation section (Dec 7, 2026)
+
+Builds the dedicated valuation section from the Phase 5 audit: the
+current P/E, EV/EBITDA, price/FCF and price/sales ranked against the
+company's own year-end history, plus a peer valuation table with the
+same four multiples and the peer median. The customizable DCF
+calculator is batch 5b, after this one — the existing bear/base/bull
+DCF in the Intrinsic value section (labelled "Phase 7" in the code)
+is untouched here.
+
+## Audit table (confirmed)
+
+| Phase 5 item | Audit status | Batch 5a outcome |
+|---|---|---|
+| Historical P/E | Exists (batch 3a `#histval` table) | Reused as the percentile history |
+| Forward P/E | VERIFIED UNBUILDABLE | Stays unbuilt — no free source for analyst earnings estimates (already documented in `docs/metric-formulas.md`); same for earnings estimates/surprise and short interest |
+| EV/EBITDA (current) | Exists (`metrics()`, 4a) | Shown in the percentile rows and the peer table |
+| EV/EBITDA (historical) | GENUINE GAP (`histValRows` had P/E, P/S, P/B only) | Built: year-end EV/EBITDA per fiscal year |
+| Price/sales | Exists (current + historical) | Shown in the percentile rows and the peer table |
+| Price/FCF (current) | Exists (`metrics()`) | Shown in the percentile rows and the peer table |
+| Price/FCF (historical) | GENUINE GAP | Built: year-end P/FCF per fiscal year |
+| PEG | Exists (current, `metrics()`) | Not in this section: PEG has no meaningful year-end history (it needs EPS growth per year) and no peer history; it stays on the screener and in `metrics()` |
+| FCF yield | Exists (current, `metrics()`) | Not in this section: a yield is not a multiple to rank against year-ends or peers in the same way; it stays on the screener and in `metrics()` |
+| Historical valuation percentiles | GENUINE GAP | Built: `valuationPercentile()` + plain-language sentence per multiple |
+| Peer valuation comparison | Partial: `#comparison` shows P/E only, no median row | Built: dedicated peer valuation table (four multiples, company highlighted, peer median) |
+| DCF calculator | Exists in basic form (bear/base/bull + implied growth); sensitivity analysis is the 5b scope | Deferred to batch 5b — untouched |
+
+## Formulas
+
+All formulas are written down in `docs/metric-formulas.md` under
+"Historical valuation (Phase 5)"; the short version:
+
+- **Year-end EV/EBITDA**: (year-end close × shares + debt − cash) /
+  (operating income + depreciation), per fiscal year. `None` when any
+  input is missing or EBITDA ≤ 0.
+- **Year-end P/FCF**: year-end close / (FCF / shares). `None` when
+  close, FCF or shares are missing, or FCF per share ≤ 0 — the same
+  rule as the current `pfcf` (a P/FCF for cash-burning years is not a
+  valuation signal).
+- **Year-end close**: closest trading close to Dec 31 of the fiscal
+  year (within 14 days, else that year is blank) — the existing
+  `histValRows` rule, unchanged. The 10-year chart covers about ten
+  years, so early annual years (before the chart window) are blank
+  for every multiple; that is why AAPL ranks over 10 year-ends, not 15.
+- **Valuation percentile**: midrank — 100 × (below + 0.5 × equal) / n,
+  rounded to a whole percent. A rank needs at least three past
+  year-ends. The sentence reads "Cheaper than X% of the last N
+  year-ends" (percentile < 40), "Pricier than X% …" (percentile > 60),
+  or "Around the middle …" (40–60). The current multiple uses the
+  live price and TTM figures; the history uses reported fiscal-year
+  figures — close cousins, not twins, and the section note says so.
+- **Peer median**: peers only, per multiple, over the peers with a
+  reported value for that multiple. A peer missing a multiple shows a
+  dash.
+
+## Peer enrichment (static files)
+
+The static peer entries were trimmed to 12 keys by an older build
+(`ev_ebitda`, `pfcf`, `ps` absent from all 5,172 peer entries). The
+live `/api/financials` endpoint already returns full peer metrics
+dicts (verified Dec 7, 2026), so the next daily full rebuild produces
+a superset of this enrichment, and `scripts/rebuild_financials.py`
+preserves peers from the old file — the enrichment survives both.
+
+- Script: `scripts/enrich_peer_valuation.py` (idempotent; second run
+  changes 0 files). Backup:
+  `~/workspace/northstar-screener/peer-valuation-backup-2026-12-07/`
+  (all 517 files, 17 MB). Validation report:
+  `scripts/peer-valuation-enrichment-2026-12-07.json`.
+- Run Dec 7, 2026: 517/517 files changed, 4,958/5,172 peer entries
+  gained at least one multiple. Peer entries carrying each multiple:
+  EV/EBITDA 1,947 (37.6%), price/FCF 3,857 (74.6%), price/sales
+  4,895 (94.6%), P/E 4,863 (94.0%). EV/EBITDA is the sparsest because
+  only 196/517 tickers report a TTM EBITDA at all (4a measurement);
+  the peer table shows dashes for the rest, never a fabricated value.
+- Peer multiples are build-time values, like the peer P/E already
+  stored — the profile's live quote refresh corrects the company's
+  own price, not peer multiples.
+
+## Coverage measured before building (all 517 index tickers)
+
+Annual-side usable years (≥ 3 year-ends with a computable multiple;
+the chart-side year-end close filter can only remove years, so these
+are upper bounds): P/E 447/517 (86%), price/sales 448 (87%),
+price/FCF 399 (77%), EV/EBITDA 308 (60%). EV/EBITDA is the weakest —
+it needs debt, cash and EBITDA in the same year — but still a
+majority, so it is built with honest blanks for the rest.
+
+## Worked example (AAPL, real data, Dec 7, 2026)
+
+- Percentiles over the last 10 year-ends: P/E 38.8x — pricier than
+  80%; EV/EBITDA 30.2x — pricier than 100%; price/FCF 37.7x —
+  pricier than 90%; price/sales 10.7x — pricier than 100%.
+- Peer median (12 peers): P/E 20.7x, EV/EBITDA 18.3x, price/FCF
+  25.2x, price/sales 5.8x — Apple is above the peer median on all
+  four multiples.
+
+## Files changed (batch 5a)
+
+- `profile.js` — `histValRows` gains `evEbitda` + `pfcf`; new pure
+  helpers `valuationPercentile`, `valuationPercentileSentence`,
+  `median`, `peerValuationRows`; new `renderValMultiples` wired into
+  `renderFinancials`; new tables/notes added to the 3c clear lists.
+- `index.html` — new `#valmultiples` section after `#histval`, nav
+  link, cache busts profile.js v=25 → v=26, profile.css v=8 → v=9.
+- `profile.css` — company-row and peer-median-row highlighting for
+  `#peerValTable`.
+- `scripts/enrich_peer_valuation.py` (new) +
+  `scripts/peer-valuation-enrichment-2026-12-07.json` (new) — peer
+  enrichment + validation report.
+- `data/financials/*.json` (all 517) — peer entries gain `ev_ebitda`,
+  `pfcf`, `ps` from each peer's own stored metrics.
+- `docs/metric-formulas.md` — "Historical valuation (Phase 5)".
+- `docs/phase5-valuation-notes.md` (this file, new).
+- `tests/test_profile_valuation.js` (new) +
+  `tests/test_peer_valuation_enrichment.py` (new).
+- `tests/test_chart_axes.js`, `tests/test_phase3_company.js`,
+  `tests/test_price_history.js`, `tests/test_profile_topholders.js` —
+  version pins only (v=26 / v=9).
+
+## Live check still owed
+
+A live-browser check on the Vercel preview once this is pushed:
+open AAPL, read the four percentile lines in the new Valuation
+multiples section and confirm the wording and values; check the peer
+table (company row highlighted, peer median row at the bottom,
+dashes where a peer lacks a multiple); switch tickers (e.g. AAPL →
+GE → a small ticker with thin history) and confirm the values change
+and the thin-history ticker shows honest "not enough history" lines
+instead of a rank; confirm the At a glance card, working-capital
+section, chart axes, price/date line and refresh-restore behaviour
+are all unchanged.
