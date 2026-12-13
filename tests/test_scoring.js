@@ -37,7 +37,7 @@ function extractConst(name) {
   throw new Error(`unbalanced literal in ${name}`);
 }
 
-for (const name of ['percentileRank', 'normalizeWeights', 'computeScores', 'scoreBreakdown']) {
+for (const name of ['percentileRank', 'percentileRankSorted', 'normalizeWeights', 'computeScores', 'scoreBreakdown']) {
   eval(extractFunction(name));
 }
 const DEFAULT_WEIGHTS = eval('(' + extractConst('DEFAULT_WEIGHTS') + ')');

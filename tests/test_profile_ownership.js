@@ -234,7 +234,7 @@ check(src.includes("renderOwnershipHistory(symbol)"), 'shareholding load renders
 check(src.includes("'Latest Form 4 filing date'"), 'top insiders header names the filing date');
 check(src.includes("'Filing date'"), 'top institutions header names the filing date');
 check(html.includes('id="positionChangesTable"') && html.includes('id="ownershipTrendTable"'), 'index.html has the ownership panels');
-check(html.includes('profile.js?v=32'), 'index.html loads profile.js?v=32');
+check(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').includes('profile.js?v=33'), 'app.js lazy-loads profile.js?v=33 (Phase 12)');
 check(html.includes('profile.css?v=14'), 'index.html loads profile.css?v=14');
 
 // --- Real stored data: exactly one quarter, honestly labelled -----------

@@ -39,13 +39,13 @@ const NorthstarAPI = (() => {
   }
 
   async function chart(symbol, range) {
-    if (!staticMode) return getJSON(`/api/chart?symbol=${symbol}&range=${range}`);
+    if (!staticMode) return getJSON(`/api/chart?symbol=${encodeURIComponent(symbol)}&range=${encodeURIComponent(range)}`);
     // Intraday points go stale within minutes, so the static build does
     // not store a 1d file per ticker. Try the live endpoint first (it
     // exists on Vercel even with ?static=1); on a purely static host it
     // fails and the stored-file lookup below decides the outcome.
     if (range === '1d') {
-      try { return await getJSON(`/api/chart?symbol=${symbol}&range=1d`); }
+      try { return await getJSON(`/api/chart?symbol=${encodeURIComponent(symbol)}&range=1d`); }
       catch (e) { /* fall through to the stored file, if any */ }
     }
     return getJSON(`data/chart/${fileFor(symbol)}-${range}.json`);
@@ -53,7 +53,7 @@ const NorthstarAPI = (() => {
 
   async function fundamentals(symbols) {
     if (!staticMode) {
-      return getJSON(`/api/fundamentals?symbols=${symbols.join(',')}`);
+      return getJSON(`/api/fundamentals?symbols=${encodeURIComponent(symbols.join(','))}`);
     }
     const results = await Promise.allSettled(symbols.map(symbol => getJSON(`data/fundamentals/${fileFor(symbol)}.json`)));
     const out = {};
@@ -63,7 +63,7 @@ const NorthstarAPI = (() => {
   }
 
   async function financials(symbol) {
-    if (!staticMode) return getJSON(`/api/financials?symbol=${symbol}`);
+    if (!staticMode) return getJSON(`/api/financials?symbol=${encodeURIComponent(symbol)}`);
     return getJSON(`data/financials/${fileFor(symbol)}.json`);
   }
 

@@ -128,12 +128,14 @@ check(profileSrc.indexOf('showView(\'profile\')') > openProfileAt &&
       profileSrc.indexOf('showView(\'profile\')') < profileSrc.indexOf('history.replaceState', openProfileAt),
   'openProfile switches to the profile view before writing the profile hash');
 
-// Script order: app.js must load before profile.js, or the restore call
-// at the end of profile.js would throw (restoreViewFromHash undefined).
+// Script order (Phase 12): app.js loads eagerly (deferred) and
+// profile.js only through the app.js lazy loader, so
+// restoreViewFromHash is always defined before profile.js can run.
 const appTag = html.indexOf('src="app.js');
-const profileTag = html.indexOf('src="profile.js');
-check(appTag >= 0 && profileTag >= 0 && appTag < profileTag,
-  'index.html loads app.js before profile.js');
+check(appTag >= 0 && !html.includes('src="profile.js'),
+  'index.html loads app.js eagerly and profile.js lazily (Phase 12)');
+check(appSrc.includes("'profile.js?v=33'"),
+  'app.js lazy loader carries profile.js?v=33');
 // Default view is Home: the profile view starts hidden.
 check(html.includes('id="profileView"'), 'index.html has the profile view');
 check(/<[^>]*id="profileView"[^>]*hidden/.test(html) || /hidden[^>]*id="profileView"/.test(html),

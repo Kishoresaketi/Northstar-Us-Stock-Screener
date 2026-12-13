@@ -360,7 +360,7 @@ checkHas(imported.errors.join(' '), 'no usable watchlists', 'unusable watchlists
 
 // --- Wiring pins: ids and cache-bust versions the UI depends on ---
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const needle of ['watchlist.js?v=1', 'app.js?v=18', 'styles.css?v=10', 'profile.js?v=32',
+for (const needle of ['watchlist.js?v=1', 'app.js?v=19', 'styles.css?v=10',
   'id="wlTabs"', 'id="wlCreateForm"', 'id="wlRenameForm"', 'id="wlDeleteList"',
   'id="wlAddForm"', 'id="wlColumns"', 'id="watchlistTable"', 'id="watchlistEmpty"',
   'id="wlPerfSwitch"', 'id="wlPerformance"', 'id="fundAlertForm"', 'id="wlFundAlerts"',
@@ -372,10 +372,10 @@ for (const needle of ['watchlist.js?v=1', 'app.js?v=18', 'styles.css?v=10', 'pro
   'Local tracker stored in this browser only. Not a brokerage record or investment advice.']) {
   checkHas(html, needle, `index.html carries ${needle.slice(0, 40)}`);
 }
-check(html.indexOf('watchlist.js?v=1') < html.indexOf('app.js?v=18'),
+check(html.indexOf('watchlist.js?v=1') < html.indexOf('app.js?v=19'),
   true, 'watchlist.js loads before app.js');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-for (const needle of ['northstar.v2.watchlists', 'northstar.v1.fundAlerts',
+for (const needle of ['profile.js?v=33', 'northstar.v2.watchlists', 'northstar.v1.fundAlerts',
   'normalizeWatchlists(lsGet(LS_KEYS.watchlists, null), [...favorites])',
   'syncStarredFromFavorites', 'syncFavoritesFromStarred',
   'evaluateFundamentalAlertsNow', 'portfolioAllocations(rows)',

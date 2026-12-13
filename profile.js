@@ -3397,5 +3397,8 @@ document.querySelectorAll('.holder-group-head').forEach(button => button.addEven
 }));
 // Restore the view from the URL on load (batch 2j): a reload on
 // #screener, #watchlists, #portfolio, #discover or #profile-TICKER
-// returns to that view instead of always landing on Home.
-restoreViewFromHash();
+// returns to that view instead of always landing on Home. Since
+// Phase 12 this file loads lazily on the first profile open and
+// app.js runs the restore itself; the guard stops a second restore
+// (and a second profile open) when the loader triggered this load.
+if (!window.__northstarProfileOpened) restoreViewFromHash();

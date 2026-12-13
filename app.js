@@ -375,6 +375,22 @@ function percentileRank(values, value) {
   }
   return ((below + equal / 2) / values.length) * 100;
 }
+// Same rank as percentileRank, for a list sorted ascending (Phase 12):
+// binary search for the below/equal bounds instead of a full scan.
+// computeScores ranks every stock against its sector list, so the scan
+// was quadratic — 248 ms at 5,530 rows. Ties keep the exact
+// (below + equal / 2) / length semantics.
+function percentileRankSorted(sortedValues, value) {
+  if (!sortedValues.length || value == null || !Number.isFinite(value)) return null;
+  let lo = 0;
+  let hi = sortedValues.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sortedValues[mid] < value) lo = mid + 1; else hi = mid; }
+  const below = lo;
+  hi = sortedValues.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sortedValues[mid] <= value) lo = mid + 1; else hi = mid; }
+  const equal = lo - below;
+  return ((below + equal / 2) / sortedValues.length) * 100;
+}
 
 function normalizeWeights(raw) {
   const out = {};
@@ -389,49 +405,63 @@ let scoreWeights = normalizeWeights(lsGet(LS_KEYS.scoreWeights, null));
 function computeScores(stocks, weights) {
   const w = normalizeWeights(weights);
   const totalWeight = Object.values(w).reduce((a, b) => a + b, 0);
-  // Value lists per input, universe-wide and per sector, built once.
-  const inputLists = {};
-  for (const inputs of Object.values(SCORE_INPUTS)) {
-    for (const input of inputs) {
-      const entry = { universe: [], sectors: {} };
+  // Value lists per input, per sector, built once and sorted once so
+  // each rank below is a binary search (Phase 12: the old full scan
+  // per stock was quadratic, 248 ms at 5,530 rows). The universe list
+  // is only built when some sector is too small to rank within —
+  // at full-universe scale every sector clears the bar, so building
+  // and sorting it was pure waste. The plan is flattened once so the
+  // per-stock loop does no Object.entries or key lookups.
+  let totalInputs = 0;
+  const plan = Object.entries(SCORE_INPUTS).map(([factor, inputs]) => ({
+    factor,
+    weight: w[factor] || 0,
+    inputs: inputs.map(input => {
+      totalInputs++;
+      const sectors = {};
       for (const stock of stocks) {
         const v = input.get(stock);
         if (v == null || !Number.isFinite(v)) continue;
-        entry.universe.push(v);
         const sec = stock.sector || 'all';
-        (entry.sectors[sec] = entry.sectors[sec] || []).push(v);
+        (sectors[sec] = sectors[sec] || []).push(v);
       }
-      inputLists[input.key] = entry;
-    }
-  }
+      let universe = null;
+      for (const list of Object.values(sectors)) {
+        list.sort((a, b) => a - b);
+        if (list.length < 5 && !universe) universe = [];
+      }
+      if (universe) {
+        for (const list of Object.values(sectors)) universe.push(...list);
+        universe.sort((a, b) => a - b);
+      }
+      return { get: input.get, dir: input.dir, sectors, universe };
+    }),
+  }));
   for (const stock of stocks) {
     const factorScores = {};
-    let totalInputs = 0;
     let presentInputs = 0;
-    for (const [factor, inputs] of Object.entries(SCORE_INPUTS)) {
+    let weighted = 0;
+    let weightSum = 0;
+    for (const { factor, weight, inputs } of plan) {
       let sum = 0;
       let n = 0;
       for (const input of inputs) {
-        totalInputs++;
         const value = input.get(stock);
         if (value == null || !Number.isFinite(value)) continue;
-        const entry = inputLists[input.key];
-        const sectorList = entry.sectors[stock.sector || 'all'] || [];
-        const list = sectorList.length >= 5 ? sectorList : entry.universe;
-        const rank = percentileRank(list, value);
+        const sectorList = input.sectors[stock.sector || 'all'] || [];
+        const list = sectorList.length >= 5 ? sectorList : input.universe;
+        const rank = percentileRankSorted(list, value);
         if (rank == null) continue;
         sum += input.dir === 'low' ? 100 - rank : rank;
         n++;
         presentInputs++;
       }
-      factorScores[factor] = n ? sum / n : null;
-    }
-    let weighted = 0;
-    let weightSum = 0;
-    for (const [factor, score] of Object.entries(factorScores)) {
-      if (score == null) continue;
-      weighted += score * (w[factor] || 0);
-      weightSum += w[factor] || 0;
+      const score = n ? sum / n : null;
+      factorScores[factor] = score;
+      if (score != null) {
+        weighted += score * weight;
+        weightSum += weight;
+      }
     }
     stock.factorScores = factorScores;
     stock.scoreNum = weightSum > 0 ? weighted / weightSum : null;
@@ -441,7 +471,6 @@ function computeScores(stocks, weights) {
   }
   return stocks;
 }
-
 function scoreBreakdown(stock) {
   if (!stock.factorScores) return '';
   const parts = Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => {
@@ -2928,7 +2957,53 @@ document.querySelector('#discoverGrid').addEventListener('click', event => {
 
 updateNotificationsBadge();
 
+// --- Lazy profile modules (Phase 12) ---
+// dcf.js, peer-compare.js, research.js and profile.js are only needed
+// once a company profile opens, so they no longer load with the page:
+// 248 KB raw / 68 KB gzip stays off the initial load (and off the
+// parse path) for every visit that never opens a profile. The first
+// openProfile call loads them in order — the same order index.html
+// used — then profile.js replaces window.openProfile with the real
+// one and the queued call runs. A failed load resets so the next
+// click retries; scripts that already loaded are never re-inserted
+// (peer-compare.js declares consts, which cannot be redeclared).
+const PROFILE_SCRIPTS = ['dcf.js?v=1', 'peer-compare.js?v=1', 'research.js?v=1', 'profile.js?v=33'];
+const profileScriptsLoaded = new Set();
+let profileScriptsPromise = null;
+function loadProfileScripts() {
+  if (!profileScriptsPromise) {
+    profileScriptsPromise = PROFILE_SCRIPTS.reduce((chain, src) => chain.then(() => {
+      if (profileScriptsLoaded.has(src)) return undefined;
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = () => { profileScriptsLoaded.add(src); resolve(); };
+        script.onerror = () => { script.remove(); reject(new Error(`Could not load ${src}`)); };
+        document.head.appendChild(script);
+      });
+    }), Promise.resolve()).catch(error => { profileScriptsPromise = null; throw error; });
+  }
+  return profileScriptsPromise;
+}
+window.openProfile = function (symbol, section) {
+  return loadProfileScripts()
+    .then(() => {
+      // profile.js restores the view from the hash when it loads;
+      // this call is already opening the profile, so it must not
+      // restore (and open) a second time.
+      window.__northstarProfileOpened = true;
+      return window.openProfile(symbol, section);
+    })
+    .catch(() => { showToast('The company profile could not load. Check your connection and try again.'); });
+};
+
 renderRows(); lucide.createIcons();
 setSort('cap', 'desc');
 loadUniverse(); refreshStrip();
+// Restore the view from the URL on load (batch 2j). This used to run
+// at the end of profile.js; with the profile modules lazy (Phase 12)
+// it runs here, so #screener / #watchlists / #portfolio / #discover
+// restore without loading them, and #profile-TICKER goes through the
+// loader above.
+restoreViewFromHash();
 setInterval(() => { refreshQuotes(); refreshStrip(); }, 60000);
