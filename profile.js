@@ -24,13 +24,18 @@ function profileFor(symbol) {
   const base = companyProfiles[symbol] || { name: symbol, sector: 'US Equity' };
   return { ...base, symbol };
 }
-function money(value) { return value === null ? '—' : `$${Number(value).toLocaleString('en-US')}`; }
+// Phase 11: missing/non-finite figures render as a dash, never $0,
+// $NaN or the strings 'null'/'undefined'. fin() is the one guard every
+// formatter below shares; a real reported zero still shows as zero.
+function fin(value) { return (typeof value === 'number' && Number.isFinite(value)) ? value : null; }
+function money(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : `$${v.toLocaleString('en-US')}`; }
 // Escape text before interpolating it into innerHTML. Manager, insider and
 // peer names come from SEC-sourced JSON, not direct user input, but escaping
 // keeps a poisoned or odd name from breaking out of markup. Cells that are
 // intentionally HTML (only the EDGAR link built in loadDocuments) are passed
 // as { html: '...' } and are never built from untrusted text.
 function escapeHtml(value) {
+  if (value == null || (typeof value === 'number' && !Number.isFinite(value))) return '—';
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function table(id, headers, rows) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td class="${i && String(cell).startsWith('-') ? 'negative-text' : ''}">${cell && typeof cell === 'object' ? cell.html : escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
@@ -62,14 +67,36 @@ function storeStatementTable(tableId, built) {
   statementBuilt[tableId] = built;
   applyStatementView(tableId);
 }
-function fmtMillions(value) { return value == null ? '—' : `$${Math.round(value / 1e6).toLocaleString('en-US')}`; }
-function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
-function fmtPct(ratio) { return ratio == null ? '—' : `${(ratio * 100).toFixed(1)}%`; }
-function fmtSignedPct(ratio) { return ratio == null ? '—' : `${ratio >= 0 ? '+' : ''}${(ratio * 100).toFixed(1)}%`; }
-function fmtNum(value, digits = 2) { return value == null ? '—' : Number(value).toFixed(digits); }
-function fmtDollars(value) { return value == null ? '—' : `$${Number(value).toFixed(2)}`; }
-function fmtDays(value) { return value == null ? '—' : Number(value).toFixed(1); }
+function fmtMillions(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : `$${Math.round(v / 1e6).toLocaleString('en-US')}`; }
+function fmtCap(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; if (v == null) return '—'; if (Math.abs(v) >= 1e12) return `$${(v / 1e12).toFixed(2)}T`; if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`; return `$${(v / 1e6).toFixed(0)}M`; }
+function fmtPct(ratio) { const v = (typeof ratio === 'number' && Number.isFinite(ratio)) ? ratio : null; return v == null ? '—' : `${(v * 100).toFixed(1)}%`; }
+function fmtSignedPct(ratio) { const v = (typeof ratio === 'number' && Number.isFinite(ratio)) ? ratio : null; return v == null ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`; }
+function fmtNum(value, digits = 2) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : v.toFixed(digits); }
+function fmtDollars(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : `$${v.toFixed(2)}`; }
+function fmtDays(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : v.toFixed(1); }
 // A YYYY-MM-DD date as "Dec 30, 2023" (month names, no timezone shift).
+// Profile freshness label (Phase 11): full build date (never time-only,
+// which hid a weeks-old snapshot behind today's clock), source, and
+// reporting period. A snapshot older than 45 days says so in words.
+// Pure given nowSec, so tests can pin the stale wording.
+let lastProfileFreshness = '';
+function profileFreshnessLabel(data, nowSec) {
+  const parts = [];
+  const asOf = data ? fin(data.asOf) : null;
+  if (asOf != null && asOf > 0) {
+    const built = new Date(asOf * 1000);
+    parts.push(`Financials built ${built.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`);
+    const now = fin(nowSec) != null ? nowSec : Math.floor(Date.now() / 1000);
+    const ageDays = Math.floor((now - asOf) / 86400);
+    if (ageDays > 45) parts.push(`stale snapshot, ${ageDays} days old`);
+  } else {
+    parts.push('Financials build date unknown');
+  }
+  if (data && data.source) parts.push(`Source: ${data.source}`);
+  const period = data && data.metrics && data.metrics.period_label;
+  parts.push(period ? `Reporting period: ${period}` : 'Reporting period: not stored');
+  return parts.join(' · ');
+}
 function fmtDate(iso) {
   if (!iso) return '—';
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
@@ -259,7 +286,7 @@ function growthConsistencyCard(annual) {
 // each holder's most recent Form 4; public is the aggregate remainder —
 // no named public holders exist in any filing.
 function fmtShares(value) {
-  if (value == null) return '—';
+  if (!(typeof value === 'number' && Number.isFinite(value))) return '—';
   if (value >= 1e6) return `${Math.round(value / 1e6).toLocaleString('en-US')}M`;
   return Number(value).toLocaleString('en-US');
 }
@@ -374,7 +401,7 @@ function positionChanges(prevHolders, currHolders) {
   return changes.sort((a, b) => order[a.status] - order[b.status] || Math.abs(b.shareChange) - Math.abs(a.shareChange) || a.name.localeCompare(b.name));
 }
 function fmtSignedShares(value) {
-  if (value == null) return '—';
+  if (!(typeof value === 'number' && Number.isFinite(value))) return '—';
   if (!value) return '0';
   return `${value > 0 ? '+' : '-'}${fmtShares(Math.abs(value))}`;
 }
@@ -525,8 +552,8 @@ async function loadShareholding(symbol) {
     const insidersPct = insiders && insiders.total_pct;
     if (note && shareholdingData.label) {
       let text = topEntry
-        ? `Who holds the shares — institutions from SEC Form 13F filings, ${shareholdingData.label}, and insiders from each holder's most recent Form 4. ${(entry.filers || 0).toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. A shared-discretion block counts once, attributed to the manager who reported the largest amount; large investment complexes file through several separate entities, so one complex can appear on several rows. Public is the aggregate remainder — no named public holders exist in any filing.`
-        : `Who holds the shares, from SEC Form 13F filings — ${shareholdingData.label}. ${(entry.filers || 0).toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. Insiders are not in 13F filings, so the public figure includes them.`;
+        ? `Who holds the shares — institutions from SEC Form 13F filings, ${shareholdingData.label}, and insiders from each holder's most recent Form 4. ${fin(entry.filers) == null ? 'An unknown number of' : entry.filers.toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. A shared-discretion block counts once, attributed to the manager who reported the largest amount; large investment complexes file through several separate entities, so one complex can appear on several rows. Public is the aggregate remainder — no named public holders exist in any filing.`
+        : `Who holds the shares, from SEC Form 13F filings — ${shareholdingData.label}. ${fin(entry.filers) == null ? 'An unknown number of' : entry.filers.toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. Insiders are not in 13F filings, so the public figure includes them.`;
       if (topEntry && insiders && insiders.overlap) text += ` ${insiders.overlap_note || 'Insider holdings overlap across related holders, so no insider total is shown for this company.'}`;
       const dateNote = ownershipDateNote(ownershipHistory(symbol, shareholdingData, topHoldersData), topEntry && topEntry.institutions && topEntry.institutions.top);
       if (dateNote) text += ` ${dateNote}`;
@@ -1552,6 +1579,7 @@ function clearProfileExtras() {
     if (head) head.setAttribute('aria-expanded', 'false');
   });
   ['holderPctInstitutions', 'holderPctInsiders', 'holderPctPublic'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = '—'; });
+  lastProfileFreshness = '';
   const updated = document.querySelector('#profileUpdated');
   if (updated) updated.textContent = '';
   const legend = document.querySelector('#chartLegend');
@@ -1759,7 +1787,23 @@ async function renderValMultiples(data) {
 // verified article shows an honest "not available" line, never a guess.
 function descriptionState(entry) {
   if (!entry || !entry.extract) return { text: 'No business description is available for this company.', url: null };
-  return { text: entry.extract, url: entry.url || null };
+  // Phase 11: the attribution link is only rendered for an https URL
+  // on a wikipedia.org host; anything else in the data file
+  // (javascript:, a lookalike host, credentials in the URL) yields
+  // no link at all.
+  let url = null;
+  if (typeof entry.url === 'string' && entry.url) {
+    try {
+      const parsed = new URL(entry.url);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password
+        && (!parsed.port || parsed.port === '443')
+        && (host === 'wikipedia.org' || host.endsWith('.wikipedia.org'))) {
+        url = parsed.href;
+      }
+    } catch (error) { url = null; }
+  }
+  return { text: entry.extract, url };
 }
 let companyDescData = null;
 let companyDescLoaded = false;
@@ -2404,10 +2448,15 @@ async function refreshProfileQuote() {
     const quote = (await NorthstarAPI.quotes([symbol])).quotes[0];
     if (!isCurrentProfileNav(navSeq) || symbol !== profileSymbol) return;
     if (!quote) return;
-    profilePrice.textContent = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    profileChange.textContent = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-    profileChange.className = quote.changePercent < 0 ? 'negative' : 'positive';
-    document.querySelector('#profileUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    profilePrice.textContent = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    profileChange.textContent = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+    profileChange.className = fin(quote.changePercent) != null && quote.changePercent < 0 ? 'negative' : 'positive';
+    const quoteAt = fin(quote.generatedAt);
+    const quoteLabel = quoteAt != null && quoteAt > 0
+      ? `Quote as of ${new Date(quoteAt * 1000).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+      : 'Quote time unknown';
+    document.querySelector('#profileUpdated').textContent =
+      lastProfileFreshness ? `${lastProfileFreshness} · ${quoteLabel}` : quoteLabel;
   } catch (error) {
     /* keep the last price when the quote feed is down */
   }
@@ -2456,11 +2505,12 @@ window.openProfile = async function(symbol, section) {
     if (!isCurrentProfileNav(navSeq)) return;
     profileName.textContent = data.name || profile.name;
     if (data.sector) profileTicker.textContent = `${symbol} · ${data.sector}`;
-    profilePrice.textContent = `$${Number(data.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const change = data.changePercent;
-    profileChange.textContent = `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
-    profileChange.className = change < 0 ? 'negative' : 'positive';
-    document.querySelector('#profileUpdated').textContent = `Updated ${new Date(data.asOf * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${data.source}`;
+    profilePrice.textContent = fin(data.price) == null ? '—' : `$${data.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const change = fin(data.changePercent);
+    profileChange.textContent = change == null ? '—' : `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
+    profileChange.className = change != null && change < 0 ? 'negative' : 'positive';
+    lastProfileFreshness = profileFreshnessLabel(data);
+    document.querySelector('#profileUpdated').textContent = lastProfileFreshness;
     renderFinancials(data);
     renderSnapshot(profile, data);
   } catch (error) {
@@ -2810,10 +2860,13 @@ function renderPeerCmpChart() {
     + `<text class="peer-cmp-axis" x="${right}" y="${height - 8}" text-anchor="end">${escapeHtml(fmtChartDate(endTs))}</text>`;
   chartEl.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Rebased price performance chart">${grid}${lines}${dates}</svg>`;
   if (legendEl) {
-    legendEl.innerHTML = drawn.map(series => {
-      const color = PEER_CMP_COLORS[series.index % PEER_CMP_COLORS.length];
-      return `<span><i class="peer-cmp-swatch" style="background:${color}"></i>${escapeHtml(series.symbol)}</span>`;
-    }).join('');
+    legendEl.innerHTML = drawn.map(series =>
+      `<span><i class="peer-cmp-swatch"></i>${escapeHtml(series.symbol)}</span>`).join('');
+    // Swatch colours via CSSOM, not generated inline style attributes
+    // (Phase 11): the CSP needs no 'unsafe-inline' for styles.
+    legendEl.querySelectorAll('.peer-cmp-swatch').forEach((swatch, i) => {
+      swatch.style.background = PEER_CMP_COLORS[drawn[i].index % PEER_CMP_COLORS.length];
+    });
   }
   if (noteEl) {
     const missing = symbols.filter(symbol => {
@@ -3031,7 +3084,11 @@ function renderValuation(data, resetInputs) {
   if (!grid || !note || !impliedEl || !compsEl) return;
   const m = data.metrics || {};
   if (resetInputs) {
-    document.querySelector('#valGrowth').value = (Math.min(Math.max(m.growth || 0, 0), 0.15) * 100).toFixed(1);
+    const growthInput = document.querySelector('#valGrowth');
+    // Missing growth starts blank (never a fabricated 0%); the user
+    // supplies their own assumption or the valuation stays unavailable.
+    growthInput.value = fin(m.growth) == null ? '' : (Math.min(Math.max(m.growth, 0), 0.15) * 100).toFixed(1);
+    growthInput.placeholder = fin(m.growth) == null ? 'not reported' : '';
     document.querySelector('#valDiscount').value = '10';
     document.querySelector('#valTerminal').value = '2.5';
   }

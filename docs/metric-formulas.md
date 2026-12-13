@@ -178,8 +178,8 @@ marks it as the user's own assumption.
 | Net debt | `net_debt` | latest debt − latest cash | debt or cash missing |
 | Net debt / EBITDA | `net_debt_ebitda` | latest net debt / TTM EBITDA | net debt or EBITDA missing, or EBITDA ≤ 0 (leverage is not infinite when earnings are negative) |
 | EV / EBITDA | `ev_ebitda` | EV / TTM EBITDA | EV or EBITDA missing, or EBITDA ≤ 0 |
-| Quick ratio | `quick_ratio` | (latest current assets − latest inventory) / latest current liabilities | any input missing, or current liabilities zero |
-| Current ratio | `current_ratio` | latest current assets / latest current liabilities | any input missing, or current liabilities zero |
+| Quick ratio | `quick_ratio` | (current assets − inventory) / current liabilities, all from the latest quarter-end balance sheet that reports both current assets and current liabilities (inventory from that same quarter) | any input missing in that quarter, or current liabilities zero |
+| Current ratio | `current_ratio` | current assets / current liabilities from the same latest quarter-end balance sheet as the quick ratio | any input missing, or current liabilities zero |
 | Interest coverage | `interest_coverage` | TTM EBIT / TTM interest expense | EBIT or interest missing, or interest ≤ 0 (coverage is not infinite when a filer reports no interest) |
 
 ## Growth
@@ -207,6 +207,19 @@ marks it as the user's own assumption.
 
 ## Conventions
 
+- **Liquidity basis (Phase 11).** Quick/current ratios use the latest
+  quarterly balance sheet in both `lib/edgar.metrics()` and
+  `scripts/regen_fundamentals.py`. They previously diverged (annual vs
+  quarterly) and disagreed on 379/422 stored tickers; stored files
+  still carry the old basis until the next rebuild, which
+  `scripts/validate_data.py` reports as the `cross_current_ratio` /
+  `cross_quick_ratio` diagnostics.
+- **Implausible shares/revenue are dropped, never rescaled.** A share
+  count that is thousands-scaled or a placeholder against the filer's
+  own history (e.g. 59,388 against ~60m neighbours, or 100 shares
+  before a spin-off) and a revenue figure with the wrong-concept shape
+  (COGS over 10x revenue while revenue is under 1% of assets) become
+  unknown (dash), not a multiplied guess.
 - **Never zero for missing.** A missing input makes the metric `None`,
   shown as a dash. Nothing is silently replaced with zero.
 - **Negative earnings.** EPS is reported (negative is a real number);

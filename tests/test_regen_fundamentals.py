@@ -92,5 +92,36 @@ class QuarterOrderingTest(unittest.TestCase):
         self.assertEqual("BRK_B".replace("_", "-"), "BRK-B")
 
 
+class LiquidityBasisTest(unittest.TestCase):
+    """Phase 11: regen liquidity = latest quarter reporting both CA
+    and CL, inventory from that same quarter (aligned with edgar)."""
+
+    def metrics_for(self, quarters):
+        fin = {"symbol": "TST", "name": "Test", "annual": [],
+               "quarterly": quarters, "metrics": {}}
+        old = {"symbol": "TST", "name": "Test", "cap": 1000, "price": 10}
+        return compute_metrics(fin, old, 10, 0.0)
+
+    def test_latest_quarter_with_both_sides_wins(self):
+        m = self.metrics_for([
+            {"label": "Q3 FY2026", "curr_assets": 900, "curr_liab": 300,
+             "inventory": 300},
+            {"label": "Q4 FY2026", "curr_assets": None, "curr_liab": None,
+             "inventory": None},
+        ])
+        self.assertAlmostEqual(m["current_ratio"], 3.0)
+        self.assertAlmostEqual(m["quick_ratio"], 2.0)
+
+    def test_quick_none_when_that_quarter_has_no_inventory(self):
+        m = self.metrics_for([
+            {"label": "Q3 FY2026", "curr_assets": 900, "curr_liab": 300,
+             "inventory": 300},
+            {"label": "Q4 FY2026", "curr_assets": 800, "curr_liab": 400,
+             "inventory": None},
+        ])
+        self.assertAlmostEqual(m["current_ratio"], 2.0)
+        self.assertIsNone(m["quick_ratio"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -329,7 +329,13 @@ function peerSelectedMetrics(keys) {
 
 function peerCsvCell(value) {
   if (value == null) return '';
-  const text = String(value);
+  // Numeric cells stay numeric (a negative number is not a formula).
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  let text = String(value);
+  // Phase 11: neutralize spreadsheet formula injection in text cells
+  // (company names, period labels): a leading =, +, -, @ (or tab/CR
+  // before one) would execute as a formula; an apostrophe forces text.
+  if (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) || text !== text.trim()
     ? `"${text.replace(/"/g, '""')}"` : text;
 }

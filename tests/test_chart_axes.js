@@ -166,7 +166,7 @@ for (const ticker of ['AMZN', 'NVDA']) {
 checkContains(html, 'id="chartAxisDates"', 'index.html has the X-axis date strip');
 checkTrue(html.indexOf('id="chartAxisDates"') > html.indexOf('class="price-chart"'), 'the date strip sits below the chart');
 checkTrue(html.indexOf('id="chartAxisDates"') < html.indexOf('id="chartLegend"'), 'the date strip sits above the legend');
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=33', 'app.js lazy-loads profile.js?v=33 (Phase 12)');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=35', 'app.js lazy-loads profile.js?v=35 (Phase 12)');
 checkContains(html, 'profile.css?v=14', 'index.html loads profile.css?v=14');
 checkContains(css, '.chart-axis-label{position:absolute;right:0;', 'Y-axis price labels sit on the right side');
 checkContains(html, '<button data-range="1d">1D</button>', 'the range switch offers a 1D chart');

@@ -25,7 +25,6 @@ Data notes (learned the hard way, 2026-11-16):
   quarter points are keyed by end date and year-ends are Q4.
 """
 
-import gzip
 import http.client
 import json
 import os
@@ -33,6 +32,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import lib.validate as _validate  # Phase 11: bounded upstream reads
 
 UA = {
     "User-Agent": "NorthstarScreener research contact kishore.svjr@gmail.com",
@@ -246,9 +247,14 @@ def _get_json(url, tries=3):
         request = urllib.request.Request(url, headers=UA)
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
-                raw = response.read()
-                if response.headers.get("Content-Encoding") == "gzip":
-                    raw = gzip.decompress(raw)
+                # Phase 11: bounded read + decompressed cap. Company
+                # facts for a large filer is tens of MB decompressed,
+                # so the caps are generous; they only stop an
+                # unbounded/bomb body from exhausting memory. Oversize
+                # raises ValueError (not retried) -> clean 503/static
+                # fallback in the handlers.
+                raw = _validate.read_maybe_gzip_bounded(
+                    response, 32_000_000, 96_000_000)
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             last = exc
@@ -316,12 +322,20 @@ def live_price(symbol):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range=1d&interval=1m"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=6) as response:
-        meta = json.load(response)["chart"]["result"][0]["meta"]
+        meta = _validate.read_json_bounded(response, 1_000_000)["chart"]["result"][0]["meta"]
     price = meta.get("regularMarketPrice", meta.get("previousClose"))
     previous = meta.get("chartPreviousClose", meta.get("previousClose"))
     change = ((price - previous) / previous) * 100 if price and previous else None
     result = {"price": price, "changePercent": change}
-    _price_cache[symbol] = (time.time(), result)
+    # Phase 11: bound the cache (FIFO + expired-first, like _facts_cache)
+    # so a long-lived process asked for many symbols cannot grow it
+    # without limit. Entries live 60s; 512 covers any working set.
+    now = time.time()
+    for key in [k for k, v in _price_cache.items() if now - v[0] >= 60]:
+        del _price_cache[key]
+    while len(_price_cache) >= 512:
+        _price_cache.pop(next(iter(_price_cache)))
+    _price_cache[symbol] = (now, result)
     return result
 
 
@@ -1003,7 +1017,18 @@ def _latest_shares(facts):
     points = [p for p in _shares_points(facts)
               if (today - date.fromisoformat(p["end"][:10])).days <= 730]
     if points:
-        return max(points, key=lambda p: p["end"])["val"]
+        chosen = max(points, key=lambda p: p["end"])["val"]
+        # Phase 11 guard: a thousands-scaled or placeholder cover-page
+        # count (<=100k against a weighted-average count 100x larger)
+        # would inflate EPS/cap by orders of magnitude; prefer the
+        # weighted count. Never rescale the small figure.
+        if chosen is not None and chosen <= 100_000:
+            weighted = _latest_weighted_shares(facts)
+            if weighted and (chosen <= 0 or weighted >= 100 * chosen):
+                return weighted
+            if chosen <= 0:
+                return weighted
+        return chosen
     return _latest_weighted_shares(facts)
 
 
@@ -1115,6 +1140,107 @@ def _fy_for_trailing_end(end, extrapolated_ends):
     return None
 
 
+
+def _sanitize_shares_by_year(shares_by_year):
+    """Drop share counts that are implausibly scaled vs the same filer's
+    other years (Phase 11 data validation).
+
+    Stored defects this guards: thousands-scaled counts (WAT 2024:
+    59,388 against ~60m neighbours, EPS $10,740), spin-off placeholders
+    (100 shares the year before billions), zero counts, and one
+    trillions-scaled count (YUM 2016: 3.67e14). The rule never rescales
+    a figure -- multiplying by 1,000 would be inventing data -- it
+    drops the year to unknown (None downstream, shown as a dash):
+
+    - non-positive counts are dropped;
+    - a count <= 100k is dropped when the median of the filer's other
+      counts is at least 100x larger;
+    - a count at least 1,000x the median of the other counts is
+      dropped (the trillions shape; a real split is at most ~20x).
+
+    A genuinely small float (every year <= 100k) is untouched: the
+    comparison is against the filer's own history, not an absolute bar.
+    """
+    vals = {y: v for y, v in shares_by_year.items() if v is not None}
+    out = {}
+    for year, val in vals.items():
+        if val <= 0:
+            continue
+        # Median over plausible counts only: placeholder years (100,
+        # 0) must not drag the reference down and condemn the real
+        # years beside them.
+        others = sorted(v for y, v in vals.items()
+                        if y != year and v > 100_000)
+        if others:
+            mid = len(others) // 2
+            median = others[mid] if len(others) % 2 else \
+                (others[mid - 1] + others[mid]) / 2
+            if val <= 100_000 and median >= 100 * val:
+                continue
+            if median and val >= 1000 * median:
+                continue
+        out[year] = val
+    return out
+
+
+def _revenue_is_implausible(revenue, cogs, assets):
+    """True when a revenue figure has the wrong-concept/unit shape.
+
+    Stored defect (CPT 2018-2025): revenue $3.5-13m against COGS
+    ~$550m and multi-billion assets -- a minor revenue line picked
+    instead of total revenue. Also VRT 2016-17 revenue exactly 0.
+    The guard is deliberately narrow so a real gross-loss year
+    (COGS up to ~2.5x revenue, e.g. MRNA) is never touched: revenue
+    must be non-positive, or COGS over 10x revenue while revenue is
+    under 1% of assets. Implausible revenue becomes unknown (None),
+    never rescaled or replaced with a guess; the validator flags the
+    stored rows until a rebuild picks the right concept.
+    """
+    if revenue is None:
+        return False
+    if revenue <= 0:
+        return bool((cogs and cogs > 0) or (assets and assets > 0))
+    return bool(cogs and cogs > 10 * revenue
+                and assets and revenue < 0.01 * assets)
+
+
+def _liquidity_ratios(data, curr_assets_annual, inventory_annual,
+                      curr_liab_annual, latest_year):
+    """(quick, current) from the latest quarterly balance sheet.
+
+    Phase 11 alignment: metrics() used the latest ANNUAL balance sheet
+    while scripts/regen_fundamentals.py used the latest quarter, so
+    the profile and the screener disagreed on 379/422 stored tickers.
+    Both now use the latest quarter-end that reports both current
+    assets and current liabilities (inventory from the same quarter;
+    quick is None when that quarter has no inventory, never a mix of
+    quarters). The annual year-end is a quarter in this series (Q4),
+    so filers with no 10-Q balance sheet fall back to it naturally;
+    the explicit annual fallback covers a latest_year whose balance
+    sheet the quarterly series could not place.
+    """
+    ca_q = _quarterly_stock_series(data, ["AssetsCurrent"],
+                                   curr_assets_annual)
+    inv_q = _quarterly_stock_series(data, ["InventoryNet"],
+                                    inventory_annual)
+    cl_q = _quarterly_stock_series(data, ["LiabilitiesCurrent"],
+                                   curr_liab_annual)
+    latest_ca = latest_inv = latest_cl = None
+    for key in sorted(set(ca_q) & set(cl_q), reverse=True):
+        latest_ca, latest_cl = ca_q[key], cl_q[key]
+        latest_inv = inv_q.get(key)
+        break
+    if latest_ca is None and latest_year is not None:
+        latest_ca = curr_assets_annual.get(latest_year)
+        latest_inv = inventory_annual.get(latest_year)
+        latest_cl = curr_liab_annual.get(latest_year)
+    quick = ((latest_ca - latest_inv) / latest_cl
+             if latest_ca is not None and latest_inv is not None
+             and latest_cl else None)
+    current = (latest_ca / latest_cl
+               if latest_ca is not None and latest_cl else None)
+    return quick, current
+
 def _period_label(series):
     """'Q3 FY2025' for the latest quarter in a series, else None."""
     if not series:
@@ -1157,6 +1283,24 @@ def metrics(symbol, price=None):
     ttm_ebit = _ttm_strict(ebit_q)
     prior_ttm_revenue = _prior_ttm_strict(revenue_q)
     period_label = _period_label(revenue_q) or _period_label(income_q)
+    # Wrong-concept revenue guard (Phase 11, CPT shape): when the
+    # latest annual revenue is implausible against COGS/assets, the
+    # quarterly series is the same wrong concept, so TTM revenue (and
+    # everything derived from it) is unknown rather than tiny.
+    _rev_annual_chk = _year_map(_annual_concept(
+        data, ["Revenues", "SalesRevenueNet",
+               "RevenueFromContractWithCustomerExcludingAssessedTax",
+               "RevenuesNetOfInterestExpense"]))
+    if _rev_annual_chk:
+        _chk_year = max(_rev_annual_chk)
+        _cogs_chk = _year_map(_annual_concept(
+            data, ["CostOfRevenue", "CostOfGoodsAndServicesSold"]))
+        _assets_chk = _year_map(_annual_concept(data, ["Assets"], flow=False))
+        if _revenue_is_implausible(_rev_annual_chk.get(_chk_year),
+                                   _cogs_chk.get(_chk_year),
+                                   _assets_chk.get(_chk_year)):
+            ttm_revenue = None
+            prior_ttm_revenue = None
     # Free cash flow (Phase 7): TTM operating cash flow minus TTM capex,
     # through the same strict quarterly windows as revenue and income —
     # a gap quarter makes FCF unknown instead of a wrong sum. Capex is
@@ -1187,19 +1331,18 @@ def metrics(symbol, price=None):
     gross_margin = ((ttm_revenue - ttm_cogs) / ttm_revenue) if ttm_revenue and ttm_cogs is not None else None
     op_margin = (ttm_ebit / ttm_revenue) if ttm_ebit is not None and ttm_revenue else None
     net_margin = (ttm_income / ttm_revenue) if ttm_income is not None and ttm_revenue else None
-    # Return on assets and the liquidity ratios use the latest annual
-    # balance sheet (same year as equity/debt/cash above).
+    # Return on assets uses the latest annual balance sheet (same year
+    # as equity/debt/cash above); liquidity uses the latest quarter.
     assets = _year_map(_annual_concept(data, ["Assets"], flow=False))
     latest_assets = assets.get(latest_year) if latest_year else None
     roa = (ttm_income / latest_assets) if ttm_income and latest_assets else None
     curr_assets = _year_map(_annual_concept(data, ["AssetsCurrent"], flow=False))
     inventory = _year_map(_annual_concept(data, ["InventoryNet"], flow=False))
     curr_liab = _year_map(_annual_concept(data, ["LiabilitiesCurrent"], flow=False))
-    latest_ca = curr_assets.get(latest_year) if latest_year else None
-    latest_inv = inventory.get(latest_year) if latest_year else None
-    latest_cl = curr_liab.get(latest_year) if latest_year else None
-    quick_ratio = ((latest_ca - latest_inv) / latest_cl) if latest_ca is not None and latest_inv is not None and latest_cl else None
-    current_ratio = (latest_ca / latest_cl) if latest_ca is not None and latest_cl else None
+    # Liquidity from the latest quarterly balance sheet (Phase 11:
+    # aligned with regen_fundamentals; see _liquidity_ratios).
+    quick_ratio, current_ratio = _liquidity_ratios(
+        data, curr_assets, inventory, curr_liab, latest_year)
     # Interest coverage: TTM EBIT over TTM interest expense. Interest is
     # a positive expense; a non-positive or missing figure means the
     # ratio cannot be stated, not that coverage is infinite.
@@ -1436,7 +1579,13 @@ def statements(symbol):
     # Accounts payable: the "Current" tag is the standard one; a few
     # filers report the plain AccountsPayable tag instead.
     payables = annual(["AccountsPayableCurrent", "AccountsPayable"], flow=False)
-    shares = {int(k[:4]): v for k, v in _shares_by_end(data).items()}
+    shares = _sanitize_shares_by_year(
+        {int(k[:4]): v for k, v in _shares_by_end(data).items()})
+    # Wrong-concept/unit revenue (CPT shape) becomes unknown, never a
+    # tiny revenue with 40x COGS beside it; see _revenue_is_implausible.
+    revenue = {fy: (None if _revenue_is_implausible(
+        rev, cogs.get(fy), assets.get(fy)) else rev)
+        for fy, rev in revenue.items()}
 
     years = sorted(set(revenue) | set(net_income))[-15:]
     annual_rows = []
@@ -1569,6 +1718,8 @@ def statements(symbol):
     for p in kept:
         key = (p["fy"], p["fp"])
         rev = p["val"]
+        if _revenue_is_implausible(rev, cogs_q.get(key), assets_q.get(key)):
+            rev = None
         ebit = op_q.get(key)
         ni = ni_q.get(key)
         eq = equity_q.get(key)
@@ -1627,12 +1778,15 @@ def statements(symbol):
         ni = ni_q.get(key)
         cfo = cfo_q.get(key)
         capex = capex_q.get(key)
+        q_rev = p["val"]
+        if _revenue_is_implausible(q_rev, cogs_q.get(key), assets_q.get(key)):
+            q_rev = None
         quarters.append({
             "label": f"{p['fp']} FY{p['fy']}",
             "end": p["end"],
-            "revenue": p["val"],
+            "revenue": q_rev,
             "cogs": cogs_q.get(key),
-            "expenses": (p["val"] - op_q.get(key)) if p["val"] is not None and op_q.get(key) is not None else None,
+            "expenses": (q_rev - op_q.get(key)) if q_rev is not None and op_q.get(key) is not None else None,
             "operating_income": op_q.get(key),
             "other_income": other_income_q.get(key),
             "interest": interest_q.get(key),

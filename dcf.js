@@ -34,8 +34,9 @@ function dcfPerShare(params) {
   if (ev == null) return null;
   const shares = params.shares;
   if (shares == null || !Number.isFinite(shares) || shares <= 0) return null;
-  const netDebt = params.netDebt || 0;
-  return (ev - netDebt) / shares;
+  // Missing net debt is unknown, never zero debt (Phase 11).
+  if (params.netDebt == null || !Number.isFinite(params.netDebt)) return null;
+  return (ev - params.netDebt) / shares;
 }
 
 function impliedGrowthRate(params) {  // Reverse DCF: the constant FCF growth rate that makes the DCF value
@@ -57,7 +58,8 @@ function impliedGrowthRate(params) {  // Reverse DCF: the constant FCF growth ra
   if (discountRate == null || !Number.isFinite(discountRate)) return null;
   if (terminalGrowth == null || !Number.isFinite(terminalGrowth) || terminalGrowth < 0) return null;
   if (discountRate <= terminalGrowth) return null;
-  const netDebt = params.netDebt || 0;
+  if (params.netDebt == null || !Number.isFinite(params.netDebt)) return null;
+  const netDebt = params.netDebt;
   const targetEv = price * shares + netDebt;
   const valueAt = (g) => dcfEnterpriseValue({ fcf, years, growthRate: g, discountRate, terminalGrowth });
   let lo = -0.5;
@@ -100,14 +102,20 @@ function dcfScenarios(params) {
   // of showing a number built on a guess.
   const fcf = params.fcf;
   const shares = params.shares;
-  const netDebt = params.netDebt || 0;
+  const netDebt = (params.netDebt != null && Number.isFinite(params.netDebt)) ? params.netDebt : null;
   const price = params.price;
   const missing = [];
   if (fcf == null || !Number.isFinite(fcf) || fcf <= 0) missing.push('free cash flow');
   if (shares == null || !Number.isFinite(shares) || shares <= 0) missing.push('shares outstanding');
   if (price == null || !Number.isFinite(price) || price <= 0) missing.push('current price');
+  if (netDebt == null) missing.push('net debt');
+  // Missing growth is unknown, never a fabricated 0% base case; an
+  // explicit user-supplied baseGrowth still runs the model.
+  const growthKnown = params.baseGrowth != null
+    || (params.growth != null && Number.isFinite(params.growth));
+  if (!growthKnown) missing.push('revenue growth');
   const baseGrowth = params.baseGrowth != null ? params.baseGrowth
-    : Math.min(Math.max(params.growth || 0, 0), 0.15);
+    : (growthKnown ? Math.min(Math.max(params.growth, 0), 0.15) : 0);
   const baseDiscount = params.baseDiscount != null ? params.baseDiscount : 0.10;
   const baseTerminal = params.baseTerminal != null ? params.baseTerminal : 0.025;
   const bullGrowth = Math.min(baseGrowth + 0.05, 0.20);

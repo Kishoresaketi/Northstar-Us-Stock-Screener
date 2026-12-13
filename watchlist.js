@@ -124,13 +124,19 @@ function normalizeWatchlists(raw, favoritesArray) {
   const byId = new Map();
   const rawLists = raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.lists)
     ? raw.lists : [];
-  rawLists.forEach((entry, index) => {
+  rawLists.slice(0, WL_MAX_LISTS).forEach((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
-    let id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    // Phase 11: ids are interpolated into markup, so only plain
+    // tokens survive; anything else is regenerated, never trusted.
+    let id = typeof entry.id === 'string' && WL_ID_RE.test(entry.id.trim())
+      ? entry.id.trim() : '';
     const name = wlCleanName(entry.name) || (id === WL_STARRED_ID ? 'Starred' : null);
     if (!name) return; // a list with no usable name is dropped
-    if (!id) id = `list-${index + 1}`;
-    const tickers = wlCleanTickers(entry.tickers);
+    if (!id) {
+      id = `list-${index + 1}`;
+      for (let n = 2; byId.has(id); n++) id = `list-${index + 1}-${n}`;
+    }
+    const tickers = wlCleanTickers(entry.tickers).slice(0, WL_MAX_TICKERS_PER_LIST);
     const columns = wlCleanColumns(entry.columns);
     const notes = wlCleanNotes(entry.notes, tickers);
     const existing = byId.get(id);
@@ -468,6 +474,20 @@ function validateWatchlistImport(obj, knownSet) {
   if (obj.version != null && obj.version !== 1) {
     errors.push(`Export version ${obj.version} is not version 1; importing what is recognized.`);
   }
+  // Phase 11 entry-count caps (the file-size cap is enforced by the
+  // caller before parsing): oversized sections are truncated with a
+  // note, never imported whole.
+  if (Array.isArray(obj.portfolio) && obj.portfolio.length > WL_MAX_HOLDINGS) {
+    errors.push(`Portfolio has ${obj.portfolio.length} entries; only the first ${WL_MAX_HOLDINGS} were considered.`);
+  }
+  if (Array.isArray(obj.fundAlerts) && obj.fundAlerts.length > WL_MAX_ALERTS) {
+    errors.push(`Fundamental alerts has ${obj.fundAlerts.length} entries; only the first ${WL_MAX_ALERTS} were considered.`);
+  }
+  const rawListsIn = Array.isArray(obj.watchlists) ? obj.watchlists
+    : (obj.watchlists && Array.isArray(obj.watchlists.lists) ? obj.watchlists.lists : null);
+  if (rawListsIn && rawListsIn.length > WL_MAX_LISTS) {
+    errors.push(`Watchlists has ${rawListsIn.length} lists; only the first ${WL_MAX_LISTS} were considered.`);
+  }
   // Watchlists: accept the stored state shape or a bare list array.
   let rawState = obj.watchlists;
   if (Array.isArray(rawState)) rawState = { lists: rawState, activeId: null };
@@ -495,7 +515,7 @@ function validateWatchlistImport(obj, knownSet) {
   // Portfolio holdings.
   const portfolio = [];
   const seenHoldings = new Set();
-  (Array.isArray(obj.portfolio) ? obj.portfolio : []).forEach((entry, index) => {
+  (Array.isArray(obj.portfolio) ? obj.portfolio.slice(0, WL_MAX_HOLDINGS) : []).forEach((entry, index) => {
     const label = `Portfolio entry ${index + 1}`;
     if (!entry || typeof entry !== 'object') { errors.push(`${label} is malformed and was skipped.`); return; }
     const ticker = wlCleanTicker(typeof entry.ticker === 'string' ? entry.ticker : '');
@@ -523,7 +543,7 @@ function validateWatchlistImport(obj, knownSet) {
   });
   // Fundamental alerts.
   const fundAlerts = [];
-  (Array.isArray(obj.fundAlerts) ? obj.fundAlerts : []).forEach((entry, index) => {
+  (Array.isArray(obj.fundAlerts) ? obj.fundAlerts.slice(0, WL_MAX_ALERTS) : []).forEach((entry, index) => {
     const label = `Fundamental alert ${index + 1}`;
     if (!entry || typeof entry !== 'object') { errors.push(`${label} is malformed and was skipped.`); return; }
     const ticker = wlCleanTicker(typeof entry.ticker === 'string' ? entry.ticker : '');
@@ -535,7 +555,9 @@ function validateWatchlistImport(obj, knownSet) {
     if (entry.side !== 'above' && entry.side !== 'below') { errors.push(`${label} (${ticker}): condition must be above or below; skipped.`); return; }
     if (!Number.isFinite(Number(entry.value))) { errors.push(`${label} (${ticker}): threshold is not a number; skipped.`); return; }
     fundAlerts.push({
-      id: typeof entry.id === 'string' && entry.id ? entry.id : `imported-${index + 1}`,
+      // Phase 11: imported ids are regenerated, never trusted -- an
+      // id from a file must not reach innerHTML.
+      id: `imported-${fundAlerts.length + 1}`,
       ticker, metric: entry.metric, side: entry.side, value: Number(entry.value),
       triggered: entry.triggered === true,
       createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : 0,
@@ -543,4 +565,171 @@ function validateWatchlistImport(obj, knownSet) {
     });
   });
   return { state, portfolio, fundAlerts, errors };
+}
+
+// --- Phase 11: stored-state normalizers ------------------------------
+// localStorage and imported files are untrusted input: a corrupt or
+// crafted entry must never inject markup (ids/sides interpolated into
+// innerHTML) or crash rendering (price.toFixed on a string). Every
+// loader in app.js runs its raw value through one of these; valid
+// existing data passes through unchanged in shape and order, invalid
+// entries are dropped, and ids that are not plain tokens are
+// regenerated. Counts are capped so a bloated store cannot wedge the
+// UI or fan out unbounded fetches.
+const WL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const WL_IMPORT_MAX_BYTES = 2000000; // 2 MB import file cap (app.js)
+const WL_MAX_LISTS = 100;
+const WL_MAX_TICKERS_PER_LIST = 5530;
+const WL_MAX_ALERTS = 500;
+const WL_MAX_HOLDINGS = 1000;
+const WL_MAX_NOTIFICATIONS = 50;
+const WL_MAX_SCREENS = 100;
+
+function wlCleanId(value, prefix, index, seen) {
+  let id = typeof value === 'string' && WL_ID_RE.test(value) ? value : `${prefix}-${index + 1}`;
+  if (seen.has(id)) {
+    let n = 2;
+    while (seen.has(`${id}-${n}`)) n++;
+    id = `${id}-${n}`;
+  }
+  seen.add(id);
+  return id;
+}
+function wlFinite(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizePriceAlerts(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const entry of (Array.isArray(raw) ? raw : []).slice(0, WL_MAX_ALERTS)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const ticker = wlCleanTicker(entry.ticker);
+    const price = wlFinite(entry.price);
+    if (!ticker || price == null || price <= 0) continue;
+    if (entry.side !== 'above' && entry.side !== 'below') continue;
+    out.push({
+      id: wlCleanId(entry.id, 'a', out.length, seen),
+      ticker, side: entry.side, price,
+      triggered: entry.triggered === true,
+      createdAt: wlFinite(entry.createdAt) || 0,
+    });
+  }
+  return out;
+}
+
+function normalizeFundAlerts(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const entry of (Array.isArray(raw) ? raw : []).slice(0, WL_MAX_ALERTS)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const ticker = wlCleanTicker(entry.ticker);
+    const value = wlFinite(entry.value);
+    if (!ticker || !wlMetricByKey(entry.metric) || value == null) continue;
+    if (entry.side !== 'above' && entry.side !== 'below') continue;
+    const alert = {
+      id: wlCleanId(entry.id, 'f', out.length, seen),
+      ticker, metric: entry.metric, side: entry.side, value,
+      triggered: entry.triggered === true,
+      createdAt: wlFinite(entry.createdAt) || 0,
+    };
+    const triggeredAt = wlFinite(entry.triggeredAt);
+    if (triggeredAt != null) alert.triggeredAt = triggeredAt;
+    out.push(alert);
+  }
+  return out;
+}
+
+function normalizePortfolio(raw) {
+  const out = [];
+  const at = new Map();
+  for (const entry of (Array.isArray(raw) ? raw : []).slice(0, WL_MAX_HOLDINGS)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const ticker = wlCleanTicker(entry.ticker);
+    const shares = wlFinite(entry.shares);
+    const cost = wlFinite(entry.cost);
+    if (!ticker || shares == null || shares <= 0 || cost == null || cost < 0) continue;
+    const holding = { ticker, shares, cost };
+    if (typeof entry.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+      holding.date = entry.date;
+    }
+    if (at.has(ticker)) out[at.get(ticker)] = holding; // last wins, like the add form
+    else { at.set(ticker, out.length); out.push(holding); }
+  }
+  return out;
+}
+
+function normalizeNotifications(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const entry of (Array.isArray(raw) ? raw : []).slice(0, WL_MAX_NOTIFICATIONS)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (typeof entry.text !== 'string' || !entry.text) continue;
+    out.push({
+      id: wlCleanId(entry.id, 'n', out.length, seen),
+      text: entry.text.slice(0, 500),
+      at: wlFinite(entry.at) || 0,
+      read: entry.read === true,
+    });
+  }
+  return out;
+}
+
+// Saved screens: whitelist the state keys currentScreenState() writes,
+// keep only scalar values, and sanitize the advanced-filter tree
+// (bounded depth/nodes, known ops) so a corrupt screen cannot crash
+// applyScreenState or the filter evaluator.
+const WL_SCREEN_STATE_KEYS = ['cap', 'roe', 'growth', 'peMin', 'peMax', 'tech',
+  'divYield', 'instOwn', 'insiderOwn', 'roce', 'debt', 'score', 'peg', 'ps',
+  'pfcf', 'fcfYield', 'roa', 'grossMargin', 'opMargin', 'netMargin',
+  'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y',
+  'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'sort', 'sector', 'query'];
+function wlSanitizeAdvanced(node, depth, budget) {
+  if (!node || typeof node !== 'object' || Array.isArray(node)
+    || depth > 4 || budget.count <= 0) return null;
+  budget.count--;
+  if (node.type === 'rule') {
+    if (typeof node.field !== 'string' || !/^[A-Za-z0-9_:.-]{1,64}$/.test(node.field)) return null;
+    if (!['>', '>=', '<', '<=', '=', 'between'].includes(node.op)) return null;
+    return {
+      type: 'rule', field: node.field, op: node.op,
+      value: node.value == null ? null : wlFinite(node.value),
+      value2: node.value2 == null ? null : wlFinite(node.value2),
+    };
+  }
+  if (node.type === 'group') {
+    const children = [];
+    for (const child of Array.isArray(node.children) ? node.children : []) {
+      const clean = wlSanitizeAdvanced(child, depth + 1, budget);
+      if (clean) children.push(clean);
+      if (budget.count <= 0) break;
+    }
+    return { type: 'group', op: node.op === 'or' ? 'or' : 'and', children };
+  }
+  return null;
+}
+function normalizeScreens(raw) {
+  const out = [];
+  for (const entry of (Array.isArray(raw) ? raw : []).slice(0, WL_MAX_SCREENS)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (typeof entry.name !== 'string' || !entry.name.trim()) continue;
+    const rawState = entry.state && typeof entry.state === 'object'
+      && !Array.isArray(entry.state) ? entry.state : {};
+    const state = {};
+    for (const key of WL_SCREEN_STATE_KEYS) {
+      const value = rawState[key];
+      if (typeof value === 'string') state[key] = value.slice(0, 200);
+      else if (typeof value === 'number' && Number.isFinite(value)) state[key] = value;
+      else if (value == null) state[key] = value;
+    }
+    state.advanced = wlSanitizeAdvanced(rawState.advanced, 0, { count: 200 })
+      || { type: 'group', op: 'and', children: [] };
+    out.push({
+      name: entry.name.trim().slice(0, 120),
+      state,
+      savedAt: wlFinite(entry.savedAt) || 0,
+    });
+  }
+  return out;
 }

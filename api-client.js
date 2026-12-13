@@ -35,7 +35,11 @@ const NorthstarAPI = (() => {
     const results = await Promise.allSettled(symbols.map(symbol => getJSON(`data/quotes/${fileFor(symbol)}.json`)));
     const ok = results.filter(result => result.status === 'fulfilled').map(result => result.value);
     if (!ok.length) throw new Error('Quote data unavailable');
-    return { quotes: ok, updatedAt: Math.max(...ok.map(quote => quote.generatedAt || 0)), cached: false };
+    // updatedAt is the newest stored generatedAt, or null when no quote
+    // carries one -- never epoch 0 dressed up as a real time (Phase 11).
+    const stamps = ok.map(quote => quote.generatedAt)
+      .filter(ts => typeof ts === 'number' && Number.isFinite(ts) && ts > 0);
+    return { quotes: ok, updatedAt: stamps.length ? Math.max(...stamps) : null, cached: false };
   }
 
   async function chart(symbol, range) {
@@ -59,7 +63,10 @@ const NorthstarAPI = (() => {
     const out = {};
     results.forEach((result, index) => { if (result.status === 'fulfilled') out[symbols[index]] = result.value; });
     if (!Object.keys(out).length) throw new Error('Fundamentals unavailable');
-    return { fundamentals: out, updatedAt: Math.floor(Date.now() / 1000) };
+    // Static fundamentals carry no build timestamp in the file, so the
+    // honest updatedAt is null -- Date.now() would claim they were
+    // built this second (Phase 11).
+    return { fundamentals: out, updatedAt: null };
   }
 
   async function financials(symbol) {

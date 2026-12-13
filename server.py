@@ -2,6 +2,8 @@
 """Small local server with a cached, same-origin quote endpoint."""
 
 import json
+import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -14,6 +16,16 @@ from api.search import search_companies
 import lib.validate as validate  # L2: shared ticker/query validator (NS-02)
 
 CACHE_SECONDS = 15
+# Phase 11: the static root is pinned to this file's directory, never
+# the process working directory, so launching server.py from elsewhere
+# cannot expose that directory.
+ROOT = os.path.dirname(os.path.abspath(__file__))
+# Simple local rate limit for /api/* (single-user preview; generous so
+# normal app fan-out never trips it, finite so a hammering client or a
+# runaway tab is blunted). Cost weights mirror the api/*.py handlers.
+RATE_LIMIT_MAX = 600
+RATE_LIMIT_WINDOW = 60
+_rate_buckets = {}
 quote_cache = {"timestamp": 0, "symbols": "", "quotes": [], "failed": []}
 
 
@@ -21,7 +33,7 @@ def get_quote(symbol):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range=1d&interval=1m"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Local Screener)"})
     with urllib.request.urlopen(request, timeout=8) as response:
-        payload = json.load(response)
+        payload = validate.read_json_bounded(response, 1_000_000)
     meta = payload["chart"]["result"][0]["meta"]
     price = meta.get("regularMarketPrice", meta.get("previousClose"))
     previous = meta.get("chartPreviousClose", meta.get("previousClose"))
@@ -38,7 +50,7 @@ def get_chart(symbol, period):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval={interval}"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Local Screener)"})
     with urllib.request.urlopen(request, timeout=10) as response:
-        payload = json.load(response)
+        payload = validate.read_json_bounded(response, 4_000_000)
     result = payload["chart"]["result"][0]
     closes = result.get("indicators", {}).get("quote", [{}])[0].get("close", [])
     points = [[stamp, close] for stamp, close in zip(result.get("timestamp", []), closes) if close is not None]
@@ -59,7 +71,58 @@ def get_chart(symbol, period):
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
 
 
+# Static allowlist (Phase 11): only what the page actually loads --
+# index, root JS/CSS, vendor JS, data JSON. Everything else (dotfiles,
+# backups/, tests/, docs/, scripts/, lib/, api/ sources, *.py, *.md,
+# directory listings) is a 404, so the local preview never serves the
+# repo's non-runtime surface.
+_STATIC_RE = re.compile(
+    r"^/(?:index\.html|[A-Za-z0-9_-]+\.(?:js|css)"
+    r"|vendor/[A-Za-z0-9_.-]+\.js"
+    r"|data/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)$")
+
+
+def _static_allowed(path):
+    if path == "/":
+        return True
+    decoded = urllib.parse.unquote(path)
+    if "\\" in decoded or "\x00" in decoded:
+        return False
+    if any(part.startswith(".") for part in decoded.split("/")):
+        return False
+    return _STATIC_RE.match(decoded) is not None
+
+
 class Server(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        kwargs["directory"] = ROOT
+        super().__init__(*args, **kwargs)
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+    def send_error(self, code, message=None, explain=None):
+        # Fixed JSON errors: never reflect exception text or the
+        # request line, and errors are never cacheable (Phase 11).
+        text = {400: "Bad request", 403: "Forbidden", 404: "Not found",
+                429: "Too many requests, try again shortly",
+                503: "Service temporarily unavailable"}.get(
+                    code, "Request failed")
+        # The financials 404 keeps its specific fixed message.
+        if message and code == 404 and message.startswith("No SEC filings"):
+            text = "No SEC filings for that ticker"
+        body = json.dumps({"error": text}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        if code == 429:
+            self.send_header("Retry-After", "60")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
     # L2: the same security headers Vercel sends (see vercel.json), so the
     # local preview is not less protected than the deployed site. Added in
     # end_headers so they land on API and static responses alike. The
@@ -77,10 +140,60 @@ class Server(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Phase 11: same additions as vercel.json. HSTS is ignored by
+        # browsers over plain http://localhost; it keeps the header set
+        # identical to production. COOP/CORP same-origin are safe here:
+        # the page embeds nothing cross-origin and nothing embeds it.
+        self.send_header("Strict-Transport-Security",
+                         "max-age=31536000; includeSubDomains")
+        self.send_header("Permissions-Policy",
+                         "camera=(), microphone=(), geolocation=(), "
+                         "payment=(), usb=(), interest-cohort=()")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
 
+    def do_HEAD(self):
+        # Same Host + static-allowlist guards as GET (no API on HEAD).
+        host = (self.headers.get("Host") or "").strip().lower()
+        hostname = host[1:].split("]")[0] if host.startswith("[") \
+            else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if hostname not in ("localhost", "127.0.0.1", "::1"):
+            self.send_error(403)
+            return
+        if not _static_allowed(urllib.parse.urlparse(self.path).path):
+            self.send_error(404)
+            return
+        return super().do_HEAD()
+
     def do_GET(self):
+        # DNS-rebinding guard: this server binds loopback only, and a
+        # request whose Host is not loopback did not come from the
+        # local preview (a rebinding site sends its own Host).
+        host = (self.headers.get("Host") or "").strip().lower()
+        hostname = host[1:].split("]")[0] if host.startswith("[") \
+            else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if hostname not in ("localhost", "127.0.0.1", "::1"):
+            self.send_error(403)
+            return
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/"):
+            query = urllib.parse.parse_qs(parsed.query)
+            raw = query.get("symbols", [""])[0]
+            count = len(validate.parse_symbols(raw)) \
+                if len(raw) <= validate.MAX_QUERY_CHARS else 0
+            if parsed.path == "/api/quotes":
+                cost = validate.batch_cost(count, 5)
+            elif parsed.path == "/api/fundamentals":
+                cost = validate.batch_cost(count, 2)
+            elif parsed.path == "/api/financials":
+                cost = 2
+            else:
+                cost = 1
+            if validate.rate_limited(_rate_buckets, self, RATE_LIMIT_MAX,
+                                     RATE_LIMIT_WINDOW, cost=cost):
+                self.send_error(429)
+                return
         if parsed.path == "/api/search":
             query = urllib.parse.parse_qs(parsed.query)
             text = query.get("q", [""])[0]
@@ -109,8 +222,9 @@ class Server(SimpleHTTPRequestHandler):
             try:
                 data = get_financials(symbol)
                 status = 200
-            except ValueError as exc:
-                self.send_error(404, str(exc))
+            except ValueError:
+                # Fixed message: never reflect exception text.
+                self.send_error(404, "No SEC filings for that ticker")
                 return
             except Exception:
                 self.send_error(503, "Financials service temporarily unavailable")
@@ -172,6 +286,9 @@ class Server(SimpleHTTPRequestHandler):
             return
 
         if parsed.path != "/api/quotes":
+            if not _static_allowed(parsed.path):
+                self.send_error(404)
+                return
             return super().do_GET()
 
         raw = urllib.parse.parse_qs(parsed.query).get("symbols", [""])[0]

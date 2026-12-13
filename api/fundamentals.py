@@ -9,7 +9,6 @@ import json
 import os
 import sys
 import time
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler
 
@@ -30,28 +29,15 @@ _rate_buckets = {}  # client IP -> deque of request timestamps (seconds)
 
 
 def _client_ip(handler):
-    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    address = getattr(handler, "client_address", None)
-    return address[0] if address else "unknown"
+    return validate.client_ip(handler)
 
 
-def _rate_limited(handler):
-    """True when this client already used its request budget this window."""
-    now = time.time()
-    ip = _client_ip(handler)
-    bucket = _rate_buckets.get(ip)
-    if bucket is None:
-        if len(_rate_buckets) > 10000:
-            _rate_buckets.clear()
-        bucket = _rate_buckets[ip] = deque()
-    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX:
-        return True
-    bucket.append(now)
-    return False
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
 
 
 def _one(symbol):
@@ -83,17 +69,19 @@ def get_fundamentals(symbols):
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if _rate_limited(self):
-            self._send(429, {"error": "Too many requests, try again shortly"},
-                       extra_headers={"Retry-After": "60"})
-            return
         import urllib.parse
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         raw = query.get("symbols", [""])[0]
+        # Cost-weighted: 1 unit per 2 symbols -- each symbol is an
+        # EDGAR facts fetch plus a price fetch, heavier than a quote.
+        symbols = validate.parse_symbols(raw) if len(raw) <= validate.MAX_QUERY_CHARS else []
+        if _rate_limited(self, cost=validate.batch_cost(len(symbols), 2)):
+            self._send(429, {"error": "Too many requests, try again shortly"},
+                       extra_headers={"Retry-After": "60"})
+            return
         if len(raw) > validate.MAX_QUERY_CHARS:
             self._send(400, {"error": "Symbol list too long"})
             return
-        symbols = validate.parse_symbols(raw)
         if not symbols:
             self._send(400, {"error": "Provide at least one symbol"})
             return

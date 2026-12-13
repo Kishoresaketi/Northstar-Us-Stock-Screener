@@ -9,7 +9,6 @@ import json
 import os
 import sys
 import time
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler
 
@@ -150,33 +149,23 @@ def _peer_metrics_live(peer, loaded):
 
 
 def _client_ip(handler):
-    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    address = getattr(handler, "client_address", None)
-    return address[0] if address else "unknown"
+    return validate.client_ip(handler)
 
 
-def _rate_limited(handler):
-    """True when this client already used its request budget this window."""
-    now = time.time()
-    ip = _client_ip(handler)
-    bucket = _rate_buckets.get(ip)
-    if bucket is None:
-        if len(_rate_buckets) > 10000:
-            _rate_buckets.clear()
-        bucket = _rate_buckets[ip] = deque()
-    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX:
-        return True
-    bucket.append(now)
-    return False
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if _rate_limited(self):
+        # Cost 2: one financials call fans out to EDGAR facts + prices
+        # for the company and up to 7 peers. 30/min still covers the
+        # watchlist view's 25-company metric-changes fan-out.
+        if _rate_limited(self, cost=2):
             self._send(429, {"error": "Too many requests, try again shortly"},
                        extra_headers={"Retry-After": "60"})
             return
@@ -188,8 +177,9 @@ class handler(BaseHTTPRequestHandler):
             return
         try:
             body = get_financials(symbol)
-        except ValueError as exc:
-            self._send(404, {"error": str(exc)})
+        except ValueError:
+            # Fixed message: never reflect exception text to the client.
+            self._send(404, {"error": "No SEC filings for that ticker"})
             return
         except Exception:
             self._send(503, {"error": "Financials service temporarily unavailable"})
@@ -200,7 +190,10 @@ class handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "max-age=3600")
+        # Phase 11: only success is cacheable; errors (incl. 429/404)
+        # are no-store so a failure is never served from cache.
+        self.send_header("Cache-Control",
+                         "max-age=3600" if status == 200 else "no-store")
         self.send_header("Content-Length", str(len(body)))
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)

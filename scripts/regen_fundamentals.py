@@ -222,17 +222,19 @@ def compute_metrics(financials, old_fundamentals, price, change_percent):
     latest_debt = debt.get(latest_year) if latest_year else None
     latest_cash = cash.get(latest_year) if latest_year else None
     latest_assets = assets.get(latest_year) if latest_year else None
-    # Liquidity ratios use the latest quarterly balance sheet: the
-    # annual rows statements() writes carry no current assets /
-    # inventory / current liabilities, but the quarterly rows do (424
-    # of 517 have them at the latest quarter). This diverges from
-    # lib/edgar.metrics(), which uses the latest annual balance
-    # sheet — the quarter-end figures are more current, and the
-    # workflow's full rebuild stays canonical.
-    latest_q = quarters[-1] if quarters else {}
-    latest_ca = latest_q.get("curr_assets")
-    latest_inv = latest_q.get("inventory")
-    latest_cl = latest_q.get("curr_liab")
+    # Liquidity ratios use the latest quarterly balance sheet that
+    # reports both current assets and current liabilities (inventory
+    # from the same quarter) — the Phase 11 aligned basis, identical
+    # to lib/edgar.metrics() (_liquidity_ratios). Before alignment
+    # metrics() used the latest annual balance sheet and the two
+    # disagreed on 379/422 stored tickers.
+    latest_ca = latest_inv = latest_cl = None
+    for q in reversed(quarters):
+        if q.get("curr_assets") is not None and q.get("curr_liab") is not None:
+            latest_ca = q.get("curr_assets")
+            latest_inv = q.get("inventory")
+            latest_cl = q.get("curr_liab")
+            break
     net_debt = (latest_debt - latest_cash) if latest_debt is not None and latest_cash is not None else None
 
     # Growth CAGRs from the annual series (EPS straight from the

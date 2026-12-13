@@ -9,8 +9,6 @@ SEC company_tickers.json for any other US-listed ticker.
 import json
 import os
 import sys
-import time
-from collections import deque
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -58,28 +56,15 @@ def search_companies(query):
 
 
 def _client_ip(handler):
-    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    address = getattr(handler, "client_address", None)
-    return address[0] if address else "unknown"
+    return validate.client_ip(handler)
 
 
-def _rate_limited(handler):
-    """True when this client already used its request budget this window."""
-    now = time.time()
-    ip = _client_ip(handler)
-    bucket = _rate_buckets.get(ip)
-    if bucket is None:
-        if len(_rate_buckets) > 10000:
-            _rate_buckets.clear()
-        bucket = _rate_buckets[ip] = deque()
-    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX:
-        return True
-    bucket.append(now)
-    return False
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
 
 
 class handler(BaseHTTPRequestHandler):
@@ -106,7 +91,10 @@ class handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "max-age=3600")
+        # Phase 11: only success is cacheable; errors (incl. 429) are
+        # no-store so a transient failure is never served from cache.
+        self.send_header("Cache-Control",
+                         "max-age=3600" if status == 200 else "no-store")
         self.send_header("Content-Length", str(len(body)))
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)

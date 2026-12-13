@@ -6,7 +6,6 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler
 
@@ -31,7 +30,7 @@ def get_quote(symbol):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range=1d&interval=1m"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=8) as response:
-        payload = json.load(response)
+        payload = validate.read_json_bounded(response, 1_000_000)
     meta = payload["chart"]["result"][0]["meta"]
     price = meta.get("regularMarketPrice", meta.get("previousClose"))
     previous = meta.get("chartPreviousClose", meta.get("previousClose"))
@@ -65,42 +64,32 @@ def get_quotes(symbols):
 
 
 def _client_ip(handler):
-    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    address = getattr(handler, "client_address", None)
-    return address[0] if address else "unknown"
+    return validate.client_ip(handler)
 
 
-def _rate_limited(handler):
-    """True when this client already used its request budget this window."""
-    now = time.time()
-    ip = _client_ip(handler)
-    bucket = _rate_buckets.get(ip)
-    if bucket is None:
-        if len(_rate_buckets) > 10000:
-            _rate_buckets.clear()
-        bucket = _rate_buckets[ip] = deque()
-    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX:
-        return True
-    bucket.append(now)
-    return False
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
 
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if _rate_limited(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        raw = query.get("symbols", [""])[0]
+        # Cost-weighted: 1 unit per 5 symbols (25 symbols = 5), so a
+        # max-size batch cannot do 25x the upstream work of a single
+        # quote for the same budget. Malformed lists still cost 1.
+        symbols = validate.parse_symbols(raw) if len(raw) <= validate.MAX_QUERY_CHARS else []
+        if _rate_limited(self, cost=validate.batch_cost(len(symbols), 5)):
             self._send(429, {"error": "Too many requests, try again shortly"},
                        extra_headers={"Retry-After": "60"})
             return
-        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        raw = query.get("symbols", [""])[0]
         if len(raw) > validate.MAX_QUERY_CHARS:
             self._send(400, {"error": "Symbol list too long"})
             return
-        symbols = validate.parse_symbols(raw)
         if not symbols:
             self._send(400, {"error": "Provide at least one symbol"})
             return

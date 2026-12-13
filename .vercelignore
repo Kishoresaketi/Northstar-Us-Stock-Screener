@@ -5,6 +5,23 @@
 # needs no per-ticker quote/fundamentals/chart files. It keeps the
 # financials files below (the static fallback in api/financials.py
 # and the peer-metrics source) plus the aggregate data files.
+# Phase 11: non-runtime surface stays out of the deployment --
+# backups, tests, docs and build scripts are not served. The
+# runtime keeps api/, lib/, the frontend assets, data/ below,
+# and scripts/universe/*.json (lib/edgar.py reads the universe
+# from there at request time).
+backups/
+tests/
+docs/
+README.md
+SECURITY.md
+server.py
+__pycache__/
+scripts/*
+!scripts/universe/
+scripts/universe/*
+!scripts/universe/all_listed.json
+!scripts/universe/universe.json
 data/quotes
 data/fundamentals
 data/chart
@@ -71,7 +88,7 @@ data/financials/*
 !data/financials/BDX.json
 !data/financials/BE.json
 !data/financials/BEN.json
-!data/financials/BF_B.json
+!data/financials/BF.B.json
 !data/financials/BG.json
 !data/financials/BIIB.json
 !data/financials/BKNG.json
@@ -80,7 +97,7 @@ data/financials/*
 !data/financials/BMY.json
 !data/financials/BNY.json
 !data/financials/BR.json
-!data/financials/BRK_B.json
+!data/financials/BRK.B.json
 !data/financials/BRO.json
 !data/financials/BSX.json
 !data/financials/BX.json

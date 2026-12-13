@@ -295,6 +295,21 @@ class TestMetricsFormulas(unittest.TestCase):
         self.assertAlmostEqual(m["current_ratio"], 500 / 300)
         self.assertAlmostEqual(m["interest_coverage"], 4.0)
 
+    def test_liquidity_uses_latest_quarterly_balance_sheet(self):
+        # Phase 11 alignment: a Q1 FY2026 balance sheet (CA 900,
+        # inventory 300, CL 300) beats the FY2025 annual (500/120/300),
+        # matching regen_fundamentals' latest-quarter basis.
+        f = fixture()
+        for concept, val in (("AssetsCurrent", 900), ("InventoryNet", 300),
+                             ("LiabilitiesCurrent", 300)):
+            f["facts"]["us-gaap"][concept]["units"]["USD"].append(
+                {"end": "2026-03-31", "form": "10-Q", "fp": "Q1",
+                 "val": val, "frame": "", "filed": "2026-05-01",
+                 "accn": "x"})
+        m = self.metrics(f)
+        self.assertAlmostEqual(m["current_ratio"], 3.0)
+        self.assertAlmostEqual(m["quick_ratio"], 2.0)
+
     def test_cagrs(self):
         # Revenue 1000 vs 700 (3Y) and 500 (5Y); EPS 1.50 vs 1.00 (3Y)
         # and 0.70 (5Y); FCF 200 vs prior TTM 170.
@@ -469,6 +484,47 @@ class TestRoicHelpers(unittest.TestCase):
         # Negative operating profit gives a negative ROIC, reported
         # as-is like a negative ROE.
         self.assertAlmostEqual(edgar._roic(-100, 190, 38, 1000, 500), -80 / 1500)
+
+
+class DataGuardTest(unittest.TestCase):
+    """Phase 11 build guards: implausible shares/revenue drop to
+    unknown, never rescale."""
+
+    def test_thousands_scaled_shares_dropped(self):
+        out = edgar._sanitize_shares_by_year(
+            {2023: 60_000_000, 2024: 59_388, 2025: 61_000_000})
+        self.assertEqual(out, {2023: 60_000_000, 2025: 61_000_000})
+
+    def test_spinoff_placeholder_and_zero_dropped(self):
+        out = edgar._sanitize_shares_by_year(
+            {2020: 100, 2021: 1_200_000_000, 2022: 0})
+        self.assertEqual(out, {2021: 1_200_000_000})
+
+    def test_trillions_scaled_shares_dropped(self):
+        out = edgar._sanitize_shares_by_year(
+            {2016: 367_005_511_000_000, 2017: 336_993_674,
+             2018: 340_000_000})
+        self.assertNotIn(2016, out)
+        self.assertIn(2017, out)
+
+    def test_genuinely_small_float_kept(self):
+        out = edgar._sanitize_shares_by_year({2024: 80_000, 2025: 85_000})
+        self.assertEqual(out, {2024: 80_000, 2025: 85_000})
+
+    def test_wrong_concept_revenue_flagged(self):
+        # CPT shape.
+        self.assertTrue(edgar._revenue_is_implausible(
+            5_188_000, 498_081_000, 12_000_000_000))
+        # Zero revenue with real COGS/assets (VRT shape).
+        self.assertTrue(edgar._revenue_is_implausible(0, 10, 1000))
+
+    def test_real_gross_loss_not_flagged(self):
+        # MRNA shape: COGS 2.5x revenue is a real gross-loss quarter.
+        self.assertFalse(edgar._revenue_is_implausible(
+            389_000_000, 955_000_000, 20_000_000_000))
+        self.assertFalse(edgar._revenue_is_implausible(
+            1_000_000_000, 600_000_000, 2_000_000_000))
+        self.assertFalse(edgar._revenue_is_implausible(None, 1, 1))
 
 
 if __name__ == "__main__":

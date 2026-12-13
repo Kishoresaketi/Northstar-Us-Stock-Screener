@@ -268,7 +268,7 @@ checkHas(profileSrc, '${escapeHtml(n.note)}', 'profile thesis note escaped');
 checkHas(profileSrc, '${escapeHtml(n.list)}', 'profile thesis list name escaped');
 
 // --- Lazy profile loader ----------------------------------------------
-const PROFILE_SCRIPTS = ['dcf.js?v=1', 'peer-compare.js?v=1', 'research.js?v=1', 'profile.js?v=33'];
+const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=35'];
 checkHas(src, `const PROFILE_SCRIPTS = [${PROFILE_SCRIPTS.map(s => `'${s}'`).join(', ')}];`,
   'loader script list matches the pinned versions');
 const profileScriptsLoaded = new Set();
@@ -299,11 +299,11 @@ global.document = {
   let rejected = false;
   try { await loadProfileScripts(); } catch (e) { rejected = true; }
   check(rejected, true, 'failed script load rejects');
-  checkDeep(inserted, ['dcf.js?v=1', 'peer-compare.js?v=1', 'research.js?v=1'],
+  checkDeep(inserted, ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1'],
     'load stops at the failed script');
   inserted.length = 0;
   await loadProfileScripts();
-  checkDeep(inserted, ['research.js?v=1', 'profile.js?v=33'],
+  checkDeep(inserted, ['research.js?v=1', 'profile.js?v=35'],
     'retry resumes from the failed script only');
 
   // Concurrent first clicks share one load.
@@ -317,7 +317,7 @@ global.document = {
   // --- Initial-load wiring pins ---------------------------------------
   checkHas(html, '<script src="vendor/lucide.min.js?v=1" defer></script>',
     'lucide deferred and versioned (was render-blocking, unversioned)');
-  for (const tag of ['api-client.js?v=3', 'watchlist.js?v=1', 'app.js?v=19']) {
+  for (const tag of ['api-client.js?v=4', 'watchlist.js?v=2', 'app.js?v=21']) {
     checkHas(html, `<script src="${tag}" defer></script>`, `${tag} deferred`);
   }
   for (const eager of ['dcf.js', 'peer-compare.js', 'research.js', 'profile.js']) {
@@ -325,7 +325,7 @@ global.document = {
   }
   check(html.indexOf('vendor/lucide.min.js') < html.indexOf('api-client.js'),
     true, 'lucide still executes before app code (defer preserves order)');
-  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=19'),
+  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=21'),
     true, 'watchlist.js before app.js');
   checkHas(src, 'restoreViewFromHash();', 'app.js restores the hash view without profile modules');
   checkHas(profileSrc, 'if (!window.__northstarProfileOpened) restoreViewFromHash();',

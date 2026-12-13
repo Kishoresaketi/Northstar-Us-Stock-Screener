@@ -6,7 +6,6 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections import deque
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -38,7 +37,7 @@ def get_chart(symbol, period):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval={interval}"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=10) as response:
-        payload = json.load(response)
+        payload = validate.read_json_bounded(response, 4_000_000)
     result = payload["chart"]["result"][0]
     closes = result.get("indicators", {}).get("quote", [{}])[0].get("close", [])
     points = [[stamp, close] for stamp, close in zip(result.get("timestamp", []), closes) if close is not None]
@@ -61,28 +60,15 @@ def get_chart(symbol, period):
 
 
 def _client_ip(handler):
-    forwarded = handler.headers.get("X-Forwarded-For", "") if handler.headers else ""
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    address = getattr(handler, "client_address", None)
-    return address[0] if address else "unknown"
+    return validate.client_ip(handler)
 
 
-def _rate_limited(handler):
-    """True when this client already used its request budget this window."""
-    now = time.time()
-    ip = _client_ip(handler)
-    bucket = _rate_buckets.get(ip)
-    if bucket is None:
-        if len(_rate_buckets) > 10000:
-            _rate_buckets.clear()
-        bucket = _rate_buckets[ip] = deque()
-    while bucket and bucket[0] <= now - RATE_LIMIT_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= RATE_LIMIT_MAX:
-        return True
-    bucket.append(now)
-    return False
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
 
 
 class handler(BaseHTTPRequestHandler):

@@ -142,7 +142,7 @@ checkContains(html, 'id="peerValTable"', 'index.html has the peer valuation tabl
 checkContains(html, 'id="valPctMethod"', 'index.html has the percentile method note');
 checkContains(html, 'id="peerValNote"', 'index.html has the peer note');
 checkContains(html, '<a href="#valmultiples">Valuation multiples</a>', 'nav links to the new section');
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=33', 'app.js lazy-loads profile.js?v=33 (Phase 12)');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=35', 'app.js lazy-loads profile.js?v=35 (Phase 12)');
 checkContains(html, 'profile.css?v=14', 'index.html loads profile.css?v=14');
 checkContains(src, 'renderValMultiples(data);', 'renderFinancials calls renderValMultiples');
 checkContains(src, "'valPctTable', 'peerValTable'", 'new tables are in the 3c clear list');
@@ -160,7 +160,7 @@ checkContains(html, 'Assumptions, not reported data', 'calculator inputs are lab
 for (const id of ['dcfGrowth', 'dcfMargin', 'dcfTax', 'dcfCapex', 'dcfDep', 'dcfWc', 'dcfWacc', 'dcfTerminal', 'dcfReset', 'dcfOutputs', 'dcfNote', 'dcfSensWacc', 'dcfSensGrowth']) {
   checkContains(html, `id="${id}"`, `index.html has #${id}`);
 }
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'dcf.js?v=1', 'app.js lazy-loads dcf.js?v=1 (Phase 12)');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'dcf.js?v=2', 'app.js lazy-loads dcf.js?v=2 (Phase 12)');
 checkContains(src, 'renderDcfCalculator(data, true);', 'renderFinancials calls renderDcfCalculator');
 checkContains(src, 'function renderDcfCalculator(', 'renderDcfCalculator exists');
 checkContains(css, '.dcf-base-cell', 'CSS highlights the sensitivity base cell');

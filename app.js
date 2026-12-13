@@ -18,10 +18,10 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', watchlists: 'northstar.v2.watchlists', fundAlerts: 'northstar.v1.fundAlerts', formulas: 'northstar.v1.formulas', columnOrder: 'northstar.v1.columnOrder' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', watchlists: 'northstar.v2.watchlists', fundAlerts: 'northstar.v1.fundAlerts', formulas: 'northstar.v1.formulas', columnOrder: 'northstar.v1.columnOrder', peerGroups: 'northstar.v1.peerGroups' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
-let favorites = new Set(lsGet(LS_KEYS.favorites, []));
+let favorites = new Set(wlCleanTickers(lsGet(LS_KEYS.favorites, [])));
 function saveFavorites() { lsSet(LS_KEYS.favorites, [...favorites]); }
 // Phase 9: named watchlists (watchlist.js holds the pure logic).
 // Stored state is validated/repaired on load; with no stored state
@@ -61,8 +61,12 @@ function syncFavoritesFromStarred() {
 // but escaping keeps a poisoned or odd name from breaking out of markup
 // or out of an attribute.
 function escapeHtml(value) {
+  // Missing/non-finite renders as a dash, never 'null'/'undefined'/'NaN'.
+  if (value == null || (typeof value === 'number' && !Number.isFinite(value))) return '—';
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// Phase 11: the one finite-number guard for financial display paths.
+function fin(value) { return (typeof value === 'number' && Number.isFinite(value)) ? value : null; }
 
 function sectorSlug(gics) {
   const map = {
@@ -83,18 +87,26 @@ function sectorSlug(gics) {
 // displayed fundamentals. One snapshot, no mixing: live refresh updates
 // only price and daily change (market data), never the fundamental numbers.
 let summaryLoaded = false;
-let summaryAsOf = '';
+// The summary file's Last-Modified date. It is a FILE date, not a
+// filing date or a data-build timestamp, and every label says so.
+let summaryFileDate = '';
 async function loadSummary() {
   try {
     const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
     if (!response.ok) return;
     const lastModified = response.headers.get('last-modified');
-    if (lastModified) summaryAsOf = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    if (lastModified) summaryFileDate = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     const data = await response.json();
     let divYieldCount = 0;
     stocks.forEach(stock => {
-      const v = data[stock.ticker];
-      if (!v) return;
+      const raw = data[stock.ticker];
+      if (!raw) return;
+      // Non-finite stored values become unknown (null -> dash), never
+      // NaN arithmetic or a toFixed crash downstream.
+      const v = {};
+      for (const [key, value] of Object.entries(raw)) {
+        v[key] = (typeof value === 'number' && !Number.isFinite(value)) ? null : value;
+      }
       stock.capNum = v.cap ?? null; stock.peNum = v.pe ?? null;
       stock.roeNum = v.roe ?? null; stock.growthNum = v.growth ?? null;
       stock.priceNum = v.price ?? null; stock.changeNum = v.change ?? null;
@@ -190,7 +202,7 @@ async function loadSummary() {
       divNote.textContent = 'Dividend yield is not in this data build yet. The screener data builder now records it, so the filter turns on automatically once a rebuild includes it.';
     }
     const state = document.querySelector('#dataState');
-    if (state) state.textContent = `Fundamentals from latest SEC filings (TTM)${summaryAsOf ? ` · Summary ${summaryAsOf}` : ''} · Prices delayed · Yahoo Finance`;
+    if (state) state.textContent = `Fundamentals from SEC filings (TTM, per-company reporting periods vary)${summaryFileDate ? ` · Summary file dated ${summaryFileDate} (file date, not a filing date)` : ''} · Prices delayed · Yahoo Finance`;
     renderBreadth();
     renderRows();
     // Phase 9: fundamental alerts check the stored summary snapshot
@@ -279,9 +291,17 @@ function renderBreadth() {
   const counted = b.up + b.down + b.flat;
   const pct = n => counted ? (n / counted * 100).toFixed(1) : 0;
   el.innerHTML = `<span class="breadth-label">Breadth today</span>`
-    + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up" style="width:${pct(b.up)}%"></i><i class="breadth-flat" style="width:${pct(b.flat)}%"></i><i class="breadth-down" style="width:${pct(b.down)}%"></i></span>`
+    + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up"></i><i class="breadth-flat"></i><i class="breadth-down"></i></span>`
     + `<span><b class="positive">${b.up} advancing</b> · <b class="negative">${b.down} declining</b> · ${b.flat} unchanged</span>`
-    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}Snapshot ${summaryAsOf || 'today'} · ${b.total} companies</span>`;
+    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}${summaryFileDate ? `Summary file dated ${escapeHtml(summaryFileDate)}` : 'Summary file date unknown'} · ${b.total} companies</span>`;
+  // Widths via CSSOM, not generated inline style attributes (Phase 11):
+  // the CSP needs no 'unsafe-inline' for styles.
+  const bar = el.querySelector('.breadth-bar');
+  if (bar) {
+    bar.children[0].style.width = `${pct(b.up)}%`;
+    bar.children[1].style.width = `${pct(b.flat)}%`;
+    bar.children[2].style.width = `${pct(b.down)}%`;
+  }
 }
 function computeCoverage(stocks) {
   const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum', 'evNum', 'psNum', 'pfcfNum', 'fcfYieldNum', 'pegNum', 'roaNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'quickRatioNum', 'currentRatioNum', 'interestCoverageNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfTtmNum', 'netDebtNum', 'fcfMarginNum', 'roicNum', 'cashConversionNum', 'netDebtEbitdaNum', 'evEbitdaNum', 'sharesCagr3yNum', 'sbcPctNum'];
@@ -943,8 +963,14 @@ function advancedFieldOptions(formulaCols) {
 }
 function csvCell(value) {
   if (value == null) return '';
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // Numeric cells stay numeric (a negative number is not a formula).
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  let text = String(value);
+  // Phase 11: neutralize spreadsheet formula injection -- a text cell
+  // starting with =, +, -, @ (or tab/CR before one) would execute as a
+  // formula when the CSV is opened; a leading apostrophe forces text.
+  if (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 // Export columns: the CSV set plus one column per valid custom formula
 // (batch 2g). Pure: the caller passes formulaColumns(); the default is
@@ -1328,15 +1354,15 @@ async function refreshQuotes() {
     quotes.forEach(quote => {
       const stock = stocks.find(item => item.ticker === quote.symbol);
       if (!stock) return;
-      stock.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      stock.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-      stock.priceNum = quote.price;
-      stock.changeNum = quote.changePercent;
+      stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+      stock.priceNum = fin(quote.price);
+      stock.changeNum = fin(quote.changePercent);
     });
-    lastQuotesAt = new Date(updatedAt * 1000);
+    lastQuotesAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
     computeFormulaValues();
     renderRows();
-    setMarketStatus('Delayed · Yahoo Finance', `Updated ${marketTime(lastQuotesAt)} ET`);
+    setMarketStatus('Delayed · Yahoo Finance', lastQuotesAt ? `Quotes as of ${lastQuotesAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${marketTime(lastQuotesAt)} ET` : 'Quote time unknown');
     evaluateAlerts(quotes);
     evaluateFundamentalAlertsNow();
   } catch (error) {
@@ -1508,8 +1534,8 @@ async function openSearchedTicker(ticker, fallbackName) {
       document.querySelectorAll('.chip').forEach(chip => chip.classList.toggle('selected', chip.dataset.filter === 'all'));
       currentPage = Math.floor(index / PAGE_SIZE) + 1;
       const entry = stocks[index];
-      entry.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      entry.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+      entry.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      entry.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
     }
     // Outside the universe (live mode only): the profile still opens from
     // the API; the ticker is not added to the universe table.
@@ -1598,14 +1624,14 @@ async function refreshStrip(attempt = 0) {
       if (!item || !quote) return;
       const value = item.querySelector('strong');
       const change = item.querySelector('em');
-      if (value) value.textContent = Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (value) value.textContent = fin(quote.price) == null ? '—' : quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (change) {
-        change.textContent = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-        change.className = quote.changePercent >= 0 ? 'positive' : 'negative';
+        change.textContent = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+        change.className = fin(quote.changePercent) != null && quote.changePercent < 0 ? 'negative' : 'positive';
       }
     });
-    lastStripAt = new Date(updatedAt * 1000);
-    setMarketStatus('Delayed · Yahoo Finance', `Updated ${marketTime(lastStripAt)} ET`);
+    lastStripAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
+    setMarketStatus('Delayed · Yahoo Finance', lastStripAt ? `Quotes as of ${lastStripAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${marketTime(lastStripAt)} ET` : 'Quote time unknown');
   } catch (error) {
     // Bounded exponential backoff: 3 tries (1s, 2s, 4s), then stop until
     // the next scheduled refresh. A failed endpoint is not hammered, and
@@ -1617,7 +1643,7 @@ async function refreshStrip(attempt = 0) {
     setMarketStatus('Data unavailable', lastStripAt ? `Last good values from ${marketTime(lastStripAt)} ET` : 'Index values not loaded yet');
   }
 }
-function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
+function fmtCap(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; if (v == null) return '—'; if (Math.abs(v) >= 1e12) return `$${(v / 1e12).toFixed(2)}T`; if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`; return `$${(v / 1e6).toFixed(0)}M`; }
 function loadPageData() {
   // Quotes for the visible page only — never all 5,530 at once. Fundamentals
   // stay on the daily summary snapshot (see loadSummary); refreshing them
@@ -1661,7 +1687,11 @@ const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market 
 // column pair. A formula whose expression no longer parses is kept in
 // the list with its error but gets no column, so bad data never breaks
 // the table. Columns are rebuilt by refreshFormulas().
-let customFormulas = lsGet(LS_KEYS.formulas, []);
+let customFormulas = (Array.isArray(lsGet(LS_KEYS.formulas, []))
+  ? lsGet(LS_KEYS.formulas, []) : [])
+  .filter(f => f && typeof f === 'object' && /^[A-Za-z0-9_-]{1,64}$/.test(f.id || '')
+    && typeof f.name === 'string' && typeof f.expr === 'string')
+  .slice(0, 50);
 function validFormulaFields() {
   // The 38 advanced fields plus the formula-only fields (batch 2j):
   // trailing revenue, the share count, EPS (TTM) and book value per
@@ -1684,10 +1714,15 @@ let COLS = [...BASE_COLS, ...formulaColumns()];
 // turns them on in Configure columns, so the table does not widen for
 // everyone the day the metrics land.
 const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']);
-let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.filter(([key]) => !OPT_IN_COLS.has(key) && !key.startsWith('formula:')).map(([key]) => key)));
+const storedCols = lsGet(LS_KEYS.columns, null);
+let visibleCols = new Set(Array.isArray(storedCols)
+  ? storedCols.filter(k => typeof k === 'string')
+  : COLS.filter(([key]) => !OPT_IN_COLS.has(key) && !key.startsWith('formula:')).map(([key]) => key));
 // A new column shows by default; a column the user hides stays hidden.
 // The seen set tells the two apart, so a hidden column is never re-added.
-const seenCols = new Set(lsGet(LS_KEYS.columnsSeen, []));
+const storedSeenCols = lsGet(LS_KEYS.columnsSeen, []);
+const seenCols = new Set(Array.isArray(storedSeenCols)
+  ? storedSeenCols.filter(k => typeof k === 'string') : []);
 let seenUpdated = false;
 for (const [key] of COLS) {
   if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; if (!OPT_IN_COLS.has(key) && !key.startsWith('formula:')) visibleCols.add(key); }
@@ -2143,6 +2178,7 @@ function currentScreenState() {
   return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, advanced: JSON.parse(JSON.stringify(advancedRoot)), sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
 }
 function applyScreenState(state) {
+  state = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
   const set = (selector, value, fallback) => { const el = document.querySelector(selector); if (el) el.value = value != null && value !== '' ? value : fallback; };
   set('#marketCap', state.cap, 'all');
   set('#roe', state.roe, 'all');
@@ -2184,7 +2220,7 @@ function applyScreenState(state) {
   setSort(key, dir);
   refilter();
 }
-function savedScreens() { return lsGet(LS_KEYS.screens, []); }
+function savedScreens() { return normalizeScreens(lsGet(LS_KEYS.screens, [])); }
 document.querySelector('#saveScreenBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
   const screens = savedScreens();
@@ -2214,8 +2250,8 @@ popoverEl.addEventListener('click', event => {
 });
 
 // --- Price alerts: evaluated against live quotes on every refresh. ---
-function loadAlerts() { return lsGet(LS_KEYS.alerts, []); }
-function loadNotifications() { return lsGet(LS_KEYS.notifications, []); }
+function loadAlerts() { return normalizePriceAlerts(lsGet(LS_KEYS.alerts, [])); }
+function loadNotifications() { return normalizeNotifications(lsGet(LS_KEYS.notifications, [])); }
 function updateNotificationsBadge() {
   const badge = document.querySelector('#notificationsBadge');
   const unread = loadNotifications().filter(n => !n.read).length + loadAlerts().filter(a => !a.triggered).length + loadFundAlerts().filter(a => !a.triggered).length;
@@ -2229,11 +2265,12 @@ function evaluateAlerts(quotes) {
   quotes.forEach(quote => {
     alerts.forEach(alert => {
       if (alert.triggered || alert.ticker !== quote.symbol) return;
+      if (fin(quote.price) == null) return;
       const hit = alert.side === 'above' ? quote.price >= alert.price : quote.price <= alert.price;
       if (!hit) return;
       alert.triggered = true;
       changed = true;
-      notes.unshift({ id: `n${Date.now()}${alert.id}`, text: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)} (now $${Number(quote.price).toFixed(2)})`, at: Date.now(), read: false });
+      notes.unshift({ id: `n${Date.now()}${alert.id}`, text: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)} (now $${quote.price.toFixed(2)})`, at: Date.now(), read: false });
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification('Northstar alert', { body: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)}` }); } catch (error) { /* in-page notification still stands */ }
       }
@@ -2269,7 +2306,7 @@ document.querySelector('#notificationsBtn').addEventListener('click', event => {
   const alerts = loadAlerts();
   const fundAlerts = loadFundAlerts();
   const notes = loadNotifications();
-  openPopover(`<h3>Alerts and notifications</h3>${alerts.length ? `<div class="popover-list">${alerts.map(a => `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${a.side} $${a.price.toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-alert="${a.id}" aria-label="Delete alert">×</button></div>`).join('')}</div>` : '<p class="popover-note">No price alerts yet. Create one to be notified when a ticker crosses a price.</p>'}${fundAlerts.length ? `<h3>Fundamental alerts</h3><div class="popover-list">${fundAlerts.map(a => { const metric = wlMetricByKey(a.metric); return `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(metric ? metric.label : a.metric)} ${a.side === 'above' ? 'at or above' : 'at or below'} ${escapeHtml(wlFormatDisplayValue(metric, a.value))}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-fund-alert="${a.id}" aria-label="Delete fundamental alert">×</button></div>`; }).join('')}</div><p class="popover-note">Checked in-app on load and refresh. Not real-time monitoring; no email/push.</p>` : ''}${notes.length ? `<h3>Notifications</h3><div class="popover-list">${notes.slice(0, 10).map(n => `<div class="popover-item"><span>${escapeHtml(n.text)}</span></div>`).join('')}</div><button class="button button-quiet full" data-clear-notifications>Clear notifications</button>` : ''}<button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Alerts and notifications</h3>${alerts.length ? `<div class="popover-list">${alerts.map(a => `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(a.side)} $${Number(a.price).toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-alert="${escapeHtml(a.id)}" aria-label="Delete alert">×</button></div>`).join('')}</div>` : '<p class="popover-note">No price alerts yet. Create one to be notified when a ticker crosses a price.</p>'}${fundAlerts.length ? `<h3>Fundamental alerts</h3><div class="popover-list">${fundAlerts.map(a => { const metric = wlMetricByKey(a.metric); return `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(metric ? metric.label : a.metric)} ${a.side === 'above' ? 'at or above' : 'at or below'} ${escapeHtml(wlFormatDisplayValue(metric, a.value))}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-fund-alert="${escapeHtml(a.id)}" aria-label="Delete fundamental alert">×</button></div>`; }).join('')}</div><p class="popover-note">Checked in-app on load and refresh. Not real-time monitoring; no email/push.</p>` : ''}${notes.length ? `<h3>Notifications</h3><div class="popover-list">${notes.slice(0, 10).map(n => `<div class="popover-item"><span>${escapeHtml(n.text)}</span></div>`).join('')}</div><button class="button button-quiet full" data-clear-notifications>Clear notifications</button>` : ''}<button class="button button-quiet full" data-close-popover>Close</button>`);
   lsSet(LS_KEYS.notifications, notes.map(n => ({ ...n, read: true })));
   updateNotificationsBadge();
 });
@@ -2277,7 +2314,7 @@ document.querySelector('#accountBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
   openPopover(`<h3>Guest — local only</h3><p class="popover-note">There is no Northstar account. Everything you save — ${favorites.size} starred ${favorites.size === 1 ? 'company' : 'companies'}, ${watchlistState.lists.length} watchlists, ${savedScreens().length} saved screens, ${loadAlerts().length} price alerts, ${loadFundAlerts().length} fundamental alerts, ${loadPortfolio().length} portfolio holdings — lives only in this browser and is never sent anywhere.</p><button class="button button-quiet full" id="clearSavedData">Clear all saved data</button><button class="button button-quiet full" data-close-popover>Close</button>`);
   document.querySelector('#clearSavedData').addEventListener('click', () => {
-    if (!confirm('Delete all Northstar data saved in this browser (stars, watchlists and thesis notes, screens, alerts, notifications, portfolio holdings, column choices)?')) return;
+    if (!confirm('Delete all Northstar data saved in this browser (stars, watchlists and thesis notes, screens, alerts, notifications, portfolio holdings, column choices, saved peer groups)?')) return;
     Object.values(LS_KEYS).forEach(key => { try { localStorage.removeItem(key); } catch (error) { /* ignore */ } });
     favorites.clear();
     watchlistState = normalizeWatchlists(null, []);
@@ -2321,7 +2358,12 @@ function parsePortfolioCsv(text, knownTickers) {
   const holdings = [];
   const errors = [];
   const known = new Set(knownTickers || []);
-  (text || '').split(/\r?\n/).forEach((raw, i) => {
+  const lines = (text || '').split(/\r?\n/);
+  const cap = typeof WL_MAX_HOLDINGS !== 'undefined' ? WL_MAX_HOLDINGS : 1000;
+  if (lines.length > cap + 100) {
+    errors.push(`File has ${lines.length} lines; only the first ${cap} holdings were considered.`);
+  }
+  lines.slice(0, cap + 100).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
     const parts = line.split(',').map(p => p.trim());
@@ -2354,9 +2396,9 @@ function portfolioRisk(rows, totals) {
     .sort((a, b) => b.value - a.value);
   return { largestTicker: largest.ticker, largestPct: largest.value / totals.totalValue, sectors };
 }
-function loadPortfolio() { return lsGet(LS_KEYS.portfolio, []); }
+function loadPortfolio() { return normalizePortfolio(lsGet(LS_KEYS.portfolio, [])); }
 function savePortfolio(holdings) { lsSet(LS_KEYS.portfolio, holdings); }
-function fmtMoney(n) { return n == null ? '—' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+function fmtMoney(n) { const v = (typeof n === 'number' && Number.isFinite(n)) ? n : null; return v == null ? '—' : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
 let pfPerfYears = 5;
 let pfRenderSeq = 0;
 async function renderPortfolioPerformance(holdings, rows, seq) {
@@ -2396,10 +2438,10 @@ function renderPortfolio() {
   const { rows, totals } = portfolioRows(holdings, stocks);
   const allocations = portfolioAllocations(rows);
   empty.hidden = rows.length > 0;
-  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Purchase date</th><th>Price</th><th>Market value</th><th>Allocation</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${r.shares}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
+  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Purchase date</th><th>Price</th><th>Market value</th><th>Allocation</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${escapeHtml(r.shares)}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
   if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
   const asOfEl = document.querySelector('#portfolioAsOf');
-  if (asOfEl) asOfEl.textContent = `${summaryAsOf ? `Summary ${summaryAsOf} · ` : ''}delayed snapshot prices; may be stale.`;
+  if (asOfEl) asOfEl.textContent = `${summaryFileDate ? `Summary file dated ${summaryFileDate} (file date, not a filing date) · ` : ''}delayed snapshot prices; may be stale.`;
   const riskEl = document.querySelector('#portfolioRisk');
   if (riskEl) {
     const risk = portfolioRisk(rows, totals);
@@ -2444,6 +2486,11 @@ document.querySelector('#portfolioCsv').addEventListener('change', async event =
   const file = event.target.files[0];
   const message = document.querySelector('#portfolioMessage');
   if (!file) return;
+  if (file.size > WL_IMPORT_MAX_BYTES) {
+    message.textContent = 'That file is larger than 2 MB, so nothing was imported.';
+    event.target.value = '';
+    return;
+  }
   const { holdings, errors } = parsePortfolioCsv(await file.text(), stocks.map(s => s.ticker));
   if (!holdings.length && errors.length) { message.textContent = errors.join(' '); return; }
   const merged = loadPortfolio().filter(h => !holdings.some(n => n.ticker === h.ticker));
@@ -2454,7 +2501,7 @@ document.querySelector('#portfolioCsv').addEventListener('change', async event =
 });
 document.querySelector('#portfolioDownload').addEventListener('click', () => {
   const holdings = loadPortfolio();
-  const blob = new Blob([holdings.map(h => `${h.ticker},${h.shares},${h.cost}`).join('\n')], { type: 'text/csv' });
+  const blob = new Blob([holdings.map(h => [csvCell(h.ticker), csvCell(h.shares), csvCell(h.cost)].join(',')).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'northstar-portfolio.csv';
@@ -2529,6 +2576,10 @@ document.querySelector('#homeFooterDiscover').addEventListener('click', event =>
 // list (one financials / chart fetch each, cached in memory), and
 // the UI says so when a list is longer.
 const WL_FETCH_CAP = 25;
+// Phase 11: live quote refresh covers at most this many tickers per
+// render (4 batch requests of 25); the table note says so when a list
+// is longer, instead of fanning out unbounded requests.
+const WL_QUOTE_REFRESH_CAP = 100;
 const wlFinancialsCache = new Map(); // ticker -> Promise<changes|null>
 const wlChartCache = new Map(); // ticker -> Promise<points|null>
 let wlPerfYears = 5;
@@ -2536,7 +2587,7 @@ let wlRenderSeq = 0;
 let wlQuoteRefreshInFlight = false;
 let wlUnevaluatedIds = new Set();
 
-function loadFundAlerts() { return lsGet(LS_KEYS.fundAlerts, []); }
+function loadFundAlerts() { return normalizeFundAlerts(lsGet(LS_KEYS.fundAlerts, [])); }
 function saveFundAlerts(alerts) { lsSet(LS_KEYS.fundAlerts, alerts); }
 function wlActiveList() {
   return watchlistState.lists.find(list => list.id === watchlistState.activeId)
@@ -2573,7 +2624,7 @@ function evaluateFundamentalAlertsNow() {
       byTicker[alert.ticker] = stocks.find(s => s.ticker === alert.ticker) || null;
     }
   }
-  const periodLabel = summaryAsOf ? `Summary ${summaryAsOf}` : 'latest stored summary';
+  const periodLabel = summaryFileDate ? `summary file dated ${summaryFileDate}` : 'latest stored summary';
   const result = evaluateFundamentalAlerts(alerts, byTicker, periodLabel);
   wlUnevaluatedIds = new Set(result.unevaluated);
   if (!result.newlyTriggered.length) return;
@@ -2659,7 +2710,7 @@ function wlRenderAlertsPanel() {
   if (priceEl) {
     const alerts = loadAlerts();
     priceEl.innerHTML = alerts.length
-      ? `<div class="wl-alert-list">${alerts.map(a => `<div class="wl-alert-item"><span>${escapeHtml(a.ticker)} price ${a.side} $${Number(a.price).toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="row-button" type="button" data-wl-delete-price-alert="${escapeHtml(a.id)}" aria-label="Delete price alert for ${escapeHtml(a.ticker)}">×</button></div>`).join('')}</div>`
+      ? `<div class="wl-alert-list">${alerts.map(a => `<div class="wl-alert-item"><span>${escapeHtml(a.ticker)} price ${escapeHtml(a.side)} $${Number(a.price).toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="row-button" type="button" data-wl-delete-price-alert="${escapeHtml(a.id)}" aria-label="Delete price alert for ${escapeHtml(a.ticker)}">×</button></div>`).join('')}</div>`
       : '<p class="wl-note">No price alerts yet. Create one from the screener toolbar.</p>';
   }
   const fundEl = document.querySelector('#wlFundAlerts');
@@ -2721,8 +2772,9 @@ function renderWatchlist(refreshQuotesToo) {
   }).join('')}</tbody>` : '';
   const noteEl = document.querySelector('#wlTableNote');
   if (noteEl) {
-    const parts = [`Fundamentals from the stored summary${summaryAsOf ? ` (Summary ${summaryAsOf})` : ''}; prices are delayed. A dash means the value is not stored for that company, never an estimate. Metric changes compare the latest reported fiscal year with the prior one.`];
+    const parts = [`Fundamentals from the stored summary${summaryFileDate ? ` (summary file dated ${summaryFileDate}, a file date, not a filing date)` : ''}; prices are delayed. A dash means the value is not stored for that company, never an estimate. Metric changes compare the latest reported fiscal year with the prior one.`];
     if (list.tickers.length > WL_FETCH_CAP) parts.push(`Metric changes and performance cover the first ${WL_FETCH_CAP} of ${list.tickers.length} companies in this list.`);
+    if (list.tickers.length > WL_QUOTE_REFRESH_CAP) parts.push(`Live quote refresh covers the first ${WL_QUOTE_REFRESH_CAP} of ${list.tickers.length} companies in this list.`);
     noteEl.textContent = parts.join(' ');
   }
   wlRenderAlertsPanel();
@@ -2732,7 +2784,8 @@ function renderWatchlist(refreshQuotesToo) {
   if (refreshQuotesToo && rows.length && !wlQuoteRefreshInFlight) {
     wlQuoteRefreshInFlight = true;
     const chunks = [];
-    for (let i = 0; i < rows.length; i += 25) chunks.push(rows.slice(i, i + 25).map(r => r.ticker));
+    const refreshRows = rows.slice(0, WL_QUOTE_REFRESH_CAP);
+    for (let i = 0; i < refreshRows.length; i += 25) chunks.push(refreshRows.slice(i, i + 25).map(r => r.ticker));
     Promise.allSettled(chunks.map(tickers => NorthstarAPI.quotes(tickers))).then(results => {
       wlQuoteRefreshInFlight = false;
       let changed = false;
@@ -2741,10 +2794,10 @@ function renderWatchlist(refreshQuotesToo) {
         for (const quote of result.value.quotes || []) {
           const stock = stocks.find(item => item.ticker === quote.symbol);
           if (!stock) continue;
-          stock.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          stock.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-          stock.priceNum = quote.price;
-          stock.changeNum = quote.changePercent;
+          stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+          stock.priceNum = fin(quote.price);
+          stock.changeNum = fin(quote.changePercent);
           changed = true;
         }
       }
@@ -2906,6 +2959,10 @@ document.querySelector('#wlImport').addEventListener('change', async event => {
   const message = document.querySelector('#wlIoMessage');
   event.target.value = '';
   if (!file) return;
+  if (file.size > WL_IMPORT_MAX_BYTES) {
+    message.textContent = 'That file is larger than 2 MB, so nothing was imported.';
+    return;
+  }
   if (!stocksLoaded) { message.textContent = 'The company list is still loading; try the import again in a moment.'; return; }
   let parsed;
   try {
@@ -2967,7 +3024,7 @@ updateNotificationsBadge();
 // one and the queued call runs. A failed load resets so the next
 // click retries; scripts that already loaded are never re-inserted
 // (peer-compare.js declares consts, which cannot be redeclared).
-const PROFILE_SCRIPTS = ['dcf.js?v=1', 'peer-compare.js?v=1', 'research.js?v=1', 'profile.js?v=33'];
+const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=35'];
 const profileScriptsLoaded = new Set();
 let profileScriptsPromise = null;
 function loadProfileScripts() {
