@@ -360,7 +360,7 @@ checkHas(imported.errors.join(' '), 'no usable watchlists', 'unusable watchlists
 
 // --- Wiring pins: ids and cache-bust versions the UI depends on ---
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const needle of ['watchlist.js?v=2', 'app.js?v=22', 'styles.css?v=10',
+for (const needle of ['watchlist.js?v=2', 'app.js?v=22', 'styles.css?v=11',
   'id="wlTabs"', 'id="wlCreateForm"', 'id="wlRenameForm"', 'id="wlDeleteList"',
   'id="wlAddForm"', 'id="wlColumns"', 'id="watchlistTable"', 'id="watchlistEmpty"',
   'id="wlPerfSwitch"', 'id="wlPerformance"', 'id="fundAlertForm"', 'id="wlFundAlerts"',
