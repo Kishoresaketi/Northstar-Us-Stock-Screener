@@ -19,7 +19,7 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
-for (const name of ['halfYearly', 'halfYearlyRatios', 'ttmFor', 'ttmCashflow', 'ttmRatios', 'workingCapitalRows']) {
+for (const name of ['parseQuarterLabel', 'consecutiveQuarters', 'halfYearly', 'halfYearlyRatios', 'ttmFor', 'ttmCashflow', 'ttmRatios', 'workingCapitalRows']) {
   eval(extractFunction(name));
 }
 // halfYearly reads the field lists, which are consts in profile.js —

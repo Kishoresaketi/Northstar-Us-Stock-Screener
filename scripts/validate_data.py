@@ -782,6 +782,176 @@ def validate(data_dir, reference_override=None):
                           f"quarter TTM {expected:,.0f}",
                           abs(stored - expected) / max(1.0, abs(expected)))
 
+    # --- Phase 11 audit follow-up checks --------------------------------
+    # TTM FCF in financials.metrics vs the strict 4-quarter sum of the
+    # stored quarterly FCF rows, when both describe the same window
+    # (metrics period_label == latest stored quarter label). This is
+    # the check that exposes the YTD-contamination defect: metrics()
+    # summed year-to-date CFO/capex points as quarters, so its
+    # fcf_ttm disagreed with the stored quarters for most Q2/Q3
+    # filers. A different window is uncheckable, not a pass.
+    c = add("fin_fcf_ttm_vs_quarters", "Financials FCF TTM vs quarter sum",
+            "defect", "per ticker: metrics.fcf_ttm vs strict consecutive "
+            "4-quarter sum of stored quarterly fcf, same window only "
+            "(period_label == latest quarter label), 0.1% tolerance")
+    for symbol in snap.symbols:
+        fin = snap.financials.get(symbol)
+        stored = _num(_metrics(fin).get("fcf_ttm"))
+        quarters = _quarterly(fin)
+        labels = [r.get("label") for r in quarters if isinstance(r, dict)]
+        expected = _strict_ttm(quarters, "fcf")
+        if stored is None or expected is None or not labels \
+                or _metrics(fin).get("period_label") != labels[-1]:
+            c.skip()
+        elif _close(stored, expected, rel=CROSS_REL_TOL, abs_tol=2.0):
+            c.ok()
+        else:
+            c.bad(f"{symbol}: metrics fcf_ttm {stored:,.0f} vs stored-"
+                  f"quarter TTM {expected:,.0f} ({labels[-1]})",
+                  abs(stored - expected) / max(1.0, abs(expected)))
+
+    # Phase 4 coverage: a Phase 4 figure present in financials.metrics
+    # must survive into fundamentals and the screener summary. Regen
+    # previously omitted the whole block, so the screener columns
+    # were empty for every ticker while the profile showed values.
+    _phase4 = [("fcf_margin", "fcfMargin"), ("roic", "roic"),
+               ("cash_conversion_ttm", "cashConversion"),
+               ("net_debt_ebitda", "netDebtEbitda"),
+               ("ev_ebitda", "evEbitda"), ("ebitda_ttm", "ebitdaTtm"),
+               ("sbc_pct_revenue", "sbcPctRevenue"),
+               ("shares_growth_1y", "sharesGrowth1y"),
+               ("shares_cagr_3y", "sharesCagr3y")]
+    for check_id, title, record_of, key_of in (
+            ("phase4_fundamentals_coverage",
+             "Phase 4 metrics survive into fundamentals",
+             lambda s: snap.fundamentals.get(s), lambda pair: pair[0]),
+            ("phase4_summary_coverage",
+             "Phase 4 metrics survive into summary",
+             lambda s: snap.summary.get(s), lambda pair: pair[1])):
+        check = add(check_id, title, "defect",
+                    "per ticker-field: every non-null Phase 4 metric in "
+                    "financials.metrics is non-null in the target file; "
+                    "a null target means a rebuild/regen wiped it")
+        for symbol in snap.symbols:
+            metrics = _metrics(snap.financials.get(symbol))
+            record = record_of(symbol)
+            if not isinstance(record, dict):
+                check.skip()
+                continue
+            for pair in _phase4:
+                if _num(metrics.get(pair[0])) is None:
+                    check.skip()
+                elif _num(record.get(key_of(pair))) is not None:
+                    check.ok()
+                else:
+                    check.bad(f"{symbol}: {pair[0]}={metrics.get(pair[0])} "
+                              f"in financials but null in target")
+
+    # Balance-sheet anchor staleness: latest annual equity year vs the
+    # TTM period. More than one FY behind means ROE/ROCE/debt-equity/
+    # book/net-debt/ROA mixed current flows with an old balance.
+    c = add("bs_anchor_staleness", "Equity anchor within 1 FY of period",
+            "defect", "per ticker: latest annual year with non-null "
+            "equity is the period_label FY or the year before")
+    for symbol in snap.symbols:
+        fin = snap.financials.get(symbol)
+        parsed = _parse_label(_metrics(fin).get("period_label"))
+        equity_years = [r["fy"] for r in _annual(fin)
+                        if isinstance(r, dict)
+                        and isinstance(r.get("fy"), int)
+                        and _num(r.get("equity")) is not None]
+        if not parsed or not equity_years:
+            c.skip()
+            continue
+        anchor = max(equity_years)
+        if anchor >= parsed[0] - 1:
+            c.ok()
+        else:
+            c.bad(f"{symbol}: equity anchor FY{anchor} vs period "
+                  f"{_metrics(fin).get('period_label')} "
+                  f"({parsed[0] - anchor} FY behind)",
+                  parsed[0] - anchor)
+
+    c = add("currency_presence", "Reporting currency stored", "defect",
+            "per ticker: financials.currency or metrics.currency is a "
+            "non-empty string; without it the profile cannot honestly "
+            "label statement units")
+    for symbol in snap.symbols:
+        fin = snap.financials.get(symbol)
+        if fin is None:
+            c.skip()
+            continue
+        currency = fin.get("currency") or _metrics(fin).get("currency")
+        if isinstance(currency, str) and currency.strip():
+            c.ok()
+        else:
+            c.bad(f"{symbol}: currency {currency!r}")
+
+    c = add("freshness_schema", "Fundamentals/summary build stamps",
+            "defect", "per ticker: fundamentals generatedAt/asOf and "
+            "summary generatedAt/asOf present and sane; without them "
+            "the screener can only show a file date")
+    for symbol in snap.symbols:
+        fund = snap.fundamentals.get(symbol)
+        entry = snap.summary.get(symbol)
+        if not isinstance(fund, dict) and not isinstance(entry, dict):
+            c.skip()
+            continue
+        fund_stamp = _num((fund or {}).get("generatedAt")) \
+            or _num((fund or {}).get("asOf"))
+        summary_stamp = _num((entry or {}).get("generatedAt")) \
+            or _num((entry or {}).get("asOf"))
+        if fund_stamp and fund_stamp >= 946684800 \
+                and summary_stamp and summary_stamp >= 946684800:
+            c.ok()
+        else:
+            c.bad(f"{symbol}: fundamentals stamp {fund_stamp!r}, "
+                  f"summary stamp {summary_stamp!r}")
+
+    c = add("negative_payments", "No negative dividends/capex/debt/revenue",
+            "defect", "per ticker: no annual or quarterly row carries "
+            "negative dividends, capex, debt or revenue (payments, "
+            "debt and revenue cannot be negative; a negative figure "
+            "is a concept/sign defect)")
+    for symbol in snap.symbols:
+        fin = snap.financials.get(symbol)
+        if fin is None:
+            c.skip()
+            continue
+        problems = []
+        for rows in (_annual(fin), _quarterly(fin)):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                period = row.get("fy") or row.get("label") or "?"
+                for key in ("dividends", "capex", "debt", "revenue"):
+                    value = _num(row.get(key))
+                    if value is not None and value < 0:
+                        problems.append(f"{period} {key} {value:,.0f}")
+        if problems:
+            c.bad(f"{symbol}: negative {'; '.join(problems[:3])}"
+                  f" ({len(problems)} row(s))", len(problems))
+        else:
+            c.ok()
+
+    c = add("duplicate_quarter_labels", "Quarter labels unique/ordered",
+            "defect", "per ticker: quarterly labels parse, are unique, "
+            "and strictly increase by (FY, quarter); duplicates or a "
+            "scrambled order break slice-based TTM windows")
+    for symbol in snap.symbols:
+        rows = _quarterly(snap.financials.get(symbol))
+        if not rows:
+            c.skip()
+            continue
+        parsed = [_parse_label(r.get("label")) for r in rows
+                  if isinstance(r, dict)]
+        if all(parsed) and parsed == sorted(parsed) \
+                and len(set(parsed)) == len(parsed):
+            c.ok()
+        else:
+            labels = [r.get("label") for r in rows if isinstance(r, dict)]
+            c.bad(f"{symbol}: labels {labels}")
+
     # --- Charts ------------------------------------------------------------
     c = add("chart_sanity", "10y chart timestamps/prices sane", "defect",
             "per ticker: >=2 points, timestamps strictly increasing within "

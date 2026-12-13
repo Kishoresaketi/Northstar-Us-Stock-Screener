@@ -68,7 +68,7 @@ const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
   'fmtDollars', 'fmtDays', 'fmtDate', 'cellNumber', 'filterStatementRows',
   'sortStatementRows', 'histValRows', 'earningsHistoryRows',
   'marginTrendCard', 'growthConsistencyCard', 'escapeHtml', 'table',
-  'emptyTable', 'applyStatementView', 'storeStatementTable', 'ttmFor',
+  'emptyTable', 'applyStatementView', 'storeStatementTable', 'currencyOf', 'currencyUnitLabel', 'parseQuarterLabel', 'consecutiveQuarters', 'ttmFor',
   'ttmCashflow', 'ttmRatios', 'halfYearly', 'halfYearlyRatios',
   'profitRowsFor', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
   'renderProfit', 'renderPeriodSection', 'renderBalance', 'renderCashflow',
@@ -263,7 +263,7 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=35', 'app.js lazy-loads profile.js?v=35 (Phase 12)');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=36', 'app.js lazy-loads profile.js?v=36 (Phase 12)');
 checkContains(indexHtml, 'profile.css?v=14', 'index.html loads profile.css?v=14');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');

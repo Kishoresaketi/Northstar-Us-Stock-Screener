@@ -90,6 +90,16 @@ let summaryLoaded = false;
 // The summary file's Last-Modified date. It is a FILE date, not a
 // filing date or a data-build timestamp, and every label says so.
 let summaryFileDate = '';
+// Newest per-entry generatedAt in the summary (the fundamentals
+// build stamp). Preferred over the file date: it is the data
+// vintage. Stored summaries without stamps fall back to the file
+// date, labelled as such.
+let summaryDataDate = '';
+function summaryVintageLabel() {
+  if (summaryDataDate) return `Summary data built ${summaryDataDate}`;
+  if (summaryFileDate) return `Summary file dated ${summaryFileDate} (file date, not a filing date)`;
+  return 'Summary date unknown';
+}
 async function loadSummary() {
   try {
     const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
@@ -97,6 +107,13 @@ async function loadSummary() {
     const lastModified = response.headers.get('last-modified');
     if (lastModified) summaryFileDate = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     const data = await response.json();
+    const stamps = Object.values(data)
+      .map(v => v && (v.generatedAt || v.asOf))
+      .filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
+    if (stamps.length) {
+      summaryDataDate = new Date(Math.max(...stamps) * 1000)
+        .toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    }
     let divYieldCount = 0;
     stocks.forEach(stock => {
       const raw = data[stock.ticker];
@@ -293,7 +310,7 @@ function renderBreadth() {
   el.innerHTML = `<span class="breadth-label">Breadth today</span>`
     + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up"></i><i class="breadth-flat"></i><i class="breadth-down"></i></span>`
     + `<span><b class="positive">${b.up} advancing</b> · <b class="negative">${b.down} declining</b> · ${b.flat} unchanged</span>`
-    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}${summaryFileDate ? `Summary file dated ${escapeHtml(summaryFileDate)}` : 'Summary file date unknown'} · ${b.total} companies</span>`;
+    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}${escapeHtml(summaryVintageLabel())} · ${b.total} companies</span>`;
   // Widths via CSSOM, not generated inline style attributes (Phase 11):
   // the CSP needs no 'unsafe-inline' for styles.
   const bar = el.querySelector('.breadth-bar');
@@ -2441,7 +2458,7 @@ function renderPortfolio() {
   table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Purchase date</th><th>Price</th><th>Market value</th><th>Allocation</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${escapeHtml(r.shares)}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
   if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
   const asOfEl = document.querySelector('#portfolioAsOf');
-  if (asOfEl) asOfEl.textContent = `${summaryFileDate ? `Summary file dated ${summaryFileDate} (file date, not a filing date) · ` : ''}delayed snapshot prices; may be stale.`;
+  if (asOfEl) asOfEl.textContent = `${summaryVintageLabel()} · delayed snapshot prices; may be stale.`;
   const riskEl = document.querySelector('#portfolioRisk');
   if (riskEl) {
     const risk = portfolioRisk(rows, totals);
@@ -2624,7 +2641,7 @@ function evaluateFundamentalAlertsNow() {
       byTicker[alert.ticker] = stocks.find(s => s.ticker === alert.ticker) || null;
     }
   }
-  const periodLabel = summaryFileDate ? `summary file dated ${summaryFileDate}` : 'latest stored summary';
+  const periodLabel = summaryVintageLabel().toLowerCase();
   const result = evaluateFundamentalAlerts(alerts, byTicker, periodLabel);
   wlUnevaluatedIds = new Set(result.unevaluated);
   if (!result.newlyTriggered.length) return;
@@ -2772,7 +2789,7 @@ function renderWatchlist(refreshQuotesToo) {
   }).join('')}</tbody>` : '';
   const noteEl = document.querySelector('#wlTableNote');
   if (noteEl) {
-    const parts = [`Fundamentals from the stored summary${summaryFileDate ? ` (summary file dated ${summaryFileDate}, a file date, not a filing date)` : ''}; prices are delayed. A dash means the value is not stored for that company, never an estimate. Metric changes compare the latest reported fiscal year with the prior one.`];
+    const parts = [`Fundamentals from the stored summary (${summaryVintageLabel().toLowerCase()}); prices are delayed. A dash means the value is not stored for that company, never an estimate. Metric changes compare the latest reported fiscal year with the prior one.`];
     if (list.tickers.length > WL_FETCH_CAP) parts.push(`Metric changes and performance cover the first ${WL_FETCH_CAP} of ${list.tickers.length} companies in this list.`);
     if (list.tickers.length > WL_QUOTE_REFRESH_CAP) parts.push(`Live quote refresh covers the first ${WL_QUOTE_REFRESH_CAP} of ${list.tickers.length} companies in this list.`);
     noteEl.textContent = parts.join(' ');
@@ -3024,7 +3041,7 @@ updateNotificationsBadge();
 // one and the queued call runs. A failed load resets so the next
 // click retries; scripts that already loaded are never re-inserted
 // (peer-compare.js declares consts, which cannot be redeclared).
-const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=35'];
+const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=36'];
 const profileScriptsLoaded = new Set();
 let profileScriptsPromise = null;
 function loadProfileScripts() {

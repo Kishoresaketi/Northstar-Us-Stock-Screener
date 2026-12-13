@@ -29,7 +29,8 @@ def facts_for(points_by_concept, shares=100):
                  "val": p["val"], "frame": p.get("frame", ""),
                  "filed": p.get("filed", "2025-01-01"), "accn": p.get("accn", "x")}
             units.append(q)
-        facts["facts"]["us-gaap"][concept] = {"units": {"USD": units}}
+        unit = "shares" if "Shares" in concept else "USD"
+        facts["facts"]["us-gaap"][concept] = {"units": {unit: units}}
     # Cover-page share count, recent enough to count as current.
     facts["facts"]["dei"] = {"EntityCommonStockSharesOutstanding": {
         "units": {"shares": [{"end": "2025-09-30", "val": shares,
@@ -86,23 +87,31 @@ def fixture():
         "StockholdersEquity": [k10("2024-12-31", 900), k10("2025-12-31", 1000)],
         "Debt": [k10("2024-12-31", 450), k10("2025-12-31", 500)],
         "PaymentsOfDividends": [k10("2024-12-31", 10), k10("2025-12-31", 12)],
+        # Cash-flow 10-Q points are YEAR-TO-DATE cumulative figures
+        # (no frame), as in real filings: FY2024 quarters are
+        # 60/65/65/70 (YTD 60/125/190, FY 260) and FY2025 quarters
+        # are 70/75/80/75 (YTD 70/145/225, FY 300). Framed 3-month
+        # points here previously masked the TTM FCF YTD bug.
         "NetCashProvidedByOperatingActivities": [
             k10("2024-12-31", 260), k10("2025-12-31", 300),
-            q10("2024-03-31", "Q1", 60, "CY2024Q1"),
-            q10("2024-06-30", "Q2", 65, "CY2024Q2"),
-            q10("2024-09-30", "Q3", 65, "CY2024Q3"),
-            q10("2025-03-31", "Q1", 70, "CY2025Q1"),
-            q10("2025-06-30", "Q2", 75, "CY2025Q2"),
-            q10("2025-09-30", "Q3", 80, "CY2025Q3"),
+            q10("2024-03-31", "Q1", 60, ""),
+            q10("2024-06-30", "Q2", 125, ""),
+            q10("2024-09-30", "Q3", 190, ""),
+            q10("2025-03-31", "Q1", 70, ""),
+            q10("2025-06-30", "Q2", 145, ""),
+            q10("2025-09-30", "Q3", 225, ""),
         ],
+        # Capex YTD likewise: FY2024 quarters 20/20/25/25 (YTD
+        # 20/40/65, FY 90); FY2025 quarters 20/25/25/30 (YTD
+        # 20/45/70, FY 100).
         "PaymentsToAcquirePropertyPlantAndEquipment": [
             k10("2024-12-31", 90), k10("2025-12-31", 100),
-            q10("2024-03-31", "Q1", 20, "CY2024Q1"),
-            q10("2024-06-30", "Q2", 20, "CY2024Q2"),
-            q10("2024-09-30", "Q3", 25, "CY2024Q3"),
-            q10("2025-03-31", "Q1", 20, "CY2025Q1"),
-            q10("2025-06-30", "Q2", 25, "CY2025Q2"),
-            q10("2025-09-30", "Q3", 25, "CY2025Q3"),
+            q10("2024-03-31", "Q1", 20, ""),
+            q10("2024-06-30", "Q2", 40, ""),
+            q10("2024-09-30", "Q3", 65, ""),
+            q10("2025-03-31", "Q1", 20, ""),
+            q10("2025-06-30", "Q2", 45, ""),
+            q10("2025-09-30", "Q3", 70, ""),
         ],
         "CashAndCashEquivalentsAtCarryingValue": [k10("2024-12-31", 150), k10("2025-12-31", 200)],
         # Phase 2 ratios: balance-sheet stocks, TTM cost/interest, and the
@@ -381,7 +390,7 @@ class TestMetricsFormulas(unittest.TestCase):
 
     def test_phase4_share_dilution_growth(self):
         f = fixture()
-        wsh = f["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"]["units"]["USD"]
+        wsh = f["facts"]["us-gaap"]["WeightedAverageNumberOfSharesOutstandingBasic"]["units"]["shares"]
         for p in wsh:
             if p["end"] == "2020-12-31":
                 p["val"] = 80

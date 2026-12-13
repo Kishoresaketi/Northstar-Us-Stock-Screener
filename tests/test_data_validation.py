@@ -70,9 +70,16 @@ def clean_financials(symbol):
     return {
         "symbol": symbol, "name": "Clean Co", "price": 100.0,
         "metrics": {"period_label": "Q4 FY2026", "current_ratio": 2.0,
-                    "quick_ratio": 1.6, "fcf_ttm": 200_000_000},
+                    "quick_ratio": 1.6, "fcf_ttm": 200_000_000,
+                    "currency": "USD", "fcf_margin": 0.2, "roic": 0.1,
+                    "cash_conversion_ttm": 1.67, "net_debt_ebitda": 1.25,
+                    "ev_ebitda": 42.9, "ebitda_ttm": 240_000_000,
+                    "sbc_pct_revenue": 0.01, "shares_growth_1y": 0.0,
+                    "shares_cagr_3y": 0.0},
         "annual": annual, "quarterly": quarterly, "ratios": ratios,
-        "asOf": ASOF_TS, "source": "SEC EDGAR company facts + Yahoo Finance price",
+        "currency": "USD",
+        "asOf": ASOF_TS, "generatedAt": ASOF_TS,
+        "source": "SEC EDGAR company facts + Yahoo Finance price",
     }
 
 
@@ -84,7 +91,12 @@ def clean_fundamentals(symbol):
         "fcf_ttm": 200_000_000, "pfcf": 50.0, "fcf_yield": 0.02,
         "eps_ttm": 1.5, "pe": 100.0 / 1.5,
         "current_ratio": 2.0, "quick_ratio": 1.6,
-        "period_label": "Q4 FY2026",
+        "period_label": "Q4 FY2026", "currency": "USD",
+        "generatedAt": ASOF_TS, "asOf": ASOF_TS,
+        "fcf_margin": 0.2, "roic": 0.1, "cash_conversion_ttm": 1.67,
+        "net_debt_ebitda": 1.25, "ev_ebitda": 42.9,
+        "ebitda_ttm": 240_000_000, "sbc_pct_revenue": 0.01,
+        "shares_growth_1y": 0.0, "shares_cagr_3y": 0.0,
     }
 
 
@@ -109,6 +121,16 @@ def write_snapshot(root, tickers):
                 "ps": fund["ps"], "fcfTtm": fund["fcf_ttm"],
                 "pfcf": fund["pfcf"], "fcfYield": fund["fcf_yield"],
                 "epsTtm": fund["eps_ttm"], "pe": fund["pe"],
+                "generatedAt": fund.get("generatedAt"),
+                "currency": fund.get("currency"),
+                "fcfMargin": fund.get("fcf_margin"), "roic": fund.get("roic"),
+                "cashConversion": fund.get("cash_conversion_ttm"),
+                "netDebtEbitda": fund.get("net_debt_ebitda"),
+                "evEbitda": fund.get("ev_ebitda"),
+                "ebitdaTtm": fund.get("ebitda_ttm"),
+                "sbcPctRevenue": fund.get("sbc_pct_revenue"),
+                "sharesGrowth1y": fund.get("shares_growth_1y"),
+                "sharesCagr3y": fund.get("shares_cagr_3y"),
             }
         with open(os.path.join(root, "quotes", stem + ".json"), "w") as fh:
             json.dump({"symbol": symbol, "price": 100.0,

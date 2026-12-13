@@ -31,7 +31,8 @@ def facts_for(points_by_concept):
                  "val": p["val"], "frame": p.get("frame", ""),
                  "filed": p.get("filed", "2025-01-01"), "accn": p.get("accn", "x")}
             units.append(q)
-        facts["facts"]["us-gaap"][concept] = {"units": {"USD": units}}
+        unit = "shares" if "Shares" in concept else "USD"
+        facts["facts"]["us-gaap"][concept] = {"units": {unit: units}}
     return facts
 
 
@@ -206,8 +207,10 @@ class TestDebtSeries(unittest.TestCase):
         self.assertEqual(out.get((2025, "Q1")), 500)
 
     def test_components_summed_when_no_debt_concept(self):
-        f = facts_for({"LongTermDebt": [q10("2024-12-28", "Q1", 400),
-                                        k10("2025-09-27", 450)],
+        f = facts_for({"LongTermDebt": [q10("2024-12-28", "Q1", 300),
+                                        k10("2025-09-27", 350)],
+                       "LongTermDebtCurrent": [q10("2024-12-28", "Q1", 100),
+                                               k10("2025-09-27", 100)],
                        "ShortTermBorrowings": [q10("2024-12-28", "Q1", 100),
                                                k10("2025-09-27", 150)]})
         out = edgar._quarterly_debt_series(f, {2025: 600})

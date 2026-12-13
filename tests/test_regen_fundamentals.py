@@ -41,7 +41,10 @@ class ComputeMetricsTest(unittest.TestCase):
 
     def test_nvda_cagrs(self):
         self.assertAlmostEqual(self.metrics["rev_cagr_3y"], 1.0005, places=3)
-        self.assertAlmostEqual(self.metrics["eps_cagr_3y"], 0.4123, places=3)
+        # Stored EPS is net income / cover-page shares, unadjusted
+        # across NVDA's 2024 10-for-1 split, so the 3Y EPS CAGR from
+        # stored rows is unknown rather than a split artefact.
+        self.assertIsNone(self.metrics["eps_cagr_3y"])
 
     def test_nvda_interest_coverage(self):
         self.assertAlmostEqual(self.metrics["interest_coverage"], 426.7, places=1)

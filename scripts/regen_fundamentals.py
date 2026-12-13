@@ -178,24 +178,40 @@ def _latest_quarter_fy(quarters):
     return max(p[0] for p in parsed) if parsed else None
 
 
-def compute_metrics(financials, old_fundamentals, price, change_percent):
+def compute_metrics(financials, old_fundamentals, price, change_percent,
+                    generated_at=None):
     """All metrics() fields from on-disk statements + a price.
 
     `financials` is the parsed data/financials/{symbol}.json,
     `old_fundamentals` the parsed data/fundamentals/{symbol}.json
     (its cap/price recover the share count), `price` the current
-    price. Returns the metrics dict in the get_fundamentals shape.
+    price. Returns the metrics dict in the get_fundamentals shape,
+    including the Phase 4 block (fcf_margin, roic,
+    cash_conversion_ttm, net_debt_ebitda, ev_ebitda, ebitda_ttm,
+    sbc_pct_revenue, shares_growth_1y, shares_cagr_3y/5y) computed
+    from the stored statements -- omitting it previously wiped those
+    fields from every regenerated fundamentals file and summary.
+    Missing inputs stay None. Share dilution uses weighted shares
+    recovered as net_income/eps per year (the metrics() basis);
+    ROIC/SBC use the latest annual year with every input.
     """
     symbol = financials.get("symbol") or old_fundamentals.get("symbol")
     name = old_fundamentals.get("name") or financials.get("name")
     annual = financials.get("annual") or []
     quarters = _dedupe_quarters(financials.get("quarterly") or [])
+    fin_metrics = financials.get("metrics") or {}
+    currency = financials.get("currency") or fin_metrics.get("currency")
+    data_notes = list(fin_metrics.get("data_notes") or [])
 
     old_cap = old_fundamentals.get("cap")
     old_price = old_fundamentals.get("price")
     shares = (old_cap / old_price) if old_cap and old_price else None
+    if shares is None:
+        shares = fin_metrics.get("shares_outstanding")
 
-    # Trailing windows from the quarterly statements.
+    # Trailing windows from the quarterly statements. _ttm_strict
+    # anchors on the last quarter, so every TTM below describes the
+    # same window or is None.
     ttm_revenue = _ttm_strict(quarters, "revenue")
     ttm_income = _ttm_strict(quarters, "net_income")
     ttm_ebit = _ttm_strict(quarters, "operating_income")
@@ -205,89 +221,182 @@ def compute_metrics(financials, old_fundamentals, price, change_percent):
     ttm_cfo = _ttm_strict(quarters, "cfo")
     ttm_capex = _ttm_strict(quarters, "capex")
     ttm_interest = _ttm_strict(quarters, "interest")
+    ttm_depr = _ttm_strict(quarters, "depreciation")
     fcf_ttm = (ttm_cfo - ttm_capex) if ttm_cfo is not None and ttm_capex is not None else None
     prior_ttm_cfo = _prior_ttm_strict(quarters, "cfo")
     prior_ttm_capex = _prior_ttm_strict(quarters, "capex")
     prior_fcf = (prior_ttm_cfo - prior_ttm_capex) if prior_ttm_cfo is not None and prior_ttm_capex is not None else None
     last_label = parse_label(quarters[-1].get("label")) if quarters else None
     period_label = f"Q{last_label[1]} FY{last_label[0]}" if last_label else None
+    period_fy = last_label[0] if last_label else None
 
-    # Annual maps; the latest balance-sheet year anchors equity/debt/cash.
+    # Annual maps; balance-derived metrics anchor to the latest year
+    # with all inputs and go unknown when that anchor is more than
+    # one fiscal year behind the TTM period (same gate as metrics()).
     equity = _annual_map(annual, "equity")
     debt = _annual_map(annual, "debt")
     cash = _annual_map(annual, "cash")
     assets = _annual_map(annual, "assets")
-    latest_year = max(equity) if equity else None
-    latest_equity = equity.get(latest_year) if latest_year else None
-    latest_debt = debt.get(latest_year) if latest_year else None
-    latest_cash = cash.get(latest_year) if latest_year else None
-    latest_assets = assets.get(latest_year) if latest_year else None
-    # Liquidity ratios use the latest quarterly balance sheet that
-    # reports both current assets and current liabilities (inventory
-    # from the same quarter) — the Phase 11 aligned basis, identical
-    # to lib/edgar.metrics() (_liquidity_ratios). Before alignment
-    # metrics() used the latest annual balance sheet and the two
-    # disagreed on 379/422 stored tickers.
+
+    def _anchored(year):
+        return year is not None and (period_fy is None
+                                     or year >= period_fy - 1)
+
+    def _common(*maps):
+        if any(not m for m in maps):
+            return None
+        common = set(maps[0])
+        for m in maps[1:]:
+            common &= set(m)
+        return max(common) if common else None
+
+    equity_year = max(equity) if equity else None
+    if equity_year is not None and not _anchored(equity_year):
+        data_notes.append(
+            f"The latest reported equity balance is from FY{equity_year}, "
+            "more than one fiscal year behind the trailing period, so "
+            "balance-sheet-derived metrics are shown as unknown rather "
+            "than computed from a stale balance sheet.")
+    latest_equity = equity.get(equity_year) if _anchored(equity_year) else None
+    de_year = _common(debt, equity)
+    latest_debt = debt.get(de_year) if _anchored(de_year) else None
+    de_equity = equity.get(de_year) if _anchored(de_year) else None
+    nd_year = _common(debt, cash)
+    net_debt = (debt[nd_year] - cash[nd_year]) if _anchored(nd_year) else None
+    assets_year = max(assets) if assets else None
+    latest_assets = assets.get(assets_year) if _anchored(assets_year) else None
+    # Liquidity: latest quarterly balance sheet reporting both CA and
+    # CL (inventory same quarter), gated on staleness vs the period.
     latest_ca = latest_inv = latest_cl = None
+    liq_fy = None
     for q in reversed(quarters):
         if q.get("curr_assets") is not None and q.get("curr_liab") is not None:
             latest_ca = q.get("curr_assets")
             latest_inv = q.get("inventory")
             latest_cl = q.get("curr_liab")
+            parsed = parse_label(q.get("label"))
+            liq_fy = parsed[0] if parsed else None
             break
-    net_debt = (latest_debt - latest_cash) if latest_debt is not None and latest_cash is not None else None
+    if liq_fy is not None and period_fy is not None and liq_fy < period_fy - 1:
+        latest_ca = latest_inv = latest_cl = None
 
-    # Growth CAGRs from the annual series (EPS straight from the
-    # statements' per-year EPS, which is income over weighted shares).
     rev_annual = _annual_map(annual, "revenue")
     eps_annual = _annual_map(annual, "eps")
     rev_cagr_3y = _cagr(rev_annual, 3)
     rev_cagr_5y = _cagr(rev_annual, 5)
-    eps_cagr_3y = _cagr(eps_annual, 3)
-    eps_cagr_5y = _cagr(eps_annual, 5)
-    fcf_growth = ((fcf_ttm / prior_fcf) - 1) if fcf_ttm is not None and prior_fcf and prior_fcf > 0 else None
+    # EPS/share CAGRs from stored rows cross stock splits unadjusted
+    # (cover-page shares jump 10x at NVDA's 2024 split), so a window
+    # containing a >40% share-count jump is unknown, not dilution.
+    _share_series = _annual_map(annual, "shares")
+
+    def _split_guarded_cagr(series, years_back):
+        if not series:
+            return None
+        latest = max(series)
+        for fy in range(latest - years_back + 1, latest + 1):
+            a, b = _share_series.get(fy - 1), _share_series.get(fy)
+            if a and b and (b / a > 1.4 or b / a < 1 / 1.4):
+                return None
+        return _cagr(series, years_back)
+
+    eps_cagr_3y = _split_guarded_cagr(eps_annual, 3)
+    eps_cagr_5y = _split_guarded_cagr(eps_annual, 5)
+    fcf_growth = ((fcf_ttm / prior_fcf) - 1) if fcf_ttm is not None and prior_fcf is not None and prior_fcf > 0 else None
 
     # Dividends: copied from the financials file's build-time metrics
-    # (computed with the real freshness check); yield vs the fresh price.
-    fin_metrics = financials.get("metrics") or {}
+    # (computed with the real freshness check); yield vs fresh price.
+    # Negative DPS is a defect, never a negative yield.
     dps = fin_metrics.get("dividend_per_share")
-    dividend_yield = (dps / price) if dps and price else None
+    if dps is not None and dps < 0:
+        dps = None
+        data_notes.append(
+            "The stored dividend per share is negative, which cannot "
+            "be a payment, so dividend yield is shown as unknown.")
+    dividend_yield = (dps / price) if dps is not None and price else None
 
-    eps_ttm = (ttm_income / shares) if ttm_income and shares else None
-    pe = (price / eps_ttm) if price and eps_ttm and eps_ttm > 0 else None
-    eps_growth = ((ttm_income / prior_ttm_income) - 1) if ttm_income and prior_ttm_income else None
-    peg = (pe / (eps_growth * 100)) if pe is not None and eps_growth and eps_growth > 0 else None
+    eps_ttm = (ttm_income / shares) if ttm_income is not None and shares else None
+    pe = (price / eps_ttm) if price and eps_ttm is not None and eps_ttm > 0 else None
+    eps_growth = ((ttm_income / prior_ttm_income) - 1) if ttm_income is not None and prior_ttm_income else None
+    peg = (pe / (eps_growth * 100)) if pe is not None and eps_growth is not None and eps_growth > 0 else None
 
     cap = (price * shares) if price and shares else None
     ev = (cap + net_debt) if cap is not None and net_debt is not None else None
     price_sales = (cap / ttm_revenue) if cap is not None and ttm_revenue else None
-    price_fcf = (cap / fcf_ttm) if cap is not None and fcf_ttm and fcf_ttm > 0 else None
+    price_fcf = (cap / fcf_ttm) if cap is not None and fcf_ttm is not None and fcf_ttm > 0 else None
     fcf_yield = (fcf_ttm / cap) if fcf_ttm is not None and cap else None
     gross_margin = ((ttm_revenue - ttm_cogs) / ttm_revenue) if ttm_revenue and ttm_cogs is not None else None
     op_margin = (ttm_ebit / ttm_revenue) if ttm_ebit is not None and ttm_revenue else None
     net_margin = (ttm_income / ttm_revenue) if ttm_income is not None and ttm_revenue else None
-    roa = (ttm_income / latest_assets) if ttm_income and latest_assets else None
+    roa = (ttm_income / latest_assets) if ttm_income is not None and latest_assets else None
     quick_ratio = ((latest_ca - latest_inv) / latest_cl) if latest_ca is not None and latest_inv is not None and latest_cl else None
     current_ratio = (latest_ca / latest_cl) if latest_ca is not None and latest_cl else None
-    interest_coverage = (ttm_ebit / ttm_interest) if ttm_ebit is not None and ttm_interest and ttm_interest > 0 else None
+    interest_coverage = (ttm_ebit / ttm_interest) if ttm_ebit is not None and ttm_interest is not None and ttm_interest > 0 else None
 
-    roe = (ttm_income / latest_equity) if ttm_income and latest_equity else None
-    roce = (ttm_ebit / (latest_equity + latest_debt)) if ttm_ebit and latest_equity and latest_debt is not None else None
-    growth = ((ttm_revenue / prior_ttm_revenue) - 1) if ttm_revenue and prior_ttm_revenue else None
-    debt_equity = (latest_debt / latest_equity) if latest_debt is not None and latest_equity else None
-    book_value = (latest_equity / shares) if latest_equity and shares else None
+    roe = (ttm_income / latest_equity) if ttm_income is not None and latest_equity else None
+    roce = (ttm_ebit / (de_equity + latest_debt)
+            if ttm_ebit is not None and de_equity and latest_debt is not None
+            and (de_equity + latest_debt) != 0 else None)
+    growth = ((ttm_revenue / prior_ttm_revenue) - 1) if ttm_revenue is not None and prior_ttm_revenue else None
+    debt_equity = (latest_debt / de_equity) if latest_debt is not None and de_equity else None
+    book_value = (latest_equity / shares) if latest_equity is not None and shares else None
+
+    # Phase 4 block, from stored statements (parity with metrics()).
+    fcf_margin = (fcf_ttm / ttm_revenue) if fcf_ttm is not None and ttm_revenue else None
+    cash_conversion_ttm = (ttm_cfo / ttm_income
+                           if ttm_cfo is not None and ttm_income is not None
+                           and ttm_income > 0 else None)
+    ebitda_ttm = ((ttm_ebit + ttm_depr)
+                  if ttm_ebit is not None and ttm_depr is not None else None)
+    net_debt_ebitda = (net_debt / ebitda_ttm
+                       if net_debt is not None and ebitda_ttm is not None
+                       and ebitda_ttm > 0 else None)
+    ev_ebitda = (ev / ebitda_ttm
+                 if ev is not None and ebitda_ttm is not None
+                 and ebitda_ttm > 0 else None)
+    op_annual = _annual_map(annual, "operating_income")
+    pbt_annual = _annual_map(annual, "pbt")
+    tax_annual = _annual_map(annual, "tax")
+    roic_year = _common(op_annual, pbt_annual, tax_annual, equity, debt)
+    roic = (edgar._roic(op_annual[roic_year], pbt_annual[roic_year],
+                        tax_annual[roic_year], equity[roic_year],
+                        debt[roic_year])
+            if roic_year is not None and _anchored(roic_year) else None)
+    sbc_annual = _annual_map(annual, "sbc")
+    sbc_year = _common(sbc_annual, rev_annual)
+    sbc_pct_revenue = (sbc_annual[sbc_year] / rev_annual[sbc_year]
+                       if sbc_year is not None and rev_annual[sbc_year]
+                       else None)
+    # Weighted shares recovered as net income / EPS (annual EPS is
+    # net income over cover shares in stored files, so this recovers
+    # that share series; the dilution trend is what matters here).
+    wshares = {}
+    for row in annual:
+        fy, ni, eps = row.get("fy"), row.get("net_income"), row.get("eps")
+        if fy is not None and ni is not None and eps:
+            wshares[fy] = ni / eps
+    if not wshares:
+        wshares = _annual_map(annual, "shares")
+    shares_growth_1y = _split_guarded_cagr(wshares, 1)
+    shares_cagr_3y = _split_guarded_cagr(wshares, 3)
+    shares_cagr_5y = _split_guarded_cagr(wshares, 5)
 
     if pe is not None and pe < 0.1:
-        # Same guard as metrics(): the share count and the price do not
-        # belong to the same share class, so share-derived figures are
-        # not credible and render as unknown.
+        # Same guard as metrics(): share-derived figures unknown.
         cap = pe = eps_ttm = book_value = None
-        ev = price_sales = price_fcf = fcf_yield = peg = None
+        ev = price_sales = price_fcf = fcf_yield = peg = ev_ebitda = None
+        dps = dividend_yield = None
+        shares = None
 
+    stamp = generated_at if generated_at is not None else int(time.time())
     return {
         "symbol": (symbol or "").upper(),
         "name": name,
         "price": price,
+        "currency": currency,
+        "balance_sheet_fy": equity_year,
+        "data_notes": data_notes,
+        "generatedAt": stamp,
+        "asOf": stamp,
         "cap": cap,
         "pe": pe,
         "eps_ttm": eps_ttm,
@@ -320,6 +429,16 @@ def compute_metrics(financials, old_fundamentals, price, change_percent):
         "eps_cagr_3y": eps_cagr_3y,
         "eps_cagr_5y": eps_cagr_5y,
         "fcf_growth": fcf_growth,
+        "fcf_margin": fcf_margin,
+        "cash_conversion_ttm": cash_conversion_ttm,
+        "ebitda_ttm": ebitda_ttm,
+        "net_debt_ebitda": net_debt_ebitda,
+        "ev_ebitda": ev_ebitda,
+        "roic": roic,
+        "sbc_pct_revenue": sbc_pct_revenue,
+        "shares_growth_1y": shares_growth_1y,
+        "shares_cagr_3y": shares_cagr_3y,
+        "shares_cagr_5y": shares_cagr_5y,
         "changePercent": change_percent,
     }
 
@@ -393,7 +512,12 @@ def main():
                   "gross_margin", "op_margin", "net_margin", "quick_ratio",
                   "current_ratio", "interest_coverage", "rev_cagr_3y",
                   "rev_cagr_5y", "eps_cagr_3y", "eps_cagr_5y", "fcf_growth",
-                  "fcf_ttm", "net_debt")
+                  "fcf_ttm", "net_debt",
+                  # Phase 4: regen parity, so a regen no longer wipes
+                  # these from fundamentals/summary.
+                  "fcf_margin", "roic", "cash_conversion_ttm",
+                  "net_debt_ebitda", "ev_ebitda", "ebitda_ttm",
+                  "sbc_pct_revenue", "shares_growth_1y", "shares_cagr_3y")
     coverage = {f: 0 for f in new_fields}
     drift_warnings = []
     missing_financials = []
@@ -434,6 +558,7 @@ def main():
             try:
                 new = edgar.metrics(symbol, price)
                 new["changePercent"] = change
+                new["generatedAt"] = new["asOf"] = int(time.time())
                 live_refreshed.append(symbol)
             except Exception as exc:
                 live_failed.append(f"{symbol} ({type(exc).__name__})")

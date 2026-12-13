@@ -17,14 +17,52 @@ files, the `data/fundamentals-summary.json` screener table, and the live
   windows (`_ttm_strict`). A gap quarter makes the TTM figure `None`,
   never a sum spanning five quarters. The prior TTM is the 4-quarter sum
   ending one year before the latest quarter (`_prior_ttm_strict`).
+  Combined ratios (margins, coverage, FCF margin, cash conversion,
+  EBITDA) additionally require both windows to end at the same quarter.
+- **Cash-flow TTM figures are YTD-differenced.** 10-Q cash-flow
+  statements report year-to-date CFO/capex/depreciation/dividends,
+  never 3-month figures, so each quarter is the difference from the
+  prior YTD point in the same fiscal year
+  (`_quarterly_flow_ytd_series`, the basis `statements()` uses).
+  `metrics()` previously built CFO/capex quarters from framed/
+  smallest-magnitude points and summed YTD values as quarters; the
+  audit found `fcf_ttm` disagreed with the stored-quarter sum for
+  305/377 checkable tickers. Income-statement lines (revenue, income,
+  EBIT, COGS, interest) do carry 3-month 10-Q figures and keep the
+  framed quarterly series. SBC, tax and PBT enter only as annual
+  figures (ROIC/SBC), so no YTD window applies to them.
 - **Annual figures**: one 10-K point per fiscal year (`_annual_concept`).
-  Balance-sheet items (equity, debt, cash, assets, current items) use
-  the latest annual year; flows (revenue, income) use the latest year
-  available.
+  Flows (revenue, income) use the latest year available.
+- **Balance-sheet anchor.** Each balance-derived metric (ROE, ROCE,
+  debt/equity, book value, net debt, ROA, ROIC) anchors to the latest
+  fiscal year reporting all its inputs, and is `None` when that anchor
+  is more than one fiscal year behind the TTM period end, with a
+  `data_notes` entry naming the anchor year (`balance_sheet_fy` is
+  returned alongside). Equity is attributable `StockholdersEquity`
+  when current, falling back to the NCI-inclusive
+  `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest`
+  when the attributable tag goes stale (UNH/PNR: attributable stops
+  FY2014). Liquidity anchors to the latest quarterly balance sheet
+  and is gated the same way.
+- **Units and currency.** EDGAR points are read through a per-concept
+  unit allowlist: money concepts read `USD` points only, share-count
+  concepts read `shares` only; `EUR`/`CNY`/`USD/shares` points never
+  merge into a USD series. `currency` is `"USD"` when core statement
+  concepts carry USD points, else `None` and money figures are
+  unknown rather than mislabelled. Statement tables label units from
+  the stored `currency` field, with an honest "currency not stored"
+  fallback for older builds.
+- **Debt aggregation.** The `Debt` concept wins when present. Else
+  the comprehensive `LongTermDebtAndCapitalLeaseObligations` (which
+  already includes long-term debt) plus short-term borrowings; else
+  long-term + current + short-term. Components are never all summed
+  (that double-counts), a missing current portion makes total debt
+  unknown (not zero), and a negative component voids the total.
 - **FCF (TTM)**: TTM operating cash flow minus TTM capex (capex is a
-  positive payment, so FCF = CFO − capex).
-- **Net debt**: latest debt minus latest cash (both from the latest
-  annual balance sheet).
+  positive payment, so FCF = CFO − capex), both YTD-differenced
+  windows ending at the same quarter.
+- **Net debt**: debt minus cash from the latest annual year reporting
+  both, subject to the balance-sheet anchor gate.
 - **EBITDA (TTM)**: TTM operating income plus TTM depreciation. Both
   series must be complete strict TTM windows ending at the same quarter;
   a gap quarter or mismatched ends makes EBITDA `None`. Depreciation
@@ -66,12 +104,22 @@ year's reported filings.
 
 | Multiple | Formula (per fiscal year) | Unknown when |
 |---|---|---|
-| P/E | year-end close / reported diluted EPS | EPS ≤ 0 or missing |
+| P/E | year-end close / EPS (net income / shares) | EPS ≤ 0 or missing; split-suspect year (below) |
 | Price / sales | year-end close / (revenue / shares) | revenue or shares missing, or revenue per share ≤ 0 |
 | Price / book | year-end close / (equity / shares) | equity or shares missing, or book value per share ≤ 0 |
 | EV / EBITDA | (close × shares + debt − cash) / (operating income + depreciation) | close, shares, debt or cash missing; EBITDA ≤ 0 or missing |
 | Price / FCF | year-end close / (FCF / shares) | close, FCF or shares missing; FCF per share ≤ 0 |
 
+- **EPS is net income / shares, not reported diluted EPS.** Annual
+  EPS divides net income by cover-page shares; quarterly EPS divides
+  by the latest share count. The UI labels it "EPS (net income /
+  shares)" everywhere. True diluted weighted-average EPS from EDGAR
+  concepts is deferred (see phase11 notes).
+- **Split/unit guard.** Chart closes are split-adjusted while EPS
+  and share counts are as reported that year, so a year with a >40%
+  share-count jump into or out of it (split-shaped), or |EPS| > 1000,
+  shows a dash for every per-share multiple (P/E, P/S, P/B, EV/EBITDA,
+  P/FCF) instead of a false multiple. The close itself still shows.
 - **Valuation percentile**: the current multiple (live price, TTM
   figures from `metrics()`) ranked against its own year-end values.
   Midrank percentile: 100 × (below + 0.5 × equal) / n, rounded to a
@@ -195,8 +243,8 @@ marks it as the user's own assumption.
 
 | Metric | Key | Formula | Unknown when |
 |---|---|---|---|
-| Dividend / share | `dividend_per_share` | latest full-year dividends / shares (dividends year must be within 2 years) | dividends or shares missing, or dividends stale |
-| Dividend yield | `dividend_yield` | dividend per share / price | dividend per share or price missing |
+| Dividend / share | `dividend_per_share` | latest full-year dividends / shares (dividends year must be within 2 years) | dividends or shares missing, dividends stale, or dividends negative (a payment cannot be negative; CCI shape) |
+| Dividend yield | `dividend_yield` | dividend per share / price | dividend per share or price missing (a reported zero dividend gives a 0% yield, not unknown) |
 | Cash conversion (TTM) | `cash_conversion_ttm` | TTM operating cash flow / TTM net income | either TTM missing, or TTM income ≤ 0 (the ratio has no meaning on a loss year) |
 | EBITDA (TTM) | `ebitda_ttm` | TTM operating income + TTM depreciation, both windows ending at the same quarter | either TTM missing, or the windows end at different quarters |
 | SBC / revenue | `sbc_pct_revenue` | latest annual SBC expense / latest annual revenue, both from the same latest year that has SBC and revenue | SBC or revenue missing |
@@ -220,8 +268,28 @@ marks it as the user's own assumption.
   before a spin-off) and a revenue figure with the wrong-concept shape
   (COGS over 10x revenue while revenue is under 1% of assets) become
   unknown (dash), not a multiplied guess.
-- **Never zero for missing.** A missing input makes the metric `None`,
-  shown as a dash. Nothing is silently replaced with zero.
+- **Never zero for missing; zero is a real figure.** A missing input
+  makes the metric `None`, shown as a dash. A reported zero (zero TTM
+  income, zero dividends, zero equity in book value) computes as zero
+  where the denominator allows, never as unknown.
+- **Freshness schema.** Financials carry `asOf`/`generatedAt` stamped
+  when statements+metrics were built (rebuilds restamp, never preserve
+  the old date); fundamentals and summary rows carry
+  `generatedAt`/`asOf` plus `currency` and `periodLabel`. The summary
+  builder recomputes price-derived figures (cap, P/E, EV, P/S, P/FCF,
+  FCF yield, EV/EBITDA, dividend yield, PEG scaled by P/E) from the
+  freshest quote price, or nulls them when an input is missing, so
+  fast-mode prices never sit beside stale caps. The screener labels
+  the summary by its data build stamp, falling back to the file date
+  labelled as a file date.
+- **Regen parity.** `scripts/regen_fundamentals.py` computes the full
+  `metrics()` shape from stored statements, including the Phase 4
+  block; a shape-parity test pins regen keys against `metrics()` keys
+  so a regen can never wipe a field again. EPS/share CAGRs from stored
+  rows are unknown across a >40% share jump (unadjusted split).
+- **Peer vintage.** Live peers and build-time static peers are
+  labelled (`vintage`, `peer_vintage_mixed`); the UI states the mix
+  instead of implying one snapshot.
 - **Negative earnings.** EPS is reported (negative is a real number);
   P/E is `None` for EPS ≤ 0, never negative.
 - **Restatements.** The latest filing wins per year-end; quarterly

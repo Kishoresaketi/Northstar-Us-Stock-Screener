@@ -31,7 +31,8 @@ def facts_for(points_by_concept, dei_shares=None):
                  "val": p["val"], "frame": p.get("frame", ""),
                  "filed": p.get("filed", "2025-01-01"), "accn": p.get("accn", "x")}
             units.append(q)
-        facts["facts"]["us-gaap"][concept] = {"units": {"USD": units}}
+        unit = "shares" if "Shares" in concept else "USD"
+        facts["facts"]["us-gaap"][concept] = {"units": {unit: units}}
     if dei_shares is not None:
         facts["facts"]["dei"] = {"EntityCommonStockSharesOutstanding": {
             "units": {"shares": [

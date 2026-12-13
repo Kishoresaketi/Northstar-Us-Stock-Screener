@@ -224,3 +224,130 @@ tickers. Uncheckable = an input is missing, so the check cannot judge
 - Live-preview check of the new freshness labels is owed after push
   (no real-browser check was possible locally; DOM-stub smoke only).
 - NS-09 (historical secret scan) was not run, per instructions.
+
+## Audit follow-up (2026-12-13)
+
+A read-only audit after the first Phase 11 push found major defects
+the first pass missed. Code fixes landed in this follow-up; stored
+data was NOT edited, so stored figures stay wrong until the first
+full rebuild and the validator flags them. NS-09 was not run.
+
+### New validator checks, counts on stored data (517 symbols, ref 2026-12-06)
+
+| check | severity | pass | fail | uncheckable |
+|---|---|---:|---:|---:|
+| `fin_fcf_ttm_vs_quarters` | defect | 72 | 305 | 140 |
+| `phase4_fundamentals_coverage` | defect | 0 | 3400 | 1253 |
+| `phase4_summary_coverage` | defect | 0 | 3400 | 1253 |
+| `bs_anchor_staleness` | defect | 475 | 22 | 20 |
+| `currency_presence` | defect | 0 | 517 | 0 |
+| `freshness_schema` | defect | 0 | 517 | 0 |
+| `negative_payments` | defect | 508 | 9 | 0 |
+| `duplicate_quarter_labels` | defect | 496 | 3 | 18 |
+
+Phase 4 coverage counts ticker-fields (9 fields x 517), hence the
+large fail counts: every non-null Phase 4 figure in
+financials.metrics (3,400 of them) is null in fundamentals and in
+the summary. Total defect failures rise from 246 to 8,419 almost
+entirely from these new checks (6,800 Phase 4 ticker-fields, 517
+currency, 517 freshness, 305 FCF TTM); diagnostics unchanged at
+4,881. Worst offenders: SOLV/BA/CBOE on FCF TTM (YTD contamination),
+PNR/UNH equity anchor FY2014 vs Q3 FY2026, CCI negative
+dividends/capex, FDX/FDXF/FERG duplicate/scrambled quarter labels.
+
+### Fixes
+
+1. **TTM FCF YTD contamination.** `metrics()` built CFO/capex
+   quarters from framed/smallest-magnitude points, summing
+   year-to-date cash-flow figures as quarters. CFO/capex (and
+   depreciation, already correct) now use YTD differencing
+   (`_quarterly_flow_ytd_series`, the `statements()` basis), strict
+   consecutive windows ending at the same quarter; margins, cash
+   conversion, coverage and EBITDA require aligned window ends.
+   Interest/COGS/revenue/income/EBIT are income-statement lines with
+   real 3-month 10-Q figures and keep the framed series; SBC/tax/PBT
+   are annual-only inputs. The metrics test fixture now carries
+   realistic YTD cash-flow points (framed points masked the bug),
+   with Q2-latest and Q3-latest TTM-equals-quarter-sum tests.
+   P/FCF, FCF yield/margin/growth are fixed by construction.
+2. **Phase 4 regen parity.** `regen_fundamentals.compute_metrics`
+   now computes fcf_margin, roic, cash_conversion_ttm,
+   net_debt_ebitda, ev_ebitda, ebitda_ttm, sbc_pct_revenue and share
+   dilution from stored statements (missing stays null), the summary
+   builder carries them, and a shape-parity test pins regen keys
+   against `metrics()` keys. EPS/share CAGRs from stored rows are
+   unknown across a >40% share jump (unadjusted split). Note NVDA's
+   stored quarterly capex is entirely null, so its regen FCF margin
+   stays honestly null until a rebuild captures the capex concept.
+3. **Balance-sheet anchor.** Equity falls back to the NCI-inclusive
+   concept when attributable goes stale; each balance-derived metric
+   anchors to the latest year with all inputs and is null (with a
+   data note and `balance_sheet_fy`) when the anchor is >1 FY behind
+   the TTM period. Liquidity is gated the same way. Stored files
+   still mix periods until rebuild; the profile notes the anchor.
+4. **Units/currency.** `_points` reads USD only for money concepts
+   and shares only for share concepts; `currency` is stored in
+   financials/fundamentals/summary (USD, or null fail-closed for
+   non-USD filers); profile unit labels read it with an honest
+   not-stored fallback, and fmtMillions drops the $ sign when the
+   currency is not USD.
+5. **Missing-as-zero / truthiness.** Debt aggregation precedence
+   (comprehensive concept wins, no double-count, missing current
+   portion unknown, negative component voids); genuine zeros compute
+   as zero (EPS, ROE, growth, book value, DPS/yield); negative
+   dividends/capex/debt/revenue become unknown. DCF missing-net-debt
+   behaviour from the first pass verified unchanged by its suite.
+6. **Freshness schema.** Rebuild restamps asOf/generatedAt and
+   recomputes pros/cons; fundamentals/summary carry build stamps,
+   currency and period label; the summary builder recomputes
+   price-derived figures from the fresh quote price (or nulls them),
+   so fast mode no longer leaves cap/P-E stale; screener/profile
+   labels read the stamps with file-date fallback.
+7. **EPS/share honesty.** EPS relabelled "EPS (net income / shares)"
+   everywhere (annual cover shares, quarterly latest shares; not
+   reported diluted EPS). Historical valuation dashes split-suspect
+   years (>40% share jump or |EPS| > 1000) instead of dividing
+   split-adjusted closes by unadjusted per-share figures.
+8. **Stale quarters / periods.** Profile data notes flag empty or
+   >270-day-stale quarterly rows beside the TTM period, duplicate
+   labels, stale equity anchor, missing currency, build-time
+   `data_notes`, and mixed peer vintage. TTM/growth in the profile
+   require label-consecutive quarters (dedupe + sort), never
+   slice(-4) over scrambled rows. Annual rows now store
+   curr_assets/curr_liab/receivables/inventory so liquidity and
+   working-capital series are reproducible from stored files.
+9. **Small audit items.** pros_cons revenue CAGR counts fiscal years
+   not rows; negative-equity debt/equity is a watchout, never
+   "modest leverage"; negative dividends give no yield; peer entries
+   carry a vintage label and the UI states live/static mixing.
+
+Cache busts: `app.js?v=22`, `profile.js?v=36` (changed files);
+`dcf.js?v=2`, `api-client.js?v=4`, `watchlist.js?v=2`,
+`peer-compare.js?v=2` unchanged. Tests:
+`tests/test_phase11_audit_followup.py` (17) and
+`tests/test_phase11_audit_followup.js` (31 checks), plus fixture
+updates (YTD cash-flow points, shares-unit fixtures, cache-bust
+pins, validator clean fixture carries currency/stamps/Phase 4).
+
+### Deferred, with evidence
+
+- **True diluted weighted-average EPS** from EDGAR
+  (`EarningsPerShareDiluted` / diluted weighted shares): not built;
+  the relabel is the honest minimum. The concept needs its own
+  unit/period fixture evidence (USD/shares unit, quarterly vs YTD
+  frames) before it can replace NI/shares without repeating the
+  unit-contamination defect.
+- **Re-anchoring `statements()` quarters** off the revenue series
+  (35 stale/empty quarterly arrays): display now notes the lag;
+  re-anchoring changes every quarterly table's basis and needs a
+  rebuild comparison to validate, so it rides with the first full
+  build rather than this pass.
+- **Stored-data defects** (all counts above, CPT concept, scaled
+  shares, stale quarters): first full build, then rerun the
+  validator; `--strict` stays the gate once defect failures reach
+  zero. Phase 4 summary coverage should go to ~0 fails after a
+  regen/rebuild with the parity fix; currency/freshness to 0 after
+  a rebuild stamps them.
+- **Live-preview check** of the new labels/notes is owed after push
+  (DOM-stub smoke only locally, as before).
+- NS-09 (historical secret scan) was not run, per instructions.

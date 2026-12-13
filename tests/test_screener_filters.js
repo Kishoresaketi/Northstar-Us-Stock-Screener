@@ -687,7 +687,7 @@ check(suf[1].hidden, true, 'switching back to a plain field hides the second % s
 // The suffix is styled, not stretched (wiring pin on styles.css).
 const stylesCss = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 check(stylesCss.includes('.adv-pct-suffix{flex:0 0 auto}'), true, 'styles.css keeps the % suffix from stretching');
-check(indexHtml.includes('app.js?v=21'), true, 'index.html loads app.js?v=21');
+check(indexHtml.includes('app.js?v=22'), true, 'index.html loads app.js?v=22');
 check(indexHtml.includes('styles.css?v=10'), true, 'index.html loads styles.css?v=10');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

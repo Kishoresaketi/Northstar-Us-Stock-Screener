@@ -134,8 +134,8 @@ check(profileSrc.indexOf('showView(\'profile\')') > openProfileAt &&
 const appTag = html.indexOf('src="app.js');
 check(appTag >= 0 && !html.includes('src="profile.js'),
   'index.html loads app.js eagerly and profile.js lazily (Phase 12)');
-check(appSrc.includes("'profile.js?v=35'"),
-  'app.js lazy loader carries profile.js?v=35');
+check(appSrc.includes("'profile.js?v=36'"),
+  'app.js lazy loader carries profile.js?v=36');
 // Default view is Home: the profile view starts hidden.
 check(html.includes('id="profileView"'), 'index.html has the profile view');
 check(/<[^>]*id="profileView"[^>]*hidden/.test(html) || /hidden[^>]*id="profileView"/.test(html),

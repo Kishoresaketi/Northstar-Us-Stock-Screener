@@ -44,6 +44,8 @@ def _one(symbol):
     price = edgar.live_price(symbol)
     metrics = edgar.metrics(symbol, price["price"])
     metrics["changePercent"] = price["changePercent"]
+    metrics["generatedAt"] = int(time.time())
+    metrics["asOf"] = metrics["generatedAt"]
     return metrics
 
 

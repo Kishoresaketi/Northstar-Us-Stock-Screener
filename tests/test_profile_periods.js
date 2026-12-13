@@ -53,10 +53,10 @@ global.document = {
   },
 };
 
-const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
+const fns = ['currencyOf', 'currencyUnitLabel', 'parseQuarterLabel', 'consecutiveQuarters', 'fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
   'fmtDollars', 'fmtDays', 'escapeHtml', 'table', 'emptyTable', 'halfYearly',
   'halfYearlyRatios', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
-  'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',
+  'ttmFor', 'ttmCashflow', 'ttmRatios', 'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',
   'cellNumber', 'filterStatementRows', 'sortStatementRows',
   'applyStatementView', 'storeStatementTable'];
 for (const name of fns) eval(extract(name));

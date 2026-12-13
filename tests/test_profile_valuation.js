@@ -142,7 +142,7 @@ checkContains(html, 'id="peerValTable"', 'index.html has the peer valuation tabl
 checkContains(html, 'id="valPctMethod"', 'index.html has the percentile method note');
 checkContains(html, 'id="peerValNote"', 'index.html has the peer note');
 checkContains(html, '<a href="#valmultiples">Valuation multiples</a>', 'nav links to the new section');
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=35', 'app.js lazy-loads profile.js?v=35 (Phase 12)');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=36', 'app.js lazy-loads profile.js?v=36 (Phase 12)');
 checkContains(html, 'profile.css?v=14', 'index.html loads profile.css?v=14');
 checkContains(src, 'renderValMultiples(data);', 'renderFinancials calls renderValMultiples');
 checkContains(src, "'valPctTable', 'peerValTable'", 'new tables are in the 3c clear list');

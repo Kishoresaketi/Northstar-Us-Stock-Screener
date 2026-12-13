@@ -133,6 +133,11 @@ def build_quote(symbol):
 
 def build_fundamentals(symbol):
     metrics = get_fundamentals([symbol])["fundamentals"][symbol]
+    # Freshness schema: every fundamentals file carries its build
+    # stamp, so the summary/screener can show a data vintage instead
+    # of a file date.
+    metrics.setdefault("generatedAt", int(time.time()))
+    metrics.setdefault("asOf", metrics["generatedAt"])
     write(os.path.join(DATA, "fundamentals", file_for(symbol) + ".json"), metrics)
 
 
@@ -188,14 +193,35 @@ def build_fundamentals_summary(tickers):
                 q = json.load(fh)
         except (OSError, ValueError):
             q = {}
+        # Fast-mode honesty: the quote price may be fresher than the
+        # fundamentals file. Price-derived figures are recomputed
+        # from the fresh price + stored shares/EPS/etc., or nulled
+        # when an input is missing -- never left stale beside a
+        # fresh price (cap/P-E previously lagged the hourly price).
+        price = q.get("price")
+        shares = f.get("shares_outstanding")
+        eps = f.get("eps_ttm")
+        cap = price * shares if price and shares else None
+        pe = price / eps if price and eps is not None and eps > 0 else None
+        net_debt = f.get("net_debt")
+        ev = cap + net_debt if cap is not None and net_debt is not None else None
+        revenue_ttm = f.get("revenue_ttm")
+        fcf_ttm = f.get("fcf_ttm")
+        ebitda_ttm = f.get("ebitda_ttm")
+        dps = f.get("dividend_per_share")
+        if dps is not None and dps < 0:
+            dps = None
+        peg = None
+        if pe is not None and f.get("pe") and f.get("peg") is not None:
+            peg = f["peg"] * pe / f["pe"]
         out[symbol] = {
-            "cap": f.get("cap"), "pe": f.get("pe"), "roe": f.get("roe"),
-            "growth": f.get("growth"), "price": q.get("price"),
+            "cap": cap, "pe": pe, "roe": f.get("roe"),
+            "growth": f.get("growth"), "price": price,
             "change": q.get("changePercent"),
             # Dividend yield: recorded when the per-ticker fundamentals
             # files carry it (Phase 2). Until then it stays null and the
             # dividend filter in the UI stays off with an honest note.
-            "divYield": f.get("dividend_yield"),
+            "divYield": (dps / price) if dps is not None and price else None,
             # Phase 5: the per-ticker files already carry these, so the
             # summary can filter on them too. Until a rebuild includes
             # them they stay null and their filters stay off.
@@ -204,8 +230,11 @@ def build_fundamentals_summary(tickers):
             # Phase 2 ratios (Dec 2026): the per-ticker files carry them
             # once metrics() computes them; until a rebuild includes them
             # they stay null and their filters stay off with an honest note.
-            "ev": f.get("ev"), "ps": f.get("ps"), "pfcf": f.get("pfcf"),
-            "fcfYield": f.get("fcf_yield"), "peg": f.get("peg"),
+            "ev": ev,
+            "ps": cap / revenue_ttm if cap is not None and revenue_ttm else None,
+            "pfcf": cap / fcf_ttm if cap is not None and fcf_ttm is not None and fcf_ttm > 0 else None,
+            "fcfYield": fcf_ttm / cap if fcf_ttm is not None and cap else None,
+            "peg": peg,
             "roa": f.get("roa"), "grossMargin": f.get("gross_margin"),
             "opMargin": f.get("op_margin"), "netMargin": f.get("net_margin"),
             "quickRatio": f.get("quick_ratio"), "currentRatio": f.get("current_ratio"),
@@ -222,7 +251,7 @@ def build_fundamentals_summary(tickers):
             "roic": f.get("roic"),
             "cashConversion": f.get("cash_conversion_ttm"),
             "netDebtEbitda": f.get("net_debt_ebitda"),
-            "evEbitda": f.get("ev_ebitda"),
+            "evEbitda": ev / ebitda_ttm if ev is not None and ebitda_ttm is not None and ebitda_ttm > 0 else None,
             "ebitdaTtm": f.get("ebitda_ttm"),
             "sharesGrowth1y": f.get("shares_growth_1y"),
             "sharesCagr3y": f.get("shares_cagr_3y"),
@@ -231,8 +260,16 @@ def build_fundamentals_summary(tickers):
             # Formula fields (batch 2j): trailing revenue and the share
             # count, so "Revenue / Shares" works as a formula. They are
             # not filter columns — see docs/phase2-screener-notes.md.
-            "revenueTtm": f.get("revenue_ttm"),
-            "shares": f.get("shares_outstanding"),
+            "revenueTtm": revenue_ttm,
+            "shares": shares,
+            # Freshness/currency schema: build stamp of the
+            # fundamentals behind this row + quote stamp, so the
+            # screener labels the data vintage, not a file date.
+            "generatedAt": f.get("generatedAt") or f.get("asOf"),
+            "asOf": f.get("asOf") or f.get("generatedAt"),
+            "quoteGeneratedAt": q.get("generatedAt"),
+            "currency": f.get("currency"),
+            "periodLabel": f.get("period_label"),
         }
     write(os.path.join(DATA, "fundamentals-summary.json"), out)
     return out

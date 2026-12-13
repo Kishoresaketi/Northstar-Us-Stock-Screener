@@ -28,6 +28,20 @@ function profileFor(symbol) {
 // $NaN or the strings 'null'/'undefined'. fin() is the one guard every
 // formatter below shares; a real reported zero still shows as zero.
 function fin(value) { return (typeof value === 'number' && Number.isFinite(value)) ? value : null; }
+// Reporting currency of the open profile (Phase 11 audit): statement
+// figures are built from USD EDGAR points only, so USD is the only
+// honest label; a stored file without a currency field says so
+// instead of claiming USD. Pure label helper + a module-level
+// current value for fmtMillions' $ sign.
+let profileCurrency = 'USD';
+function currencyOf(data) {
+  const c = data && (data.currency || (data.metrics && data.metrics.currency));
+  return (typeof c === 'string' && c.trim()) ? c.trim().toUpperCase() : null;
+}
+function currencyUnitLabel(data) {
+  const c = currencyOf(data);
+  return c ? `in ${c} millions` : 'in millions (currency not stored in this build)';
+}
 function money(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : `$${v.toLocaleString('en-US')}`; }
 // Escape text before interpolating it into innerHTML. Manager, insider and
 // peer names come from SEC-sourced JSON, not direct user input, but escaping
@@ -67,7 +81,7 @@ function storeStatementTable(tableId, built) {
   statementBuilt[tableId] = built;
   applyStatementView(tableId);
 }
-function fmtMillions(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; return v == null ? '—' : `$${Math.round(v / 1e6).toLocaleString('en-US')}`; }
+function fmtMillions(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; const sign = (typeof profileCurrency === 'undefined' || profileCurrency === 'USD') ? '$' : ''; return v == null ? '—' : `${sign}${Math.round(v / 1e6).toLocaleString('en-US')}`; }
 function fmtCap(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; if (v == null) return '—'; if (Math.abs(v) >= 1e12) return `$${(v / 1e12).toFixed(2)}T`; if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`; return `$${(v / 1e6).toFixed(0)}M`; }
 function fmtPct(ratio) { const v = (typeof ratio === 'number' && Number.isFinite(ratio)) ? ratio : null; return v == null ? '—' : `${(v * 100).toFixed(1)}%`; }
 function fmtSignedPct(ratio) { const v = (typeof ratio === 'number' && Number.isFinite(ratio)) ? ratio : null; return v == null ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`; }
@@ -95,6 +109,10 @@ function profileFreshnessLabel(data, nowSec) {
   if (data && data.source) parts.push(`Source: ${data.source}`);
   const period = data && data.metrics && data.metrics.period_label;
   parts.push(period ? `Reporting period: ${period}` : 'Reporting period: not stored');
+  const bsFy = data && data.metrics && data.metrics.balance_sheet_fy;
+  if (bsFy != null) parts.push(`Balance sheet: FY${bsFy}`);
+  const currency = currencyOf(data);
+  parts.push(currency ? `Currency: ${currency}` : 'Currency: not stored');
   return parts.join(' · ');
 }
 function fmtDate(iso) {
@@ -160,8 +178,23 @@ function histValRows(annual, points) {
     }
     return bestDiff <= 14 * 86400 ? best[1] : null;
   };
-  return (annual || []).map(r => {
+  const rowsIn = annual || [];
+  return rowsIn.map((r, i) => {
     const close = yearEndClose(r.fy);
+    // Split/unit guard: chart closes are split-adjusted while EPS
+    // and share counts are as reported that year. A >40% share jump
+    // into or out of this year (split-shaped), or |EPS| over 1000,
+    // makes every per-share multiple for the year incomparable --
+    // dash, never a false P/E under 2. The close itself still shows.
+    const jump = (a, b) => (a != null && b != null && a > 0 && b > 0
+      && (b / a > 1.4 || b / a < 1 / 1.4));
+    const splitSuspect = jump(rowsIn[i - 1] && rowsIn[i - 1].shares, r.shares)
+      || jump(r.shares, rowsIn[i + 1] && rowsIn[i + 1].shares)
+      || (r.eps != null && Math.abs(r.eps) > 1000);
+    if (splitSuspect) {
+      return { fy: r.fy, close, pe: null, ps: null, pb: null,
+               evEbitda: null, pfcf: null, splitSuspect: true };
+    }
     const revPerShare = (r.revenue != null && r.shares) ? r.revenue / r.shares : null;
     const bvPerShare = (r.equity != null && r.shares) ? r.equity / r.shares : null;
     const ebitda = (r.operating_income != null && r.depreciation != null) ? r.operating_income + r.depreciation : null;
@@ -628,14 +661,53 @@ async function loadDocuments(symbol) {
 // Data notes: per-company exceptions in the SEC figures, shown directly
 // below the tab bar. Only renders when something is actually off, so
 // clean companies get no block at all.
-function renderDataNotes(data) {
-  const box = document.querySelector('#dataNotes');
-  const list = document.querySelector('#dataNotesList');
-  if (!box || !list) return;
+function dataNotesFor(data, nowSec) {
   const notes = [];
   const m = data.metrics || {};
   const annual = data.annual || [];
   const quarterly = data.quarterly || [];
+  // Build-time notes from metrics() (stale balance sheet, negative
+  // dividends, non-USD) travel with the data.
+  if (Array.isArray(m.data_notes)) notes.push(...m.data_notes);
+  if (!currencyOf(data)) {
+    notes.push('Reporting currency is not stored in this build, so statement tables are labelled in millions without a currency rather than assumed to be USD.');
+  }
+  // Stale/empty quarterly beside a current TTM period.
+  const asOf = fin(data.asOf);
+  const refMs = asOf != null && asOf > 0 ? asOf * 1000
+    : (fin(nowSec) != null ? nowSec * 1000 : Date.now());
+  if (!quarterly.length && m.period_label) {
+    notes.push(`No quarterly rows are stored for this company, although trailing figures cover the twelve months to ${m.period_label}; the quarterly tables are empty.`);
+  } else if (quarterly.length) {
+    const ends = quarterly.map(q => q.end).filter(Boolean).sort();
+    const latestEnd = ends[ends.length - 1];
+    const latestLabel = quarterly[quarterly.length - 1].label;
+    if (latestEnd) {
+      const ageDays = Math.floor((refMs - Date.parse(`${latestEnd}T00:00:00Z`)) / 86400000);
+      if (ageDays > 270) {
+        notes.push(`The latest stored quarter is ${latestLabel} (ended ${fmtDate(latestEnd)}), ${ageDays} days before this build${m.period_label && m.period_label !== latestLabel ? `, while trailing figures cover the twelve months to ${m.period_label}` : ''}. Quarterly tables lag the trailing figures.`);
+      }
+    }
+    const labels = quarterly.map(q => q.label);
+    const labelKeys = labels.map(l => parseQuarterLabel(l))
+      .filter(Boolean).map(p => p.fy * 4 + p.q);
+    const scrambled = labelKeys.some((k, i) => i > 0 && k <= labelKeys[i - 1]);
+    if (new Set(labels).size !== labels.length || scrambled) {
+      notes.push('Stored quarterly rows contain duplicate or out-of-order quarter labels, so trailing-twelve-month figures are only shown when the last four labels are consecutive.');
+    }
+  }
+  // Stored-file balance anchor (metrics.data_notes covers new builds).
+  const periodParsed = parseQuarterLabel(m.period_label);
+  const equityYears = annual.filter(r => r && r.equity != null && r.fy != null).map(r => r.fy);
+  if (periodParsed && equityYears.length && !Array.isArray(m.data_notes)) {
+    const anchor = Math.max(...equityYears);
+    if (anchor < periodParsed.fy - 1) {
+      notes.push(`The latest reported equity balance is from FY${anchor}, more than one fiscal year behind the trailing period (${m.period_label}); balance-sheet-derived metrics in this stored build may mix periods.`);
+    }
+  }
+  if (data.peer_vintage_mixed || (data.peers || []).some(peer => peer && peer.vintage === 'static build')) {
+    notes.push('Peer figures mix live values with build-time static values for peers beyond the live cap; each peer row is not from one snapshot.');
+  }
   if (!annual.length) {
     notes.push('No 10-K annual history is available for this company, so the ten-year Profit & loss, Balance sheet, Cash flow and Ratios tables are empty.');
   }
@@ -671,6 +743,13 @@ function renderDataNotes(data) {
   if (m.cap == null) {
     notes.push("Market cap is blank because the share count isn't reported in this company's filings.");
   }
+  return notes;
+}
+function renderDataNotes(data) {
+  const box = document.querySelector('#dataNotes');
+  const list = document.querySelector('#dataNotesList');
+  if (!box || !list) return;
+  const notes = dataNotesFor(data);
   // Notes are built from filing data (quarter labels, figures), so render
   // them as text, never as HTML.
   list.textContent = '';
@@ -769,20 +848,43 @@ function halfYearlyRatios(halves) {
   });
 }
 let profitData = null;
-// Trailing twelve months from the last four reported quarters. A figure
-// is null unless all four quarters report it — never estimated from
-// fewer quarters.
+// Quarter-label arithmetic: TTM/growth windows must be label-
+// consecutive. Stored quarterly arrays can be scrambled or carry
+// duplicate labels (FDX/FDXF/FERG shape), so slice(-4) summed the
+// wrong quarters. Dedupe by label (last occurrence wins), sort by
+// label, and require the last n labels to be consecutive quarters.
+function parseQuarterLabel(label) {
+  const m = /^Q([1-4]) FY(\d{4})$/.exec(label || '');
+  return m ? { fy: Number(m[2]), q: Number(m[1]) } : null;
+}
+function consecutiveQuarters(quarterly, n) {
+  const byKey = {};
+  for (const row of quarterly || []) {
+    const parsed = parseQuarterLabel(row && row.label);
+    if (parsed) byKey[parsed.fy * 4 + parsed.q] = row;
+  }
+  const keys = Object.keys(byKey).map(Number).sort((a, b) => a - b);
+  if (keys.length < n) return null;
+  const last = keys.slice(-n);
+  for (let i = 1; i < last.length; i++) {
+    if (last[i] !== last[i - 1] + 1) return null;
+  }
+  return last.map(k => byKey[k]);
+}
+// Trailing twelve months from the last four consecutive quarters. A
+// figure is null unless all four quarters report it — never
+// estimated from fewer or non-consecutive quarters.
 function ttmFor(quarterly) {
-  const last4 = (quarterly || []).slice(-4);
-  if (last4.length < 4) return null;
+  const last4 = consecutiveQuarters(quarterly, 4);
+  if (!last4) return null;
   const sum = field => last4.every(q => q[field] != null) ? last4.reduce((a, q) => a + q[field], 0) : null;
   return { revenue: sum('revenue'), cogs: sum('cogs'), expenses: sum('expenses'), operating_income: sum('operating_income'), other_income: sum('other_income'), interest: sum('interest'), depreciation: sum('depreciation'), pbt: sum('pbt'), tax: sum('tax'), net_income: sum('net_income'), eps: sum('eps') };
 }
 // TTM cash flow: sum of the last four reported quarters. A figure is
 // null unless all four quarters report it — never estimated.
 function ttmCashflow(quarterly) {
-  const last4 = (quarterly || []).slice(-4);
-  if (last4.length < 4) return null;
+  const last4 = consecutiveQuarters(quarterly, 4);
+  if (!last4) return null;
   const sum = field => last4.every(q => q[field] != null) ? last4.reduce((a, q) => a + q[field], 0) : null;
   return { label: 'TTM', cfo: sum('cfo'), capex: sum('capex'), fcf: sum('fcf'), dividends: sum('dividends') };
 }
@@ -791,7 +893,8 @@ function ttmCashflow(quarterly) {
 // when fewer than four quarters are reported.
 function ttmRatios(quarterly) {
   const ttm = ttmFor(quarterly);
-  const latest = (quarterly || [])[(quarterly || []).length - 1];
+  const window4 = consecutiveQuarters(quarterly, 4);
+  const latest = window4 ? window4[window4.length - 1] : null;
   if (!ttm || !latest) return null;
   const ttmRev = ttm.revenue, ttmNi = ttm.net_income, ttmEbit = ttm.operating_income, ttmCogs = ttm.cogs;
   // Phase 4 trailing figures, same basis as the half-yearly ratios.
@@ -829,8 +932,15 @@ function ttmRatios(quarterly) {
 function growthFor(quarterly) {
   const qs = quarterly || [];
   if (!qs.length) return null;
-  const latest = qs[qs.length - 1];
-  const prev = qs.length > 1 ? qs[qs.length - 2] : null;
+  const sorted = consecutiveQuarters(qs, 1) ? [...qs].filter(q => parseQuarterLabel(q.label)).sort((a, b) => {
+    const pa = parseQuarterLabel(a.label), pb = parseQuarterLabel(b.label);
+    return (pa.fy * 4 + pa.q) - (pb.fy * 4 + pb.q);
+  }) : qs;
+  const latest = sorted[sorted.length - 1];
+  const prevRow = sorted.length > 1 ? sorted[sorted.length - 2] : null;
+  const lp = parseQuarterLabel(latest.label);
+  const pp = prevRow && parseQuarterLabel(prevRow.label);
+  const prev = (lp && pp && (lp.fy * 4 + lp.q) - (pp.fy * 4 + pp.q) === 1) ? prevRow : null;
   const m = /^Q([1-4]) FY(\d{4})$/.exec(latest.label || '');
   const yearAgo = m ? qs.find(q => q.label === `Q${m[1]} FY${Number(m[2]) - 1}`) : null;
   const growth = (cur, base) => (cur != null && base != null && base !== 0) ? (cur - base) / base : null;
@@ -864,7 +974,7 @@ function profitRowsFor(period) {
       ['Revenue', ...quarterly.map(q => fmtMillions(q.revenue))],
       ...fullerRows(quarterly),
       ['Net income', ...quarterly.map(q => fmtMillions(q.net_income))],
-      ['EPS diluted', ...quarterly.map(q => fmtDollars(q.eps))],
+      ['EPS (net income / shares)', ...quarterly.map(q => fmtDollars(q.eps))],
       ['Operating margin', ...quarterly.map(q => (q.operating_income != null && q.revenue) ? fmtPct(q.operating_income / q.revenue) : '—')]] };
   }
   if (period === 'half') {
@@ -874,7 +984,7 @@ function profitRowsFor(period) {
       ['Revenue', ...halves.map(h => fmtMillions(h.revenue))],
       ...fullerRows(halves),
       ['Net income', ...halves.map(h => fmtMillions(h.net_income))],
-      ['EPS diluted', ...halves.map(h => fmtDollars(h.eps))],
+      ['EPS (net income / shares)', ...halves.map(h => fmtDollars(h.eps))],
       ['Operating margin', ...halves.map(h => (h.operating_income != null && h.revenue) ? fmtPct(h.operating_income / h.revenue) : '—')]] };
   }
   if (period === 'ttm') {
@@ -892,7 +1002,7 @@ function profitRowsFor(period) {
       ...(has(quarterly, 'pbt') ? [['Profit before tax', col('pbt')]] : []),
       ...(has(quarterly, 'tax') ? [['Tax %', (ttm.tax != null && ttm.pbt) ? fmtPct(ttm.tax / ttm.pbt) : '—']] : []),
       ['Net income', col('net_income')],
-      ['EPS diluted', fmtDollars(ttm.eps)],
+      ['EPS (net income / shares)', fmtDollars(ttm.eps)],
       ['Operating margin', (ttm.operating_income != null && ttm.revenue) ? fmtPct(ttm.operating_income / ttm.revenue) : '—'],
     ]};
   }
@@ -914,17 +1024,17 @@ function profitRowsFor(period) {
     ...(hasTtm('pbt') ? [['Profit before tax', ...annual.map(r => fmtMillions(r.pbt)), fmtMillions(ttmVal('pbt'))]] : []),
     ...(hasTtm('tax') ? [['Tax %', ...annual.map(r => (r.tax != null && r.pbt) ? fmtPct(r.tax / r.pbt) : '—'), (ttmVal('tax') != null && ttmVal('pbt')) ? fmtPct(ttmVal('tax') / ttmVal('pbt')) : '—']] : []),
     ['Net income', ...annual.map(r => fmtMillions(r.net_income)), fmtMillions(ttmVal('net_income'))],
-    ['EPS diluted', ...annual.map(r => fmtDollars(r.eps)), fmtDollars(ttmVal('eps'))],
+    ['EPS (net income / shares)', ...annual.map(r => fmtDollars(r.eps)), fmtDollars(ttmVal('eps'))],
     ...(annual.some(r => r.advertising != null) ? [['Advertising expense', ...annual.map(r => fmtMillions(r.advertising)), '—']] : []),
   ]};
 }
 function renderProfit(period) {
   const years = (profitData && profitData.annual.length) || 10;
   const copy = {
-    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. TTM is the sum of the last four reported quarters.`],
-    half: ['HALF-YEARLY', 'Half-year totals derived from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
-    quarter: ['LAST 12 QUARTERS', 'Quarter-by-quarter operating performance, in USD millions.'],
-    ttm: ['TRAILING TWELVE MONTHS', 'Sum of the last four reported quarters, in USD millions.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, ${currencyUnitLabel(profitData)}. TTM is the sum of the last four reported quarters.`],
+    half: ['HALF-YEARLY', `Half-year totals derived from reported quarters, ${currencyUnitLabel(profitData)}. Only halves with both quarters reported are shown.`],
+    quarter: ['LAST 12 QUARTERS', `Quarter-by-quarter operating performance, ${currencyUnitLabel(profitData)}.`],
+    ttm: ['TRAILING TWELVE MONTHS', `Sum of the last four reported quarters, ${currencyUnitLabel(profitData)}.`],
   }[period];
   const eyebrow = document.querySelector('#profitEyebrow');
   const subtitle = document.querySelector('#profitSubtitle');
@@ -1063,10 +1173,10 @@ function renderPeriodSection(period, tableId, switchId, eyebrowId, subtitleId, c
 function renderBalance(period) {
   const years = (periodData && periodData.annual.length) || 10;
   renderPeriodSection(period, 'balanceTable', 'balancePeriodSwitch', 'balanceEyebrow', 'balanceSubtitle', {
-    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. Latest Q is the most recent reported quarter.`],
-    half: ['HALF-YEARLY', 'Half-end balances from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
-    quarter: ['LAST 12 QUARTERS', 'Quarter-end balances, in USD millions.'],
-    ttm: ['TRAILING TWELVE MONTHS', 'Balance-sheet figures are point-in-time, so TTM shows the latest quarter-end balances, in USD millions.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, ${currencyUnitLabel(periodData)}. Latest Q is the most recent reported quarter.`],
+    half: ['HALF-YEARLY', `Half-end balances from reported quarters, ${currencyUnitLabel(periodData)}. Only halves with both quarters reported are shown.`],
+    quarter: ['LAST 12 QUARTERS', `Quarter-end balances, ${currencyUnitLabel(periodData)}.`],
+    ttm: ['TRAILING TWELVE MONTHS', `Balance-sheet figures are point-in-time, so TTM shows the latest quarter-end balances, ${currencyUnitLabel(periodData)}.`],
   }, balanceRowsFor);
 }
 // --- Earnings quality (Phase 8): one row per fiscal year (last five
@@ -1307,10 +1417,10 @@ async function renderTechnicals(data) {
 function renderCashflow(period) {
   const years = (periodData && periodData.annual.length) || 10;
   renderPeriodSection(period, 'cashflowTable', 'cashflowPeriodSwitch', 'cashflowEyebrow', 'cashflowSubtitle', {
-    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, in USD millions. Latest Q is the most recent reported quarter.`],
-    half: ['HALF-YEARLY', 'Half-year totals derived from reported quarters, in USD millions. Only halves with both quarters reported are shown.'],
-    quarter: ['LAST 12 QUARTERS', 'Quarter-by-quarter cash flow, in USD millions.'],
-    ttm: ['TRAILING TWELVE MONTHS', 'Cash flow over the last four reported quarters, in USD millions.'],
+    yearly: ['ANNUAL HISTORY', `Last ${years} reported financial years, ${currencyUnitLabel(periodData)}. Latest Q is the most recent reported quarter.`],
+    half: ['HALF-YEARLY', `Half-year totals derived from reported quarters, ${currencyUnitLabel(periodData)}. Only halves with both quarters reported are shown.`],
+    quarter: ['LAST 12 QUARTERS', `Quarter-by-quarter cash flow, ${currencyUnitLabel(periodData)}.`],
+    ttm: ['TRAILING TWELVE MONTHS', `Cash flow over the last four reported quarters, ${currencyUnitLabel(periodData)}.`],
   }, cashflowRowsFor);
 }
 function renderRatios(period) {
@@ -1345,10 +1455,10 @@ function roeAvgFor(ratios, window) {
 // before them. All eight quarters must report the figure, and the
 // base period must be positive.
 function ttmGrowthFor(quarterly, field) {
-  const qs = quarterly || [];
-  if (qs.length < 8) return null;
-  const now = qs.slice(-4);
-  const prior = qs.slice(-8, -4);
+  const window8 = consecutiveQuarters(quarterly, 8);
+  if (!window8) return null;
+  const now = window8.slice(-4);
+  const prior = window8.slice(-8, -4);
   if (![...now, ...prior].every(q => q[field] != null)) return null;
   const a = now.reduce((s, q) => s + q[field], 0);
   const b = prior.reduce((s, q) => s + q[field], 0);
@@ -1411,7 +1521,7 @@ function growthCardsHtml(g, cagr) {
   const card = (title, item) => `<article class="insight-card"><i data-lucide="trending-up"></i><h3>${title}</h3><p>${line('Year over year', item, 'yoy')}<br>${line('Prior quarter', item, 'qoq')}</p></article>`;
   const cagrLine = (label, value) => `${label}: ${value == null ? '—' : fmtSignedPct(value)}`;
   const cagrCard = (title, item) => `<article class="insight-card"><i data-lucide="trending-up"></i><h3>${title}</h3><p>${cagrLine('10Y', item.y10)}<br>${cagrLine('5Y', item.y5)}<br>${cagrLine('3Y', item.y3)}<br>${cagrLine('TTM', item.ttm)}</p></article>`;
-  return card('Revenue', g.revenue) + card('Net income', g.net_income) + card('EPS diluted', g.eps)
+  return card('Revenue', g.revenue) + card('Net income', g.net_income) + card('EPS (net income / shares)', g.eps)
     + cagrCard('Sales CAGR', cagr.sales) + cagrCard('Profit CAGR', cagr.profit)
     + cagrCard('Price CAGR', cagr.price) + cagrCard('ROE', cagr.roe);
 }
@@ -1453,7 +1563,7 @@ function renderFinancials(data) {
       ['Revenue', ...quarterly.map(q => fmtMillions(q.revenue))],
       ['Operating income', ...quarterly.map(q => fmtMillions(q.operating_income))],
       ['Net income', ...quarterly.map(q => fmtMillions(q.net_income))],
-      ['EPS diluted', ...quarterly.map(q => fmtDollars(q.eps))],
+      ['EPS (net income / shares)', ...quarterly.map(q => fmtDollars(q.eps))],
       ['Operating margin', ...quarterly.map(q => (q.operating_income != null && q.revenue) ? fmtPct(q.operating_income / q.revenue) : '—')],
     ]});
   } else {
@@ -1461,13 +1571,14 @@ function renderFinancials(data) {
     emptyTable('quarterlyTable', ['Metric'], 'No quarterly filings reported for this company yet.');
   }
 
-  profitData = { annual, quarterly };
+  profileCurrency = currencyOf(data);
+  profitData = { annual, quarterly, currency: currencyOf(data), metrics: m };
   renderProfit('yearly');
   renderEarningsQuality(data);
   renderDividends(data);
   renderRisks(data);
   renderTechnicals(data);
-  periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [] };
+  periodData = { annual, quarterly, ratios, quarterly_ratios: data.quarterly_ratios || [], currency: currencyOf(data), metrics: m };
   renderBalance('yearly');
   renderCashflow('yearly');
   renderRatios('yearly');
@@ -1690,14 +1801,14 @@ function renderFinancialsUnavailable(message) {
 function renderEarningsHistory(data) {
   const rows = earningsHistoryRows(data.quarterly || []);
   if (!rows.length) {
-    emptyTable('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS diluted', 'YoY EPS'], 'No quarterly filings reported for this company yet.');
+    emptyTable('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS (net income / shares)', 'YoY EPS'], 'No quarterly filings reported for this company yet.');
     return;
   }
-  table('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS diluted', 'YoY EPS'], rows.map(r => [
+  table('earningsHistoryTable', ['Quarter', 'Period ended', 'Revenue', 'Net income', 'EPS (net income / shares)', 'YoY EPS'], rows.map(r => [
     r.label, fmtDate(r.end), fmtMillions(r.revenue), fmtMillions(r.netIncome), fmtDollars(r.eps), r.yoyEps == null ? '—' : fmtSignedPct(r.yoyEps),
   ]));
   const note = document.querySelector('#earningsNote');
-  if (note) note.textContent = 'Reported diluted EPS per quarter, newest first. YoY compares with the same quarter a year ago. No analyst estimates are shown: no free estimates source is available.';
+  if (note) note.textContent = 'EPS is net income divided by shares (annual: cover-page shares; quarterly: latest shares), not reported diluted EPS. Newest first. YoY compares with the same quarter a year ago. No analyst estimates are shown: no free estimates source is available.';
 }
 // Historical valuation (Phase 3): year-end P/E, P/S and P/B per fiscal
 // year, from the 10-year chart history and the annual filings. The
@@ -1729,7 +1840,7 @@ async function renderHistVal(data) {
   table('histValTable', ['Fiscal year', 'Year-end close', 'P/E', 'P/S', 'P/B'], rows.map(r => [
     `FY${r.fy}`, fmtDollars(r.close), r.pe == null ? '—' : fmtNum(r.pe, 1), r.ps == null ? '—' : fmtNum(r.ps, 1), r.pb == null ? '—' : fmtNum(r.pb, 1),
   ]));
-  if (note) note.textContent = 'Year-end close is the closest trading close to Dec 31 of each fiscal year. P/E uses reported diluted EPS; P/S and P/B use year-end shares outstanding. A blank multiple means the inputs were not reported.';
+  if (note) note.textContent = 'Year-end close is the closest trading close to Dec 31 of each fiscal year (split-adjusted). P/E uses EPS as net income / shares; P/S and P/B use year-end shares. Years around a >40% share-count jump (split-shaped) or with |EPS| over 1000 show a dash: split-adjusted closes do not belong with unadjusted per-share figures. A blank multiple means the inputs were not reported or not comparable.';
 }
 // Valuation multiples (Phase 5): today's P/E, EV/EBITDA, price/FCF and
 // price/sales against the company's own year-end history, and against
@@ -1749,7 +1860,7 @@ async function renderValMultiples(data) {
   }
   const peerNote = document.querySelector('#peerValNote');
   if (peerNote) peerNote.textContent = peers.length
-    ? 'Closest peers from the peer map (same sub-industry, then same sector). The median is across the peers with a reported value for that multiple; a dash means that multiple is not available for that peer. Peer multiples are build-time values, like the peer P/E in the comparison table.'
+    ? `Closest peers from the peer map (same sub-industry, then same sector). The median is across the peers with a reported value for that multiple; a dash means that multiple is not available for that peer.${data.peer_vintage_mixed ? ' Peer figures mix live values with build-time static values beyond the live cap, so rows are not one snapshot.' : ' Peer multiples are build-time values, like the peer P/E in the comparison table.'}`
     : '';
   const annual = data.annual || [];
   if (!annual.length) {

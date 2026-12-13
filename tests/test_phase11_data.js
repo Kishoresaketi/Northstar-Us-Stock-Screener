@@ -41,7 +41,7 @@ function loadFns(file, names) {
 
 // --- Profile formatters: missing is a dash, real zero is zero ---
 {
-  const f = loadFns('profile.js', ['fin', 'money', 'escapeHtml', 'fmtMillions',
+  const f = loadFns('profile.js', ['fin', 'currencyOf', 'currencyUnitLabel', 'money', 'escapeHtml', 'fmtMillions',
     'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum', 'fmtDollars', 'fmtDays',
     'fmtShares', 'fmtSignedShares', 'profileFreshnessLabel']);
   for (const bad of [null, undefined, NaN, Infinity, '12', {}]) {
@@ -150,9 +150,9 @@ function loadFns(file, names) {
     checkLacks(profileSrc, 'm.growth || 0', 'valuation growth never zero-filled');
     checkLacks(profileSrc, 'toLocaleTimeString([], { hour:',
       'no time-only profile timestamp');
-    checkHas(html, 'app.js?v=21', 'app cache bust v21');
+    checkHas(html, 'app.js?v=22', 'app cache bust v22');
     checkHas(html, 'api-client.js?v=4', 'api-client cache bust v4');
-    checkHas(appSrc, "'profile.js?v=35'", 'profile cache bust v35');
+    checkHas(appSrc, "'profile.js?v=36'", 'profile cache bust v36');
     checkHas(appSrc, "'dcf.js?v=2'", 'dcf cache bust v2');
 
     console.log(`test_phase11_data: ${checks} checks passed`);

@@ -62,6 +62,9 @@ def get_financials(symbol):
         if static is None:
             raise
         static["source"] = "Static build (live source unavailable) — SEC EDGAR company facts + Yahoo Finance price"
+        static.setdefault("currency",
+                          (static.get("metrics") or {}).get("currency"))
+        static.setdefault("generatedAt", static.get("asOf"))
         return static
 
 
@@ -113,7 +116,13 @@ def _get_financials_live(symbol):
         # Beyond the live cap: pre-built static metrics, same shape.
         static = _static_financials(peer)
         if static and static.get("metrics"):
-            peers.append(static["metrics"])
+            entry = dict(static["metrics"])
+            # Vintage label: static peers are build-time values beside
+            # live peers; the UI states the mix instead of implying
+            # one snapshot.
+            entry["vintage"] = "static build"
+            entry["generatedAt"] = static.get("asOf")
+            peers.append(entry)
     peers.sort(key=lambda p: p.get("cap") or 0, reverse=True)
     pc = edgar.pros_cons(metrics, stmts["annual"], stmts["ratios"], peers)
     entry = edgar.universe_entry(symbol)
@@ -129,9 +138,13 @@ def _get_financials_live(symbol):
         "ratios": stmts["ratios"],
         "quarterly_ratios": stmts["quarterly_ratios"],
         "peers": peers,
+        "peer_vintage_mixed": any(p.get("vintage") == "static build"
+                                  for p in peers),
         "pros": pc["pros"],
         "cons": pc["cons"],
+        "currency": metrics.get("currency", stmts.get("currency")),
         "asOf": int(time.time()),
+        "generatedAt": int(time.time()),
         "source": "SEC EDGAR company facts + Yahoo Finance price",
     }
 
