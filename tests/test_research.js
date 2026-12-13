@@ -191,7 +191,7 @@ checkHas(html, 'id="research"', 'research section in index');
 checkHas(html, 'Research answers, computed from reported data', 'honest section title');
 checkHas(html, 'No AI model', 'honest no-AI labelling');
 checkHas(html, 'research.js?v=1', 'research.js loaded');
-checkHas(html, 'profile.js?v=31', 'profile.js cache bust');
+checkHas(html, 'profile.js?v=32', 'profile.js cache bust');
 checkHas(html, 'profile.css?v=14', 'profile.css cache bust');
 checkHas(profile, 'renderResearch(data)', 'renderResearch wired');
 checkHas(profile, 'clearResearchPanel', 'research clears on navigation');

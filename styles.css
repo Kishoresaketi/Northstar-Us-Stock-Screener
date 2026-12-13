@@ -31,3 +31,43 @@
 .adv-group-head{flex-wrap:wrap}
 .adv-group-head select{max-width:100%}
 .adv-rule select{max-width:100%}
+
+/* Phase 9: watchlists + portfolio upgrades */
+.wl-panel{padding:16px 18px 18px;margin-bottom:18px}
+.wl-panel-title{font-size:15px;letter-spacing:-.4px;margin:0 0 10px}
+.wl-sub-title{font-size:12px;margin:16px 0 8px}
+.wl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.wl-tab{border:1px solid var(--line);border-radius:15px;height:29px;padding:0 12px;background:#fff;color:var(--muted);font:700 11px Inter;cursor:pointer}
+.wl-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.wl-tab-count{font:10px 'DM Mono',monospace;opacity:.75}
+.wl-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.wl-inline-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wl-inline-form input,.wl-inline-form select{height:35px;border:1px solid var(--line);border-radius:3px;padding:0 10px;font:12px Inter;color:var(--ink);background:#fff}
+.wl-inline-form input:focus,.wl-inline-form select:focus{outline-color:var(--green)}
+.wl-add-form{margin-bottom:2px}
+.wl-unit{color:var(--muted);font-size:11px}
+.wl-columns-wrap{display:flex;gap:12px;align-items:flex-start;margin:10px 0 14px}
+.wl-columns-label{font-size:10px;color:var(--muted);font-family:'DM Mono',monospace;text-transform:uppercase;letter-spacing:.6px;padding-top:3px;white-space:nowrap}
+.wl-columns{display:flex;gap:6px 14px;flex-wrap:wrap}
+.wl-column-check{font-size:11px;color:var(--ink);display:flex;align-items:center;gap:5px;cursor:pointer}
+.wl-note{color:var(--muted);font-size:11px;line-height:1.55;margin:10px 0 0}
+.wl-changes{color:var(--muted);font:10px Inter;line-height:1.45;white-space:normal;max-width:320px;margin-top:5px}
+.wl-note-cell{white-space:normal;min-width:180px;max-width:300px;text-align:left;font-family:Inter}
+.wl-note-text{overflow-wrap:anywhere}
+.wl-note-edit{height:26px;padding:0 8px;font-size:11px;margin-left:6px;vertical-align:middle}
+.wl-perf-switch{width:max-content;margin-bottom:4px}
+.wl-perf-block{padding:14px 18px 0}
+.wl-alert-list{display:grid;gap:6px}
+.wl-alert-item{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px}
+.wl-io-actions{padding:12px 0 0}
+.button:disabled{opacity:.45;cursor:not-allowed}
+.thesis-notes{margin-top:18px}
+.thesis-note{border-top:1px solid var(--line);padding:10px 0 2px;margin-top:10px}
+.thesis-note b{font-size:11px}
+.thesis-note p{margin:4px 0 8px;font-size:12px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:800px){
+  .wl-controls,.wl-inline-form{flex-direction:column;align-items:stretch}
+  .wl-inline-form .button{justify-content:center}
+  .wl-columns-wrap{flex-direction:column;gap:6px}
+  .wl-changes{max-width:220px}
+}

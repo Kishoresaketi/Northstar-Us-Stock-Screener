@@ -2438,6 +2438,7 @@ window.openProfile = async function(symbol, section) {
   history.replaceState(null, '', `${location.pathname}${location.search}#profile-${symbol}`);
   profileInitial.textContent = symbol[0]; profileName.textContent = profile.name; profileTicker.textContent = `${symbol} · ${profile.sector}`; chartTitle.textContent = `${symbol} share price`;
   syncFollowButton(symbol);
+  renderThesisNotes(symbol);
   if (stock) { profilePrice.textContent = stock.price; profileChange.textContent = stock.change; profileChange.className = stock.change.startsWith('-') ? 'negative' : 'positive'; }
   // Batch 3c: clear every ticker-specific section to a loading state
   // before any fetch starts — the previous ticker's content must not
@@ -3282,6 +3283,27 @@ if (peerCmpGroupNameEl) {
 }
 // Figma header card (Phase 11): Follow toggles the same watchlist star
 // the screener uses, stored only in this browser.
+// Phase 9: thesis notes the user wrote for this ticker in any
+// watchlist, read straight from local storage (app.js owns the
+// state; the profile only displays). Hidden when there are none.
+function renderThesisNotes(symbol) {
+  const wrap = document.querySelector('#thesisNotes');
+  const body = document.querySelector('#thesisNotesBody');
+  if (!wrap || !body) return;
+  let notes = [];
+  try {
+    const raw = localStorage.getItem('northstar.v2.watchlists');
+    const state = raw ? JSON.parse(raw) : null;
+    if (state && Array.isArray(state.lists)) {
+      for (const list of state.lists) {
+        const note = list && list.notes ? list.notes[symbol] : null;
+        if (typeof note === 'string' && note.trim()) notes.push({ list: list.name || list.id, note });
+      }
+    }
+  } catch (error) { notes = []; }
+  wrap.hidden = !notes.length;
+  body.innerHTML = notes.map(n => `<div class="thesis-note"><b>${escapeHtml(n.list)}</b><p>${escapeHtml(n.note)}</p></div>`).join('');
+}
 function syncFollowButton(symbol) {
   const btn = document.querySelector('#profileFollow');
   if (!btn) return;
@@ -3294,6 +3316,8 @@ document.querySelector('#profileFollow').addEventListener('click', () => {
   if (favorites.has(profileSymbol)) favorites.delete(profileSymbol);
   else favorites.add(profileSymbol);
   saveFavorites();
+  // Phase 9: the starred watchlist mirrors the stars (app.js).
+  if (typeof syncStarredFromFavorites === 'function') syncStarredFromFavorites();
   syncFollowButton(profileSymbol);
 });
 // Figma sub-nav (Phase 11): the active section link is violet, like the

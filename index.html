@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <!-- Lucide icons, vendored locally (v1.84.0) — NS-06: no mutable @latest CDN tag -->
     <script src="vendor/lucide.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=9" />
+    <link rel="stylesheet" href="styles.css?v=10" />
     <link rel="stylesheet" href="search.css?v=2" />
     <link rel="stylesheet" href="profile.css?v=14" />
     <link rel="stylesheet" href="fixes.css?v=3" />
@@ -210,10 +210,68 @@
         <div>
           <p class="eyebrow">SAVED ON THIS DEVICE</p>
           <h1>Watchlists</h1>
-          <p class="subtitle">Star a company in the screener to keep it here. Stored only in this browser.</p>
+          <p class="subtitle">Your lists, thesis notes and alerts. Stored only in this browser.</p>
         </div>
       </section>
-      <section class="view-shell"><div class="data-panel"><div class="data-table-wrap"><table id="watchlistTable"></table></div><p class="view-empty" id="watchlistEmpty">No starred companies yet. Use the star next to any company in the screener.</p></div></section>
+      <section class="view-shell">
+        <div class="data-panel wl-panel">
+          <div class="wl-tabs" id="wlTabs" role="tablist" aria-label="Watchlists"></div>
+          <div class="wl-controls">
+            <form class="wl-inline-form" id="wlCreateForm">
+              <input id="wlNewListName" placeholder="New list name" maxlength="60" autocomplete="off" aria-label="New list name" />
+              <button class="button button-quiet" type="submit">Create list</button>
+            </form>
+            <form class="wl-inline-form" id="wlRenameForm">
+              <input id="wlRenameName" placeholder="Rename active list" maxlength="60" autocomplete="off" aria-label="Rename active list" />
+              <button class="button button-quiet" type="submit">Rename</button>
+            </form>
+            <button class="button button-quiet" id="wlDeleteList" type="button">Delete active list</button>
+          </div>
+          <form class="wl-inline-form wl-add-form" id="wlAddForm">
+            <input id="wlAddTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" aria-label="Ticker to add" />
+            <button class="button button-dark" type="submit">Add to list</button>
+          </form>
+          <p class="portfolio-message" id="wlMessage" role="status" aria-live="polite"></p>
+          <div class="wl-columns-wrap"><span class="wl-columns-label">Columns</span><div class="wl-columns" id="wlColumns"></div></div>
+          <div class="data-table-wrap"><table id="watchlistTable"></table></div>
+          <p class="view-empty" id="watchlistEmpty">No companies in this list yet. Add a ticker above, or star a company in the screener to put it in Starred.</p>
+          <p class="wl-note" id="wlTableNote"></p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">List performance</h2>
+          <div class="range-switch wl-perf-switch" id="wlPerfSwitch" role="group" aria-label="Performance window">
+            <button type="button" data-wl-years="1">1Y</button><button type="button" data-wl-years="3">3Y</button><button type="button" data-wl-years="5" class="selected">5Y</button>
+          </div>
+          <p class="wl-note" id="wlPerformance">Price performance loads with the list.</p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">Alerts</h2>
+          <p class="wl-note">In-app alerts, checked when the app loads and on refresh while open. Not real-time monitoring; no email/push.</p>
+          <h3 class="wl-sub-title">Price alerts</h3>
+          <div id="wlPriceAlerts"></div>
+          <h3 class="wl-sub-title">Fundamental alerts</h3>
+          <form class="wl-inline-form wl-alert-form" id="fundAlertForm">
+            <input id="fundAlertTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" aria-label="Alert ticker" />
+            <select id="fundAlertMetric" aria-label="Alert metric"></select>
+            <select id="fundAlertSide" aria-label="Alert condition"><option value="above">at or above</option><option value="below">at or below</option></select>
+            <input id="fundAlertValue" inputmode="decimal" placeholder="Value" aria-label="Alert value" />
+            <span class="wl-unit" id="fundAlertUnit"></span>
+            <button class="button button-dark" type="submit">Create alert</button>
+          </form>
+          <p class="portfolio-message" id="fundAlertMessage" role="status" aria-live="polite"></p>
+          <div id="wlFundAlerts"></div>
+          <p class="wl-note">Earnings calendar: not available — Northstar has no approved earnings-date source, so no dates are shown rather than guessed.</p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">Export / import</h2>
+          <p class="wl-note">One JSON file with your watchlists (including thesis notes), portfolio holdings and fundamental alerts. Importing replaces what is saved in this browser.</p>
+          <div class="portfolio-actions wl-io-actions">
+            <button class="button button-quiet" id="wlExport" type="button">Export JSON</button>
+            <label class="button button-quiet" for="wlImport">Import JSON<input type="file" id="wlImport" accept=".json,application/json" hidden /></label>
+          </div>
+          <p class="portfolio-message" id="wlIoMessage" role="status" aria-live="polite"></p>
+        </div>
+      </section>
     </main>
     <main id="portfolioView" hidden>
       <section class="workspace-heading">
@@ -228,12 +286,23 @@
           <input id="portfolioTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" />
           <input id="portfolioShares" type="number" min="0" step="any" placeholder="Shares" />
           <input id="portfolioCost" type="number" min="0" step="any" placeholder="Cost per share ($)" />
-          <button class="button button-dark" type="submit">Add holding</button>
+          <input id="portfolioDate" type="date" aria-label="Purchase date (optional)" title="Purchase date (optional)" />
+          <button class="button button-dark" type="submit">Add / update holding</button>
         </form>
+        <p class="wl-note">Adding a ticker you already hold replaces that holding, which is how you edit it. The purchase date is optional and is only stored and shown; CSV import/export stays ticker,shares,cost.</p>
+        <p class="wl-note" id="portfolioAsOf"></p>
         <p class="portfolio-message" id="portfolioMessage"></p>
         <div class="data-table-wrap"><table id="portfolioTable"></table></div>
         <p class="portfolio-totals" id="portfolioTotals"></p>
         <p class="portfolio-totals" id="portfolioRisk"></p>
+        <div class="wl-perf-block">
+          <h2 class="wl-panel-title">Price performance</h2>
+          <div class="range-switch wl-perf-switch" id="portfolioPerfSwitch" role="group" aria-label="Portfolio performance window">
+            <button type="button" data-pf-years="1">1Y</button><button type="button" data-pf-years="3">3Y</button><button type="button" data-pf-years="5" class="selected">5Y</button>
+          </div>
+          <p class="wl-note" id="portfolioPerformance">Add holdings to see value-weighted price performance.</p>
+        </div>
+        <p class="wl-note">Local tracker stored in this browser only. Not a brokerage record or investment advice.</p>
         <p class="view-empty" id="portfolioEmpty">No holdings yet. Add one above, or import a CSV with one holding per line: ticker,shares,cost per share.</p>
         <div class="portfolio-actions">
           <label class="button button-quiet" for="portfolioCsv">Import CSV<input type="file" id="portfolioCsv" accept=".csv,text/csv" hidden /></label>
@@ -265,6 +334,7 @@
           <div class="chart-panel"><div class="section-top"><div><p class="eyebrow">PRICE PERFORMANCE</p><h2 id="chartTitle">VST share price</h2></div><div class="range-switch" id="rangeSwitch"><button data-range="1d">1D</button><button data-range="1mo">1M</button><button data-range="6mo">6M</button><button class="selected" data-range="1y">1Y</button><button data-range="3y">3Y</button><button data-range="5y">5Y</button><button data-range="10y">10Y</button><button data-range="max">MAX</button></div></div><p class="chart-summary" id="chartSummary">Loading…</p><div class="price-chart"><svg id="priceChart" viewBox="0 0 1000 300" preserveAspectRatio="none"></svg><div class="chart-loading" id="chartLoading">Loading price history...</div><div class="chart-crosshair" id="chartCrosshair" hidden></div><div class="chart-crosshair-dot" id="chartCrosshairDot" hidden></div><div class="chart-tooltip" id="chartTooltip" hidden><strong id="chartTooltipDate"></strong><span id="chartTooltipPrice"></span></div></div><div class="chart-axis-dates" id="chartAxisDates"></div><div class="chart-legend" id="chartLegend" hidden><span class="legend-price">— Price</span><span class="legend-ma50" hidden>— 50-day avg</span><span class="legend-ma200" hidden>— 200-day avg</span></div></div>
           <div class="price-history" id="priceHistory" hidden><div class="section-top"><div><p class="eyebrow">PRICE HISTORY</p><h2>Recent prices</h2></div></div><div class="price-history-grid" id="priceHistoryBody"></div><p class="val-note" id="priceHistoryNote"></p><div class="data-table-wrap"><table id="priceHistoryTable"></table></div></div>
           <div class="company-description" id="companyDescription" hidden><p class="eyebrow">ABOUT THE COMPANY</p><p id="companyDescriptionText"></p><p class="desc-source" id="companyDescriptionSource"></p></div>
+          <div class="research-card thesis-notes" id="thesisNotes" hidden><p class="eyebrow">YOUR WATCHLISTS</p><h2>Your thesis notes</h2><div id="thesisNotesBody"></div></div>
           <div class="overview-grid"><div class="research-card"><p class="eyebrow">RESEARCH SNAPSHOT</p><h2>Pros &amp; cons</h2><div class="thesis"><div><h3><i data-lucide="plus"></i> Strengths</h3><ul id="prosList"></ul></div><div><h3><i data-lucide="minus"></i> Watchouts</h3><ul id="consList"></ul></div></div></div><div class="research-card"><p class="eyebrow">KEY NUMBERS</p><h2>At a glance</h2><div class="key-metrics" id="keyMetrics"></div></div></div>
         </section>
         <section class="profile-section" id="comparison"><div class="section-heading"><p class="eyebrow">PEER ANALYSIS</p><h2>Pure comparison</h2><p>Compare valuation, profitability, growth, and scale against the closest listed peers.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Peer set</span><button class="button button-quiet" id="peerSetBtn">Closest peers <i data-lucide="chevron-down"></i></button></div><div class="data-table-wrap"><table id="comparisonTable"></table></div></div><div class="data-panel peer-cmp-panel" id="peerCmpPanel"><div class="peer-cmp-head"><h3>Advanced peer comparison</h3><span class="peer-cmp-badge">Up to 10 peers</span></div><p class="peer-cmp-intro">Build your own peer set and compare growth, margins, returns, leverage, valuation and price performance. Figures come from the stored filings for each company; a dash means the figure is not reported, never an estimate.</p><div class="peer-cmp-controls"><div class="peer-cmp-chips" id="peerCmpChips"></div><button type="button" class="button button-quiet" id="peerCmpReset">Reset to closest peers</button></div><div class="peer-cmp-search-row"><label class="peer-cmp-search-label">Add a peer<input type="search" id="peerCmpSearch" placeholder="Search ticker or company" autocomplete="off"></label><div class="peer-cmp-results" id="peerCmpSearchResults" hidden></div></div><p class="peer-cmp-message" id="peerCmpMessage" role="status" aria-live="polite"></p><div class="peer-cmp-columns-wrap"><span class="peer-cmp-columns-label">Columns</span><div class="peer-cmp-columns" id="peerCmpColumns"></div></div><p class="peer-cmp-status" id="peerCmpStatus"></p><div class="data-table-wrap"><table id="peerCompareTable"></table></div><p class="peer-cmp-note" id="peerCompareNote"></p><div class="peer-cmp-chart-head"><h4>Price performance, rebased to 100</h4><div class="range-switch" id="peerCmpRangeSwitch"><button type="button" data-peer-range="1">1Y</button><button type="button" data-peer-range="3">3Y</button><button type="button" data-peer-range="5" class="selected">5Y</button></div></div><div class="peer-cmp-chart" id="peerCmpChart"></div><div class="peer-cmp-legend" id="peerCmpLegend"></div><p class="peer-cmp-chart-note" id="peerCmpChartNote"></p><div class="peer-cmp-actions"><button type="button" class="button button-quiet" id="peerCmpExportCsv">Export CSV</button><button type="button" class="button button-quiet" id="peerCmpExportXlsx">Export Excel</button></div><div class="peer-cmp-save-row"><label class="peer-cmp-save-label">Save this peer group<input type="text" id="peerCmpGroupName" placeholder="Group name" autocomplete="off"></label><button type="button" class="button button-quiet" id="peerCmpSaveGroup">Save group</button></div><div class="peer-cmp-saved" id="peerCmpSavedGroups"></div></div></section>
@@ -298,6 +368,6 @@
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js?v=2"></script><script src="app.js?v=17"></script><script src="dcf.js?v=1"></script><script src="peer-compare.js?v=1"></script><script src="research.js?v=1"></script><script src="profile.js?v=31"></script>
+    <script src="api-client.js?v=2"></script><script src="watchlist.js?v=1"></script><script src="app.js?v=18"></script><script src="dcf.js?v=1"></script><script src="peer-compare.js?v=1"></script><script src="research.js?v=1"></script><script src="profile.js?v=32"></script>
   </body>
 </html>
