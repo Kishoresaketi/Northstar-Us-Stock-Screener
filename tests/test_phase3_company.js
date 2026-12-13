@@ -263,8 +263,8 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(indexHtml, 'profile.js?v=30', 'index.html loads profile.js?v=30');
-checkContains(indexHtml, 'profile.css?v=13', 'index.html loads profile.css?v=13');
+checkContains(indexHtml, 'profile.js?v=31', 'index.html loads profile.js?v=31');
+checkContains(indexHtml, 'profile.css?v=14', 'index.html loads profile.css?v=14');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 
@@ -307,7 +307,7 @@ let insiderTxData = null;
 let insiderTxLoaded = false;
 // Phase 6 batch 6a: loadInsiderTx reads the shared header list.
 const INSIDER_TX_HEADERS = ['Transaction date', 'Filing date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'];
-const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setChartSummaryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'insiderTxRows', 'insiderTxNoteText', 'loadInsiderTx', 'peerCmpEl', 'peerCmpSetMessage', 'resetPeerComparePanel'];
+const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setChartSummaryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'insiderTxRows', 'insiderTxNoteText', 'loadInsiderTx', 'peerCmpEl', 'peerCmpSetMessage', 'resetPeerComparePanel', 'clearResearchPanel'];
 for (const name of fns3c) eval(extract(name));
 
 async function main3c() {

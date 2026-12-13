@@ -259,3 +259,20 @@ EPS growth and price performance:
   (revenue growth TTM, margins TTM, ROIC, ROE, FCF margin, debt/equity,
   net debt, P/E, EV/EBITDA, price/sales, price/FCF), period labelled
   per company. Missing stays missing.
+
+## Research answers (Phase 8, Dec 13, 2026)
+
+`research.js` computes deterministic answers to eight research
+questions from the stored reported financials. No AI/LLM API is
+involved; the panel is labelled "Research answers, computed from
+reported data". Every answer cites figures and periods; judgement
+words carry their stated rule (growth slowdown = latest FY growth
+more than 2 points below the prior shown years' average; SBC high =
+above 10% of revenue or 25% of operating cash flow; risk flags:
+net debt/EBITDA above 3x, debt/equity above 2x, current ratio below
+1x, interest cover below 3x, operating margin down over 5 points in
+three years, negative FCF, revenue decline). Segment causes,
+buyback spending and non-financial risks are not stored fields and
+the answers say so. No recommendation language is generated; a test
+pins that. Valuation ranking reuses the Phase 5 midrank percentile
+against year-end multiples.

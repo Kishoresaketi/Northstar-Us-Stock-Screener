@@ -234,8 +234,8 @@ check(src.includes("renderOwnershipHistory(symbol)"), 'shareholding load renders
 check(src.includes("'Latest Form 4 filing date'"), 'top insiders header names the filing date');
 check(src.includes("'Filing date'"), 'top institutions header names the filing date');
 check(html.includes('id="positionChangesTable"') && html.includes('id="ownershipTrendTable"'), 'index.html has the ownership panels');
-check(html.includes('profile.js?v=30'), 'index.html loads profile.js?v=30');
-check(html.includes('profile.css?v=13'), 'index.html loads profile.css?v=13');
+check(html.includes('profile.js?v=31'), 'index.html loads profile.js?v=31');
+check(html.includes('profile.css?v=14'), 'index.html loads profile.css?v=14');
 
 // --- Real stored data: exactly one quarter, honestly labelled -----------
 const sharePath = path.join(ROOT, 'data', 'shareholding.json');

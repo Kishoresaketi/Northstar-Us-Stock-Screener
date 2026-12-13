@@ -13,7 +13,7 @@
     <script src="vendor/lucide.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=9" />
     <link rel="stylesheet" href="search.css?v=2" />
-    <link rel="stylesheet" href="profile.css?v=13" />
+    <link rel="stylesheet" href="profile.css?v=14" />
     <link rel="stylesheet" href="fixes.css?v=3" />
   </head>
   <body>
@@ -258,7 +258,7 @@
         <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">—</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">—</h1><p id="profileTicker">—</p></div></div>
         <div class="profile-quote"><strong id="profilePrice">—</strong><span id="profileChange">—</span><small id="profileUpdated">Loading…</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
       </section>
-      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#valmultiples">Valuation multiples</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a></nav>
+      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#valmultiples">Valuation multiples</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a><a href="#research">Research answers</a></nav>
       <div class="profile-body">
         <div id="dataNotes" class="data-notes" hidden><h3><i data-lucide="info"></i> Data notes</h3><ul id="dataNotesList"></ul></div>
         <section class="profile-section" id="overview">
@@ -288,6 +288,7 @@
         <section class="profile-section" id="insiders"><div class="section-heading"><p class="eyebrow">INSIDER TRANSACTIONS</p><h2>Insider transactions</h2><p id="insiderTxNote">Recent Form 4 transactions by company insiders.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="insiderTxTable"></table></div></div></section>
         <section class="profile-section" id="documents"><div class="section-heading"><p class="eyebrow">SEC FILINGS</p><h2>Documents</h2><p>Company filings on SEC EDGAR.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="documentsTable"></table></div></div></section>
         <section class="profile-section" id="insights"><div class="section-heading"><p class="eyebrow">RESEARCH NOTES</p><h2>Insights</h2><p>Structured observations based on the company profile and financial trend.</p></div><div class="insights-grid" id="insightsGrid"></div></section>
+        <section class="profile-section" id="research"><div class="section-heading"><p class="eyebrow">RESEARCH ANSWERS</p><h2>Research answers, computed from reported data</h2><p>Deterministic answers computed from the stored reported financials. No AI model and no analyst estimates are involved: each answer cites the figures and periods it used, states any rule behind a judgement word, and says plainly when the stored data cannot answer. Nothing here is a recommendation.</p></div><div class="data-panel research-panel" id="researchPanel"></div></section>
       </div>
     </main>
 
@@ -297,6 +298,6 @@
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js?v=2"></script><script src="app.js?v=17"></script><script src="dcf.js?v=1"></script><script src="peer-compare.js?v=1"></script><script src="profile.js?v=30"></script>
+    <script src="api-client.js?v=2"></script><script src="app.js?v=17"></script><script src="dcf.js?v=1"></script><script src="peer-compare.js?v=1"></script><script src="research.js?v=1"></script><script src="profile.js?v=31"></script>
   </body>
 </html>

@@ -1449,6 +1449,7 @@ function renderFinancials(data) {
   renderEarningsHistory(data);
   renderHistVal(data);
   renderValMultiples(data);
+  renderResearch(data);
   loadShareholding(data.symbol);
   loadInsiderTx(data.symbol);
   loadDescription(data.symbol);
@@ -1540,6 +1541,7 @@ function clearProfileExtras() {
   });
   dcfDefaults = null;
   resetPeerComparePanel();
+  clearResearchPanel('Loading research answers…');
   PROFILE_NOTE_IDS.forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
   // Phase 6 batch 6a: ownership state clears with the rest — holder
   // groups collapse and their percentage spans blank, so the previous
@@ -1610,6 +1612,42 @@ function clearProfileForNavigation() {
   if (valNote) valNote.textContent = 'Loading valuation…';
   const updated = document.querySelector('#profileUpdated');
   if (updated) updated.textContent = 'Loading…';
+}
+
+// Research answers (Phase 8): deterministic answers computed by
+// research.js from the stored reported financials. No AI model is
+// involved and the section says so. The valuation answer needs the
+// 10-year chart history, fetched async with the navigation token
+// guard, like renderValMultiples; the other seven render at once.
+function renderResearchPanel(answers) {
+  const panel = document.querySelector('#researchPanel');
+  if (!panel) return;
+  panel.innerHTML = answers.map(a => `
+    <details class="research-item" data-research="${escapeHtml(a.id)}">
+      <summary><span>${escapeHtml(a.question)}</span><small>${a.available ? 'Computed from reported data' : 'Not answerable from stored data'}</small></summary>
+      <div class="research-body">
+        <p class="research-headline">${escapeHtml(a.headline)}</p>
+        <ul>${a.lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
+        <p class="research-source">${escapeHtml(a.source)}</p>
+      </div>
+    </details>`).join('');
+}
+async function renderResearch(data) {
+  const navSeq = profileNavToken();
+  renderResearchPanel(researchAnswers(data, null));
+  let points = null;
+  try {
+    const chart = await NorthstarAPI.chart(data.symbol, '10y');
+    points = chart.points || [];
+  } catch (error) { /* valuation answer stays in its waiting state */ }
+  if (!isCurrentProfileNav(navSeq)) return;
+  if (points && points.length && (data.annual || []).length) {
+    renderResearchPanel(researchAnswers(data, histValRows(data.annual, points)));
+  }
+}
+function clearResearchPanel(message) {
+  const panel = document.querySelector('#researchPanel');
+  if (panel) panel.innerHTML = `<p class="research-empty">${escapeHtml(message)}</p>`;
 }
 function renderFinancialsUnavailable(message) {
   clearProfileShell(message);
