@@ -66,3 +66,7 @@
 .dcf-sens-table .dcf-base-cell{font-weight:700;background:#eef5e1;outline:1px solid var(--accent)}
 .dcf-sens-empty{color:var(--muted);font-size:12px;line-height:1.6;margin:0}
 @media(max-width:800px){.dcf-inputs{grid-template-columns:1fr 1fr}.dcf-sens-grid{grid-template-columns:1fr}}
+
+/* Phase 6 batch 6a: position-changes and ownership-trend panels sit
+   below the holder groups inside the shareholding section. */
+.ownership-panel{margin-top:18px}

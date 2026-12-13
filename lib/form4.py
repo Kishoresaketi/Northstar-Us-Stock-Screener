@@ -590,7 +590,8 @@ def _parse_price(text):
         return None
 
 
-def parse_form4_transactions(xml_bytes, symbol):
+def parse_form4_transactions(xml_bytes, symbol, filing_date=None,
+                             accession=None):
     """Transaction rows from one Form 4 XML for one ticker.
 
     Returns a list of dicts, in document order, one per
@@ -603,7 +604,12 @@ def parse_form4_transactions(xml_bytes, symbol):
     gifts and grants often carry no price), "value" (shares * price or
     None), "shares_after" (shares owned after the transaction or
     None)}. Rows without a transaction date or share count are skipped,
-    never guessed. Derivative-table rows are never parsed.
+    never guessed. Derivative-table rows are never parsed. Each row
+    also carries "filing_date" and "accession": the Form 4 XML itself
+    has no filing date (that lives in the EDGAR filing index), so the
+    caller passes the date/accession it enumerated the filing from
+    (Phase 6 batch 6a); both stay None when unknown, never guessed
+    from the transaction date.
     """
     try:
         root = ET.fromstring(xml_bytes)
@@ -649,6 +655,8 @@ def parse_form4_transactions(xml_bytes, symbol):
                 "price": price,
                 "value": (shares * price) if price is not None else None,
                 "shares_after": shares_after,
+                "filing_date": filing_date or None,
+                "accession": accession or None,
             })
     return transactions
 
@@ -754,6 +762,25 @@ def latest_per_owner(hits):
     for filings in by_owner.values():
         filings.sort(key=lambda f: (f["file_date"], f["adsh"]), reverse=True)
     return by_owner
+
+
+def filing_index_from_hits(hits):
+    """{accession: filing_date} from enumerate_filings hits.
+
+    Phase 6 batch 6a: the efts enumeration already returns each
+    filing's file_date; this folds the per-owner hits into one index
+    keyed by accession so a build can stamp every transaction row
+    with the date its Form 4 reached EDGAR, separately from the
+    transaction date inside the XML. Hits without a file_date are
+    skipped — an unknown filing date stays unknown.
+    """
+    index = {}
+    for hit in hits or []:
+        adsh = hit.get("adsh")
+        file_date = hit.get("file_date")
+        if adsh and file_date and adsh not in index:
+            index[adsh] = file_date
+    return index
 
 
 def form4_url(issuer_cik, adsh):

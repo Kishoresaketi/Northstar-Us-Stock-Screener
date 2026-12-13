@@ -263,8 +263,8 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(indexHtml, 'profile.js?v=28', 'index.html loads profile.js?v=28');
-checkContains(indexHtml, 'profile.css?v=11', 'index.html loads profile.css?v=11');
+checkContains(indexHtml, 'profile.js?v=29', 'index.html loads profile.js?v=29');
+checkContains(indexHtml, 'profile.css?v=12', 'index.html loads profile.css?v=12');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 
@@ -302,7 +302,9 @@ let dcfDefaults = null;
 let profileNavSeq = 0;
 let insiderTxData = null;
 let insiderTxLoaded = false;
-const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setChartSummaryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'loadInsiderTx'];
+// Phase 6 batch 6a: loadInsiderTx reads the shared header list.
+const INSIDER_TX_HEADERS = ['Transaction date', 'Filing date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'];
+const fns3c = ['profileNavToken', 'isCurrentProfileNav', 'clearProfileTables', 'clearProfileExtras', 'setPriceHistoryMessage', 'setChartSummaryMessage', 'setDescriptionMessage', 'clearProfileShell', 'clearProfileForNavigation', 'renderFinancialsUnavailable', 'table', 'emptyTable', 'escapeHtml', 'fmtDate', 'fmtShares', 'fmtDollars', 'fmtMillions', 'insiderTxRows', 'insiderTxNoteText', 'loadInsiderTx'];
 for (const name of fns3c) eval(extract(name));
 
 async function main3c() {

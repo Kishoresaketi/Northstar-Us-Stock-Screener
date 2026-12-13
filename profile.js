@@ -268,10 +268,206 @@ function shareholdingSummaryRows(instPct, insidersPct) {
   return [['Institutions', fmtPct(instPct)], ['Insiders', fmtPct(insidersPct)], ['Public (aggregate)', fmtPct(1 - instPct - insidersPct)]];
 }
 function topInstitutionRows(top) {
-  return (top || []).map((holder, i) => [i + 1, holder.name || '—', fmtShares(holder.shares), fmtPct(holder.pct)]);
+  return (top || []).map((holder, i) => [i + 1, holder.name || '—', fmtShares(holder.shares), fmtPct(holder.pct), holder.filing_date ? fmtDate(holder.filing_date) : '—']);
 }
 function topInsiderRows(top) {
   return (top || []).map((holder, i) => [i + 1, holder.name || '—', fmtShares(holder.shares), fmtPct(holder.pct), holder.filing_date || '—']);
+}
+
+// Phase 6 batch 6a: institutional position changes and ownership trend.
+// Stored data today holds ONE 13F quarter (data/shareholding.json +
+// data/top-holders.json, top-level quarter/label/entries). A future
+// build may store several quarters by adding a top-level "quarters"
+// array to either file: [{quarter: "2026-06-30", label: "Q2 2026",
+// entries: {TICKER: {...same entry shape as today...}}}], oldest
+// first. When two or more quarters are stored, the change engine and
+// the trend light up with no code change; with one quarter the UI
+// says so plainly and never invents a prior quarter. Holder rows may
+// carry filing_date (the 13F filing date) once a build stores it;
+// until then the column is blank and the note says filing dates are
+// not stored. A full holder list may be stored as
+// institutions.holders; otherwise only institutions.top (top 5) is
+// known, and new/closed are labelled as entering/leaving the stored
+// top holders, because dropping out of the top 5 is not proof a
+// position closed. See docs/phase6-ownership-notes.md.
+function ownershipQuarterList(data) {
+  if (!data) return [];
+  if (Array.isArray(data.quarters) && data.quarters.length) {
+    return data.quarters.filter(q => q && q.quarter && q.entries);
+  }
+  if (data.quarter && data.entries) return [{ quarter: data.quarter, label: data.label || data.quarter, entries: data.entries }];
+  return [];
+}
+// Merged per-symbol history, oldest quarter first. Pure.
+function ownershipHistory(symbol, shareholding, topHolders) {
+  const byQuarter = new Map();
+  const slot = (quarter, label) => {
+    if (!byQuarter.has(quarter)) byQuarter.set(quarter, { quarter, label: label || quarter, shareEntry: null, topEntry: null });
+    const row = byQuarter.get(quarter);
+    if (label) row.label = label;
+    return row;
+  };
+  ownershipQuarterList(shareholding).forEach(q => {
+    const entry = q.entries[symbol];
+    if (entry) slot(q.quarter, q.label).shareEntry = entry;
+  });
+  ownershipQuarterList(topHolders).forEach(q => {
+    const entry = q.entries[symbol];
+    if (entry) slot(q.quarter, q.label).topEntry = entry;
+  });
+  return [...byQuarter.values()].sort((a, b) => String(a.quarter).localeCompare(String(b.quarter)));
+}
+function ownershipHolders(topEntry) {
+  const inst = topEntry && topEntry.institutions;
+  if (!inst) return { holders: [], complete: false };
+  if (Array.isArray(inst.holders) && inst.holders.length) return { holders: inst.holders, complete: true };
+  return { holders: Array.isArray(inst.top) ? inst.top : [], complete: false };
+}
+function holderKey(holder) {
+  const cik = String((holder && holder.cik) || '').replace(/^0+/, '');
+  if (cik) return `cik:${cik}`;
+  return `name:${String((holder && holder.name) || '').trim().toLowerCase()}`;
+}
+// Quarter-over-quarter position changes between two holder lists.
+// Pure. Status: new / increased / reduced / closed / unchanged.
+// pctChange is relative to the prior position (null for new).
+function positionChanges(prevHolders, currHolders) {
+  const aggregate = (holders) => {
+    const map = new Map();
+    (holders || []).forEach(holder => {
+      if (!holder || holder.shares == null) return;
+      const key = holderKey(holder);
+      const row = map.get(key) || { name: holder.name || '—', cik: holder.cik || '', shares: 0, pct: null };
+      row.shares += holder.shares;
+      if (holder.pct != null) row.pct = (row.pct || 0) + holder.pct;
+      map.set(key, row);
+    });
+    return map;
+  };
+  const prev = aggregate(prevHolders);
+  const curr = aggregate(currHolders);
+  const changes = [];
+  new Set([...prev.keys(), ...curr.keys()]).forEach(key => {
+    const before = prev.get(key);
+    const after = curr.get(key);
+    const prevShares = before ? before.shares : 0;
+    const currShares = after ? after.shares : 0;
+    const shareChange = currShares - prevShares;
+    let status = 'unchanged';
+    if (!before && after) status = 'new';
+    else if (before && !after) status = 'closed';
+    else if (shareChange > 0) status = 'increased';
+    else if (shareChange < 0) status = 'reduced';
+    changes.push({
+      name: (after || before).name,
+      cik: (after || before).cik,
+      status,
+      prevShares: before ? prevShares : null,
+      currShares: after ? currShares : null,
+      shareChange,
+      pctChange: before && prevShares ? shareChange / prevShares : null,
+      prevPct: before ? before.pct : null,
+      currPct: after ? after.pct : null,
+    });
+  });
+  const order = { new: 0, increased: 1, reduced: 2, closed: 3, unchanged: 4 };
+  return changes.sort((a, b) => order[a.status] - order[b.status] || Math.abs(b.shareChange) - Math.abs(a.shareChange) || a.name.localeCompare(b.name));
+}
+function fmtSignedShares(value) {
+  if (value == null) return '—';
+  if (!value) return '0';
+  return `${value > 0 ? '+' : '-'}${fmtShares(Math.abs(value))}`;
+}
+const POSITION_CHANGE_HEADERS = ['Manager', 'Change', 'Prior shares', 'Current shares', 'Share change', '% change'];
+function positionChangeRows(changes, complete) {
+  const labels = {
+    new: complete ? 'New position' : 'New to stored top holders',
+    increased: 'Increased',
+    reduced: 'Reduced',
+    closed: complete ? 'Closed position' : 'Left stored top holders',
+    unchanged: 'Unchanged',
+  };
+  return (changes || []).map(change => [
+    change.name,
+    labels[change.status] || change.status,
+    change.prevShares == null ? '—' : fmtShares(change.prevShares),
+    change.currShares == null ? '—' : fmtShares(change.currShares),
+    fmtSignedShares(change.shareChange),
+    change.pctChange == null ? '—' : fmtSignedPct(change.pctChange),
+  ]);
+}
+const OWNERSHIP_TREND_HEADERS = ['Quarter', 'Reporting period ended', 'Institutions', 'Institutional shares', 'Managers reporting', 'Change vs prior quarter'];
+// One row per stored quarter, oldest first. Pure.
+function ownershipTrendRows(history) {
+  return (history || []).map((row, i) => {
+    const entry = row.shareEntry || {};
+    const pct = entry.institutions_pct != null ? entry.institutions_pct : (row.topEntry && row.topEntry.institutions ? row.topEntry.institutions.pct : null);
+    const shares = entry.institutions_shares != null ? entry.institutions_shares : (row.topEntry && row.topEntry.institutions ? row.topEntry.institutions.total_shares : null);
+    const filers = entry.filers != null ? entry.filers : (row.topEntry && row.topEntry.institutions ? row.topEntry.institutions.managers : null);
+    const prior = i > 0 ? (history[i - 1].shareEntry || {}) : null;
+    const priorPct = prior && prior.institutions_pct != null ? prior.institutions_pct : null;
+    const delta = pct != null && priorPct != null ? `${pct - priorPct >= 0 ? '+' : '-'}${Math.abs((pct - priorPct) * 100).toFixed(1)} pts` : '—';
+    return [row.label, fmtDate(row.quarter), fmtPct(pct), fmtShares(shares), filers == null ? '—' : Number(filers).toLocaleString('en-US'), delta];
+  });
+}
+// Date labelling for the ownership section. Reporting period end and
+// filing date are different dates and are never merged; 13F data is
+// delayed by design and is never called real-time. Pure.
+function ownershipDateNote(history, holders) {
+  const latest = history && history.length ? history[history.length - 1] : null;
+  if (!latest) return '';
+  const anyFilingDate = (holders || []).some(holder => holder && holder.filing_date);
+  const filing = anyFilingDate
+    ? 'Filing dates are shown where stored; a blank filing date means that holder\u2019s filing date is not stored.'
+    : 'Filing dates for institutional holders are not stored in the current data, so only the reporting period is shown.';
+  return `Reporting period ended ${fmtDate(latest.quarter)} (${latest.label}). Form 13F reports are filed after the quarter ends, so these holdings are delayed, not real-time. ${filing}`;
+}
+function positionChangesNote(history, complete) {
+  if (!history || !history.length) return 'No 13F quarters are stored for this company, so position changes cannot be computed.';
+  const latest = history[history.length - 1];
+  if (history.length < 2) {
+    return `Only one quarter of 13F holdings is stored (${latest.label}, reporting period ended ${fmtDate(latest.quarter)}), so quarter-over-quarter position changes cannot be computed yet. New, increased, reduced and closed positions will appear here once a second quarter is stored. Current holders are listed under Institutions above.`;
+  }
+  const prior = history[history.length - 2];
+  const scope = complete
+    ? 'among all stored institutional holders'
+    : 'among the stored top holders only: a manager outside the stored top holders in either quarter cannot be classified, so entering or leaving that list is not proof a position opened or closed';
+  return `Comparing ${latest.label} (reporting period ended ${fmtDate(latest.quarter)}) with ${prior.label} (reporting period ended ${fmtDate(prior.quarter)}), ${scope}. Form 13F reports are filed after the quarter ends, so these changes are delayed, not real-time.`;
+}
+function ownershipTrendNote(history) {
+  if (!history || !history.length) return 'No 13F quarters are stored for this company.';
+  if (history.length < 2) {
+    const only = history[0];
+    return `One quarter is stored (${only.label}, reporting period ended ${fmtDate(only.quarter)}), so the trend has a single point. It will extend as more quarters are stored.`;
+  }
+  return 'Institutional ownership by 13F reporting period, oldest first. Each point is the position at that quarter end, reported in filings made after the quarter ended; it is delayed data, not real-time.';
+}
+function renderOwnershipHistory(symbol) {
+  const history = ownershipHistory(symbol, shareholdingData, topHoldersData);
+  const changesNote = document.querySelector('#positionChangesNote');
+  const trendNote = document.querySelector('#ownershipTrendNote');
+  if (!history.length) {
+    emptyTable('positionChangesTable', POSITION_CHANGE_HEADERS, 'No 13F holdings are stored for this company.');
+    emptyTable('ownershipTrendTable', OWNERSHIP_TREND_HEADERS, 'No 13F holdings are stored for this company.');
+    if (changesNote) changesNote.textContent = positionChangesNote(history, false);
+    if (trendNote) trendNote.textContent = ownershipTrendNote(history);
+    return history;
+  }
+  const latest = ownershipHolders(history[history.length - 1].topEntry);
+  if (history.length < 2) {
+    emptyTable('positionChangesTable', POSITION_CHANGE_HEADERS, 'Position changes need two stored quarters; only one is stored so far.');
+  } else {
+    const prior = ownershipHolders(history[history.length - 2].topEntry);
+    const complete = latest.complete && prior.complete;
+    const changes = positionChanges(prior.holders, latest.holders);
+    if (changes.length) table('positionChangesTable', POSITION_CHANGE_HEADERS, positionChangeRows(changes, complete));
+    else emptyTable('positionChangesTable', POSITION_CHANGE_HEADERS, 'No institutional holders are stored for the two most recent quarters.');
+    if (changesNote) changesNote.textContent = positionChangesNote(history, complete);
+  }
+  if (history.length < 2 && changesNote) changesNote.textContent = positionChangesNote(history, latest.complete);
+  table('ownershipTrendTable', OWNERSHIP_TREND_HEADERS, ownershipTrendRows(history));
+  if (trendNote) trendNote.textContent = ownershipTrendNote(history);
+  return history;
 }
 let shareholdingData = null;
 let shareholdingLoaded = false;
@@ -305,8 +501,9 @@ async function loadShareholding(symbol) {
     const entry = shareholdingData.entries && shareholdingData.entries[symbol];
     if (!entry || entry.institutions_pct == null) {
       emptyTable('shareholdingTable', ['Holder', 'Share'], 'No institutional holdings reported for this company in the latest 13F quarter.');
-      emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%'], 'No institutional holders reported for this company in the latest 13F quarter.');
-      emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], 'No Form 4 insider holdings reported for this company.');
+      emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%', 'Filing date'], 'No institutional holders reported for this company in the latest 13F quarter.');
+      emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4 filing date'], 'No Form 4 insider holdings reported for this company.');
+      renderOwnershipHistory(symbol);
       return;
     }
     // Top holders are best-effort: an older deploy may not have the file yet.
@@ -331,6 +528,8 @@ async function loadShareholding(symbol) {
         ? `Who holds the shares — institutions from SEC Form 13F filings, ${shareholdingData.label}, and insiders from each holder's most recent Form 4. ${(entry.filers || 0).toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. A shared-discretion block counts once, attributed to the manager who reported the largest amount; large investment complexes file through several separate entities, so one complex can appear on several rows. Public is the aggregate remainder — no named public holders exist in any filing.`
         : `Who holds the shares, from SEC Form 13F filings — ${shareholdingData.label}. ${(entry.filers || 0).toLocaleString('en-US')} managers reported ${fmtPct(entry.institutions_pct)} of shares outstanding. Insiders are not in 13F filings, so the public figure includes them.`;
       if (topEntry && insiders && insiders.overlap) text += ` ${insiders.overlap_note || 'Insider holdings overlap across related holders, so no insider total is shown for this company.'}`;
+      const dateNote = ownershipDateNote(ownershipHistory(symbol, shareholdingData, topHoldersData), topEntry && topEntry.institutions && topEntry.institutions.top);
+      if (dateNote) text += ` ${dateNote}`;
       note.textContent = text;
     }
     table('shareholdingTable', ['Holder', 'Share'], shareholdingSummaryRows(entry.institutions_pct, insidersPct));
@@ -343,16 +542,18 @@ async function loadShareholding(symbol) {
     const publicPctEl = pctEl('#holderPctPublic');
     if (publicPctEl) publicPctEl.textContent = fmtPct(insidersPct == null ? 1 - entry.institutions_pct : 1 - entry.institutions_pct - insidersPct);
     const instTop = topEntry && topEntry.institutions && topEntry.institutions.top;
-    if (instTop && instTop.length) table('topInstitutionsTable', ['#', 'Manager', 'Shares', '%'], topInstitutionRows(instTop));
-    else emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%'], topHoldersData ? 'No institutional holders reported for this company in the latest 13F quarter.' : 'Top holder data is still being built — check back soon.');
+    if (instTop && instTop.length) table('topInstitutionsTable', ['#', 'Manager', 'Shares', '%', 'Filing date'], topInstitutionRows(instTop));
+    else emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%', 'Filing date'], topHoldersData ? 'No institutional holders reported for this company in the latest 13F quarter.' : 'Top holder data is still being built — check back soon.');
     const insiderTop = insiders && insiders.top;
-    if (insiderTop && insiderTop.length) table('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], topInsiderRows(insiderTop));
-    else emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], topHoldersData ? 'No Form 4 insider holdings reported for this company.' : 'Top holder data is still being built — check back soon.');
+    if (insiderTop && insiderTop.length) table('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4 filing date'], topInsiderRows(insiderTop));
+    else emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4 filing date'], topHoldersData ? 'No Form 4 insider holdings reported for this company.' : 'Top holder data is still being built — check back soon.');
+    renderOwnershipHistory(symbol);
   } catch (error) {
     if (!isCurrentProfileNav(navSeq)) return;
     emptyTable('shareholdingTable', ['Holder', 'Share'], 'Shareholding data is still being built — check back soon.');
-    emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%'], 'Shareholding data is still being built — check back soon.');
-    emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4'], 'Shareholding data is still being built — check back soon.');
+    emptyTable('topInstitutionsTable', ['#', 'Manager', 'Shares', '%', 'Filing date'], 'Shareholding data is still being built — check back soon.');
+    emptyTable('topInsidersTable', ['#', 'Insider', 'Shares', '%', 'Latest Form 4 filing date'], 'Shareholding data is still being built — check back soon.');
+    renderOwnershipHistory(symbol);
   }
 }
 // SEC Documents: filing indexes on EDGAR, built from the company's CIK
@@ -1300,11 +1501,11 @@ const DCF_FIELDS = [
   ['dcfTerminal', 'terminalGrowth', 'terminal growth'],
 ];
 let dcfDefaults = null;
-const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
+const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'positionChangesTable', 'ownershipTrendTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
 // Notes that carry ticker-specific text (batch 3c). The earnings-quality
 // note used to share the earnings-history note's id, so writing one
 // wrote the other; it now has its own id (see index.html).
-const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'valPctMethod', 'peerValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'priceHistoryNote'];
+const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'valPctMethod', 'peerValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'positionChangesNote', 'ownershipTrendNote', 'priceHistoryNote'];
 function clearProfileTables(message) {
   PROFILE_TABLE_IDS.forEach(id => {
     const el = document.querySelector(`#${id}`);
@@ -1329,6 +1530,15 @@ function clearProfileExtras() {
   });
   dcfDefaults = null;
   PROFILE_NOTE_IDS.forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  // Phase 6 batch 6a: ownership state clears with the rest — holder
+  // groups collapse and their percentage spans blank, so the previous
+  // ticker's split never shows on the next profile.
+  document.querySelectorAll('.holder-group.open').forEach(group => {
+    group.classList.remove('open');
+    const head = group.querySelector('.holder-group-head');
+    if (head) head.setAttribute('aria-expanded', 'false');
+  });
+  ['holderPctInstitutions', 'holderPctInsiders', 'holderPctPublic'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = '—'; });
   const updated = document.querySelector('#profileUpdated');
   if (updated) updated.textContent = '';
   const legend = document.querySelector('#chartLegend');
@@ -1548,6 +1758,24 @@ async function loadDescription(symbol) {
 // per ticker). Fetched lazily like the shareholding data, with a 15 s timeout.
 let insiderTxData = null;
 let insiderTxLoaded = false;
+// Phase 6 batch 6a: transaction date and Form 4 filing date are
+// separate columns. Stored rows carry filing_date only once the build
+// pipeline captures it (scripts/build_insider_transactions.py); until
+// then the column is blank and the note says filing dates are not
+// stored. Pure.
+const INSIDER_TX_HEADERS = ['Transaction date', 'Filing date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'];
+function insiderTxRows(transactions) {
+  return (transactions || []).map(t => [
+    fmtDate(t.date), t.filing_date ? fmtDate(t.filing_date) : '—', t.owner, `${t.label} (${t.code})`, fmtShares(t.shares), fmtDollars(t.price), t.value == null ? '—' : fmtMillions(t.value), fmtShares(t.shares_after),
+  ]);
+}
+function insiderTxNoteText(transactions) {
+  const base = 'The most recent 20 insider transactions per company, from all Form 4 filings on file (2016–2026, SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
+  const anyFilingDate = (transactions || []).some(t => t && t.filing_date);
+  return anyFilingDate
+    ? `${base} Transaction date is when the trade happened; filing date is when the Form 4 reached EDGAR. A blank filing date means it is not stored for that filing.`
+    : `${base} Dates shown are transaction dates; Form 4 filing dates are not stored in the current data, so the filing-date column is blank.`;
+}
 async function loadInsiderTx(symbol) {
   // Batch 3c: capture the navigation token — the transactions fetch can
   // resolve after the user has moved to another ticker.
@@ -1572,17 +1800,15 @@ async function loadInsiderTx(symbol) {
     if (!isCurrentProfileNav(navSeq)) return;
     const entry = insiderTxData.entries && insiderTxData.entries[symbol];
     if (!entry || !entry.transactions.length) {
-      emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'No insider transactions reported for this company in the Form 4 filings on file.');
+      emptyTable('insiderTxTable', INSIDER_TX_HEADERS, 'No insider transactions reported for this company in the Form 4 filings on file.');
       if (note) note.textContent = '';
       return;
     }
-    table('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], entry.transactions.map(t => [
-      fmtDate(t.date), t.owner, `${t.label} (${t.code})`, fmtShares(t.shares), fmtDollars(t.price), t.value == null ? '—' : fmtMillions(t.value), fmtShares(t.shares_after),
-    ]));
-    if (note) note.textContent = 'The most recent 20 insider transactions per company, from all Form 4 filings on file (2016–2026, SEC EDGAR), newest first. Gifts and grants often carry no price, so their value is blank.';
+    table('insiderTxTable', INSIDER_TX_HEADERS, insiderTxRows(entry.transactions));
+    if (note) note.textContent = insiderTxNoteText(entry.transactions);
   } catch (error) {
     if (!isCurrentProfileNav(navSeq)) return;
-    emptyTable('insiderTxTable', ['Date', 'Insider', 'Transaction', 'Shares', 'Price', 'Value', 'Shares after'], 'Insider transaction data is still being built — check back soon.');
+    emptyTable('insiderTxTable', INSIDER_TX_HEADERS, 'Insider transaction data is still being built — check back soon.');
     if (note) note.textContent = '';
   }
 }
