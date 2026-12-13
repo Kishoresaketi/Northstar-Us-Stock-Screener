@@ -70,3 +70,67 @@
 /* Phase 6 batch 6a: position-changes and ownership-trend panels sit
    below the holder groups inside the shareholding section. */
 .ownership-panel{margin-top:18px}
+
+/* --- Advanced peer comparison (Phase 7) --- */
+.peer-cmp-panel{margin-top:18px;padding:0 0 18px}
+.peer-cmp-head{display:flex;align-items:center;gap:12px;padding:16px 17px 0;flex-wrap:wrap}
+.peer-cmp-head h3{font-size:14px;margin:0}
+.peer-cmp-badge{font:700 10px Inter;color:#3c5314;background:#eef5e1;border:1px solid #d6e4bd;border-radius:3px;padding:3px 7px;text-transform:uppercase;letter-spacing:.4px}
+.peer-cmp-intro{padding:10px 17px 0;margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.peer-cmp-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 17px 0}
+.peer-cmp-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+.peer-cmp-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:15px;height:27px;padding:0 6px 0 11px;background:#fff;color:#59645f;font:700 11px Inter}
+.peer-cmp-chip small{font:600 9px 'DM Mono',monospace;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.peer-cmp-chip-subject{background:var(--soft);border-color:var(--accent);color:var(--ink);padding-right:11px}
+.peer-cmp-chip button{border:0;background:none;color:#98a39c;font-size:14px;line-height:1;cursor:pointer;padding:2px 5px;border-radius:50%}
+.peer-cmp-chip button:hover{color:var(--red);background:#fbeae9}
+.peer-cmp-no-peers{color:var(--muted);font-size:12px}
+.peer-cmp-search-row{position:relative;padding:14px 17px 0;max-width:460px}
+.peer-cmp-search-label,.peer-cmp-save-label{display:grid;gap:6px;font-size:11px;color:#647069}
+.peer-cmp-search-label input,.peer-cmp-save-label input{height:32px;border:1px solid var(--line);border-radius:3px;padding:0 9px;font:600 12px Inter;color:var(--ink);background:#fff;width:100%}
+.peer-cmp-results{position:absolute;left:17px;right:17px;top:100%;z-index:5;background:#fff;border:1px solid var(--line);box-shadow:0 10px 24px rgba(26,34,52,.12);max-height:280px;overflow:auto}
+.peer-cmp-results button{display:flex;align-items:baseline;gap:10px;width:100%;border:0;border-bottom:1px solid #edf0ed;background:none;padding:9px 12px;cursor:pointer;text-align:left;font:12px Inter;color:var(--ink)}
+.peer-cmp-results button:hover{background:var(--soft)}
+.peer-cmp-results button b{font:700 11px 'DM Mono',monospace}
+.peer-cmp-results button span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peer-cmp-results button em{font:10px 'DM Mono',monospace;color:var(--muted);font-style:normal}
+.peer-cmp-results-empty{margin:0;padding:10px 12px;color:var(--muted);font-size:12px}
+.peer-cmp-message{padding:10px 17px 0;margin:0;color:#536059;font-size:12px;line-height:1.6;min-height:0}
+.peer-cmp-message:empty{padding-top:0}
+.peer-cmp-columns-wrap{padding:14px 17px 0}
+.peer-cmp-columns-label{display:block;font-size:11px;color:#647069;margin-bottom:8px}
+.peer-cmp-columns{display:flex;flex-wrap:wrap;gap:7px 16px}
+.peer-cmp-columns label{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#536059;cursor:pointer}
+.peer-cmp-status{padding:12px 17px 0;margin:0;color:var(--muted);font:11px 'DM Mono',monospace}
+.peer-cmp-status:empty{padding-top:0}
+.peer-cmp-panel .data-table-wrap{margin-top:14px}
+#peerCompareTable th small{display:block;font:600 9px 'DM Mono',monospace;color:#98a39c;margin-top:2px;text-transform:none;letter-spacing:0}
+#peerCompareTable td small{display:block;color:#8a958e;font-size:10px;margin-top:2px}
+#peerCompareTable tr.peer-cmp-subject-row td{background:var(--soft);font-weight:600}
+#peerCompareTable td.peer-cmp-best{background:#e6f4ec;color:var(--green);font-weight:700}
+#peerCompareTable td.peer-cmp-worst{background:#fbeae9;color:var(--red)}
+.peer-cmp-remove{border:0;background:none;color:#98a39c;font-size:16px;line-height:1;cursor:pointer;padding:4px 7px;border-radius:50%}
+.peer-cmp-remove:hover{color:var(--red);background:#fbeae9}
+.peer-cmp-note{padding:12px 17px 0;margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.peer-cmp-chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 17px 0}
+.peer-cmp-chart-head h4{font-size:12px;margin:0}
+.peer-cmp-chart{padding:12px 17px 0}
+.peer-cmp-chart svg{width:100%;height:auto;display:block}
+.peer-cmp-grid{stroke:#edf1ee;stroke-width:1}
+.peer-cmp-axis{font:10px 'DM Mono',monospace;fill:#6e7b74}
+.peer-cmp-empty{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.peer-cmp-legend{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 17px 0;font:11px 'DM Mono',monospace;color:#536059}
+.peer-cmp-legend span{display:inline-flex;align-items:center;gap:6px}
+.peer-cmp-swatch{display:inline-block;width:14px;height:3px;border-radius:2px}
+.peer-cmp-chart-note{padding:8px 17px 0;margin:0;color:var(--muted);font-size:11px;line-height:1.6}
+.peer-cmp-chart-note:empty{padding-top:0}
+.peer-cmp-actions{display:flex;gap:9px;flex-wrap:wrap;padding:16px 17px 0}
+.peer-cmp-save-row{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:16px 17px 0}
+.peer-cmp-save-label{flex:1 1 220px;max-width:340px}
+.peer-cmp-saved{padding:12px 17px 0;display:grid;gap:8px}
+.peer-cmp-saved-empty{margin:0;color:var(--muted);font-size:12px}
+.peer-cmp-saved-item{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);padding:9px 12px}
+.peer-cmp-saved-item span{flex:1 1 auto;min-width:0}
+.peer-cmp-saved-item b{font-size:12px}
+.peer-cmp-saved-item small{display:block;color:var(--muted);font:10px 'DM Mono',monospace;margin-top:2px}
+@media(max-width:800px){.peer-cmp-search-row{max-width:none}.peer-cmp-controls{align-items:flex-start}.peer-cmp-save-label{max-width:none}}

@@ -236,3 +236,26 @@ marks it as the user's own assumption.
   cycle) are defined in `docs/phase4-financial-intelligence-notes.md`
   and in the profile's working-capital view; they are statement-table
   ratios, not `metrics()` keys, so they live outside this document.
+
+## Peer comparison (Phase 7, Dec 13, 2026)
+
+The advanced peer comparison panel (`peer-compare.js`) reads each
+company's stored reported financials; it computes nothing new except
+EPS growth and price performance:
+
+- **EPS growth**: latest fiscal-year diluted EPS / prior fiscal-year
+  EPS − 1, from the annual series. Prior-year EPS ≤ 0 makes growth
+  not meaningful: shown as a dash with a note naming both fiscal
+  years, never a percentage. A swing into loss keeps its real
+  negative value.
+- **Price change 1Y/3Y/5Y**: close-to-close from stored chart points,
+  first point within 45 days of the target start date; shorter
+  history than the window is a dash, not a shorter-window return.
+  Price only — dividends excluded, so it is not total return.
+- **Rebased chart**: each series divided by its first close in the
+  window × 100. A peer whose history starts inside the window starts
+  at its own first point, stated in the panel note.
+- All other columns are the stored `metrics()` values defined above
+  (revenue growth TTM, margins TTM, ROIC, ROE, FCF margin, debt/equity,
+  net debt, P/E, EV/EBITDA, price/sales, price/FCF), period labelled
+  per company. Missing stays missing.

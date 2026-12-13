@@ -1415,6 +1415,7 @@ function renderFinancials(data) {
   renderDataNotes(data);
   lastProfileData = data;
   renderComparisonTable(data, peers);
+  initPeerCompare(data);
   renderValuation(data, true);
   renderDcfCalculator(data, true);
 
@@ -1501,11 +1502,20 @@ const DCF_FIELDS = [
   ['dcfTerminal', 'terminalGrowth', 'terminal growth'],
 ];
 let dcfDefaults = null;
-const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'positionChangesTable', 'ownershipTrendTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
+// Advanced peer comparison (Phase 7): the panel state for the open
+// profile, reset on every navigation by clearProfileExtras. Declared
+// here, next to the DCF state, for the same reason.
+let peerCmpState = null;
+let peerCmpSearchTimer = null;
+const PEER_CMP_GROUP_KEY = 'northstar.v1.peerGroups';
+// Chart line colours: the subject takes the accent colour, peers cycle
+// through the rest in peer order (subject + PEER_MAX peers = 11 lines).
+const PEER_CMP_COLORS = ['#5d56fa', '#087b59', '#be4a44', '#b7791f', '#5b7fa6', '#8e44ad', '#d35400', '#148f77', '#7d6608', '#935116', '#616a6b'];
+const PROFILE_TABLE_IDS = ['comparisonTable', 'peerCompareTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'positionChangesTable', 'ownershipTrendTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
 // Notes that carry ticker-specific text (batch 3c). The earnings-quality
 // note used to share the earnings-history note's id, so writing one
 // wrote the other; it now has its own id (see index.html).
-const PROFILE_NOTE_IDS = ['earningsNote', 'earningsQualityNote', 'histValNote', 'valPctMethod', 'peerValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'positionChangesNote', 'ownershipTrendNote', 'priceHistoryNote'];
+const PROFILE_NOTE_IDS = ['peerCompareNote', 'earningsNote', 'earningsQualityNote', 'histValNote', 'valPctMethod', 'peerValNote', 'insiderTxNote', 'dividendsNote', 'risksNote', 'workingCapitalNote', 'technicalsNote', 'shareholdingNote', 'positionChangesNote', 'ownershipTrendNote', 'priceHistoryNote'];
 function clearProfileTables(message) {
   PROFILE_TABLE_IDS.forEach(id => {
     const el = document.querySelector(`#${id}`);
@@ -1529,6 +1539,7 @@ function clearProfileExtras() {
     if (source) source.textContent = '';
   });
   dcfDefaults = null;
+  resetPeerComparePanel();
   PROFILE_NOTE_IDS.forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
   // Phase 6 batch 6a: ownership state clears with the rest — holder
   // groups collapse and their percentage spans blank, so the previous
@@ -2448,6 +2459,524 @@ function renderComparisonTable(data, peers) {
   }
   table('comparisonTable', ['Company', 'Market cap', 'P/E', 'ROE', 'Revenue growth', 'Debt / equity'], rows);
 }
+// --- Advanced peer comparison (Phase 7): a user-built peer set (up to
+// PEER_MAX peers) compared on the metrics in peer-compare.js, with a
+// rebased price chart, CSV/Excel export and saved peer groups. The
+// pure math and formatting rules live in peer-compare.js; this is the
+// wiring. The subject's figures come from the already-loaded profile
+// data; each peer's financials and 5-year chart are fetched once and
+// cached by symbol. A peer with no stored financials shows an honest
+// unavailable row, never invented figures.
+function peerCmpModuleReady() {
+  return typeof PEER_METRICS !== 'undefined' && typeof peerMetricsFromFinancials === 'function';
+}
+function peerCmpEl(id) { return document.querySelector(`#${id}`); }
+function peerCmpSetMessage(text) {
+  const el = peerCmpEl('peerCmpMessage');
+  if (el) el.textContent = text || '';
+}
+// Blank the whole panel and drop its state. Called from
+// clearProfileExtras on every navigation, so one ticker's peers never
+// show on the next profile.
+function resetPeerComparePanel() {
+  peerCmpState = null;
+  if (peerCmpSearchTimer) { clearTimeout(peerCmpSearchTimer); peerCmpSearchTimer = null; }
+  ['peerCmpChips', 'peerCmpColumns', 'peerCmpChart', 'peerCmpLegend', 'peerCmpSavedGroups'].forEach(id => {
+    const el = peerCmpEl(id);
+    if (el) el.innerHTML = '';
+  });
+  ['peerCmpStatus', 'peerCmpChartNote'].forEach(id => {
+    const el = peerCmpEl(id);
+    if (el) el.textContent = '';
+  });
+  const search = peerCmpEl('peerCmpSearch');
+  if (search) search.value = '';
+  const results = peerCmpEl('peerCmpSearchResults');
+  if (results) { results.innerHTML = ''; results.hidden = true; }
+  const groupName = peerCmpEl('peerCmpGroupName');
+  if (groupName) groupName.value = '';
+  peerCmpSetMessage('');
+}
+function peerCmpMetric(key) { return PEER_METRICS.find(metric => metric.key === key); }
+function peerCmpFormat(metric, value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—';
+  if (metric.format === 'signedPct') return fmtSignedPct(value);
+  if (metric.format === 'pct') return fmtPct(value);
+  if (metric.format === 'num1') return fmtNum(value, 1);
+  if (metric.format === 'num2') return fmtNum(value, 2);
+  if (metric.format === 'cap') return value < 0 ? `-${fmtCap(-value)}` : fmtCap(value);
+  return fmtNum(value, 2);
+}
+// Chart points as clean [ts, close] pairs, ascending.
+function peerCmpCleanPoints(points) {
+  const out = [];
+  (points || []).forEach(point => {
+    if (!Array.isArray(point)) return;
+    const ts = Number(point[0]);
+    const close = Number(point[1]);
+    if (Number.isFinite(ts) && Number.isFinite(close) && close > 0) out.push([ts, close]);
+  });
+  out.sort((a, b) => a[0] - b[0]);
+  return out;
+}
+function peerCmpFillPerformance(entry) {
+  if (!entry || !entry.row) return;
+  entry.row.values.perf1y = peerPerformance(entry.points, 1);
+  entry.row.values.perf3y = peerPerformance(entry.points, 3);
+  entry.row.values.perf5y = peerPerformance(entry.points, 5);
+}
+// Fetch one peer's financials and 5-year chart in parallel, once, and
+// cache the result by symbol. `prefetched` carries financials already
+// loaded by the add-peer search, so that ticker is not fetched twice.
+// The navigation token plus the state identity guard every resolve: a
+// slow fetch from an earlier ticker can never render into this one.
+function peerCmpLoadPeer(symbol, token, prefetched) {
+  const state = peerCmpState;
+  if (!state) return Promise.resolve();
+  const cached = state.cache[symbol];
+  if (cached && (cached.status === 'ok' || cached.status === 'loading')) return cached.promise || Promise.resolve();
+  const entry = { status: 'loading', row: null, points: [], promise: null };
+  state.cache[symbol] = entry;
+  const financialsPromise = prefetched
+    ? Promise.resolve(prefetched)
+    : NorthstarAPI.financials(symbol);
+  entry.promise = Promise.allSettled([financialsPromise, NorthstarAPI.chart(symbol, '5y')])
+    .then(([financials, chart]) => {
+      if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+      entry.points = chart.status === 'fulfilled' ? peerCmpCleanPoints(chart.value && chart.value.points) : [];
+      if (financials.status === 'fulfilled' && financials.value) {
+        entry.row = peerMetricsFromFinancials(financials.value);
+        if (!entry.row.symbol) entry.row.symbol = symbol;
+        if (!entry.row.name) entry.row.name = financials.value.name || symbol;
+        entry.status = 'ok';
+        peerCmpFillPerformance(entry);
+      } else {
+        entry.status = 'error';
+      }
+      renderPeerCompare();
+    });
+  return entry.promise;
+}
+function peerCmpLoadSubjectChart(token) {
+  const state = peerCmpState;
+  if (!state) return;
+  const entry = state.cache[state.subject];
+  NorthstarAPI.chart(state.subject, '5y')
+    .then(chart => {
+      if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+      entry.points = peerCmpCleanPoints(chart && chart.points);
+      peerCmpFillPerformance(entry);
+      renderPeerCompare();
+    })
+    .catch(() => {
+      if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+      entry.points = [];
+      renderPeerCompare();
+    });
+}
+function peerCmpLoadPeers(token) {
+  if (!peerCmpState) return;
+  peerCmpState.peers.forEach(symbol => peerCmpLoadPeer(symbol, token));
+}
+function initPeerCompare(data) {
+  const panel = peerCmpEl('peerCmpPanel');
+  if (!panel) return;
+  if (!peerCmpModuleReady()) {
+    peerCmpState = null;
+    peerCmpSetMessage('Advanced peer comparison is unavailable right now.');
+    return;
+  }
+  const subject = data.symbol;
+  const closest = [];
+  (data.peers || []).forEach(peer => {
+    if (!peer || !peer.symbol) return;
+    const result = addPeer(closest, peer.symbol, subject);
+    if (!result.error) closest.splice(0, closest.length, ...result.list);
+  });
+  const subjectRow = peerMetricsFromFinancials(data);
+  if (!subjectRow.symbol) subjectRow.symbol = subject;
+  if (!subjectRow.name) subjectRow.name = data.name || subject;
+  peerCmpState = {
+    subject,
+    subjectName: subjectRow.name,
+    closestPeers: closest,
+    peers: [...closest],
+    columns: [...PEER_DEFAULT_COLUMNS],
+    rangeYears: 5,
+    cache: { [subject]: { status: 'ok', row: subjectRow, points: [], promise: null } },
+  };
+  const search = peerCmpEl('peerCmpSearch');
+  if (search) search.value = '';
+  const results = peerCmpEl('peerCmpSearchResults');
+  if (results) { results.innerHTML = ''; results.hidden = true; }
+  const groupName = peerCmpEl('peerCmpGroupName');
+  if (groupName) groupName.value = '';
+  peerCmpSetMessage('');
+  renderPeerCmpColumns();
+  renderPeerCmpSavedGroups();
+  renderPeerCompare();
+  const token = profileNavToken();
+  peerCmpLoadSubjectChart(token);
+  peerCmpLoadPeers(token);
+  renderPeerCompare();
+}
+function renderPeerCmpChips() {
+  const el = peerCmpEl('peerCmpChips');
+  if (!el || !peerCmpState) return;
+  const subjectChip = `<span class="peer-cmp-chip peer-cmp-chip-subject">${escapeHtml(peerCmpState.subject)}<small>subject</small></span>`;
+  const peerChips = peerCmpState.peers.map(symbol =>
+    `<span class="peer-cmp-chip">${escapeHtml(symbol)}<button type="button" data-peer-remove="${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">×</button></span>`).join('');
+  el.innerHTML = subjectChip + peerChips
+    + (peerCmpState.peers.length ? '' : '<span class="peer-cmp-no-peers">No peers selected. Add one below, or reset to the closest peers.</span>');
+}
+function renderPeerCmpColumns() {
+  const el = peerCmpEl('peerCmpColumns');
+  if (!el || !peerCmpState) return;
+  el.innerHTML = PEER_METRICS.map(metric => {
+    const title = `${metric.label} (${metric.period})${metric.definition ? ` — ${metric.definition}` : ''}`;
+    const checked = peerCmpState.columns.includes(metric.key) ? ' checked' : '';
+    return `<label title="${escapeHtml(title)}"><input type="checkbox" data-peer-column="${escapeHtml(metric.key)}"${checked}> ${escapeHtml(metric.label)}</label>`;
+  }).join('');
+}
+function peerCmpVisibleRows() {
+  // Subject first, then peers, each with its cache entry.
+  const symbols = [peerCmpState.subject, ...peerCmpState.peers];
+  return symbols.map((symbol, index) => ({ symbol, index, entry: peerCmpState.cache[symbol] || null }));
+}
+function renderPeerCmpTable() {
+  const el = peerCmpEl('peerCompareTable');
+  const note = peerCmpEl('peerCompareNote');
+  if (!el || !peerCmpState) return;
+  const keys = peerCmpState.columns;
+  const metrics = keys.map(peerCmpMetric).filter(Boolean);
+  const rows = peerCmpVisibleRows();
+  const available = rows.filter(row => row.entry && row.entry.status === 'ok' && row.entry.row);
+  const bestWorst = peerBestWorst(available.map(row => row.entry.row.values), keys);
+  const shadeClass = (key, symbol) => {
+    const marks = bestWorst[key];
+    if (!marks || marks.best == null || marks.worst == null || marks.best === marks.worst) return '';
+    const bestRow = available[marks.best];
+    const worstRow = available[marks.worst];
+    if (!bestRow || !worstRow) return '';
+    if (bestRow.entry.row.values[key] === worstRow.entry.row.values[key]) return '';
+    if (bestRow.symbol === symbol) return ' peer-cmp-best';
+    if (worstRow.symbol === symbol) return ' peer-cmp-worst';
+    return '';
+  };
+  const head = `<thead><tr><th>Company</th>${metrics.map(metric =>
+    `<th title="${escapeHtml(`${metric.label} (${metric.period})${metric.definition ? ` — ${metric.definition}` : ''}`)}">${escapeHtml(metric.label)}<small>${escapeHtml(metric.period)}</small></th>`).join('')}<th></th></tr></thead>`;
+  const body = rows.map(row => {
+    const isSubject = row.index === 0;
+    const removeCell = isSubject ? '<td></td>'
+      : `<td><button type="button" class="peer-cmp-remove" data-peer-remove="${escapeHtml(row.symbol)}" aria-label="Remove ${escapeHtml(row.symbol)}">×</button></td>`;
+    if (!row.entry || row.entry.status === 'loading') {
+      return `<tr${isSubject ? ' class="peer-cmp-subject-row"' : ''}><td>${escapeHtml(row.symbol)}<small>Loading…</small></td><td colspan="${metrics.length}">Loading stored financials…</td>${removeCell}</tr>`;
+    }
+    if (row.entry.status !== 'ok' || !row.entry.row) {
+      return `<tr><td>${escapeHtml(row.symbol)}<small>No stored financials</small></td><td colspan="${metrics.length}">No stored financials exist for ${escapeHtml(row.symbol)}, so no figures are shown for it.</td>${removeCell}</tr>`;
+    }
+    const data = row.entry.row;
+    const company = `${escapeHtml(data.name || row.symbol)}<small>${escapeHtml(row.symbol)}${data.periodLabel ? ` · ${escapeHtml(data.periodLabel)}` : ''}</small>`;
+    const cells = metrics.map(metric =>
+      `<td class="${shadeClass(metric.key, row.symbol).trim()}">${escapeHtml(peerCmpFormat(metric, data.values[metric.key]))}</td>`).join('');
+    return `<tr${isSubject ? ' class="peer-cmp-subject-row"' : ''}><td>${company}</td>${cells}${removeCell}</tr>`;
+  }).join('');
+  el.innerHTML = `${head}<tbody>${body}</tbody>`;
+  if (note) {
+    const lines = ['Shading marks the best and worst value among the companies shown, where higher or lower is unambiguously better; for valuation multiples and debt, lower is shaded best. A dash means the figure is not reported for that company.'];
+    available.forEach(row => {
+      if (row.entry.row.epsGrowthNote) lines.push(`${row.symbol}: ${row.entry.row.epsGrowthNote}`);
+    });
+    note.innerHTML = lines.map(line => escapeHtml(line)).join('<br>');
+  }
+}
+function renderPeerCmpStatus() {
+  const el = peerCmpEl('peerCmpStatus');
+  if (!el || !peerCmpState) return;
+  const loading = peerCmpState.peers.filter(symbol => {
+    const entry = peerCmpState.cache[symbol];
+    return !entry || entry.status === 'loading';
+  }).length;
+  el.textContent = loading
+    ? `Loading peer financials… (${peerCmpState.peers.length - loading} of ${peerCmpState.peers.length} peers loaded)`
+    : '';
+}
+function renderPeerCmpChart() {
+  const chartEl = peerCmpEl('peerCmpChart');
+  const legendEl = peerCmpEl('peerCmpLegend');
+  const noteEl = peerCmpEl('peerCmpChartNote');
+  if (!chartEl || !peerCmpState) return;
+  document.querySelectorAll('#peerCmpRangeSwitch button').forEach(button => {
+    button.classList.toggle('selected', Number(button.dataset.peerRange) === peerCmpState.rangeYears);
+  });
+  const symbols = [peerCmpState.subject, ...peerCmpState.peers];
+  // Only companies with stored financials are drawn, matching the
+  // table; an unavailable peer's row already explains its absence.
+  const withPoints = symbols
+    .map((symbol, index) => ({ symbol, index, entry: peerCmpState.cache[symbol] || null }))
+    .filter(series => series.entry && series.entry.status === 'ok')
+    .map(series => ({ ...series, points: series.entry.points || [] }))
+    .filter(series => series.points.length >= 2);
+  if (!withPoints.length) {
+    chartEl.innerHTML = '<p class="peer-cmp-empty">Price history is unavailable for the companies shown right now, so no performance chart can be drawn.</p>';
+    if (legendEl) legendEl.innerHTML = '';
+    if (noteEl) noteEl.textContent = '';
+    return;
+  }
+  const endTs = Math.max(...withPoints.map(series => series.points[series.points.length - 1][0]));
+  const startTs = endTs - peerCmpState.rangeYears * 365.25 * 86400;
+  const drawn = [];
+  let shorterHistory = false;
+  withPoints.forEach(series => {
+    const rebased = rebaseSeries(series.points, startTs);
+    if (rebased.length < 2) return;
+    if (rebased[0].ts > startTs + 60 * 86400) shorterHistory = true;
+    drawn.push({ ...series, rebased });
+  });
+  if (!drawn.length) {
+    chartEl.innerHTML = '<p class="peer-cmp-empty">Price history is unavailable for the companies shown right now, so no performance chart can be drawn.</p>';
+    if (legendEl) legendEl.innerHTML = '';
+    if (noteEl) noteEl.textContent = '';
+    return;
+  }
+  const values = drawn.flatMap(series => series.rebased.map(point => point.value));
+  let min = Math.min(100, ...values);
+  let max = Math.max(100, ...values);
+  const pad = Math.max((max - min) * 0.05, 2);
+  min -= pad;
+  max += pad;
+  const width = 760;
+  const height = 280;
+  const left = 8;
+  const right = 692;
+  const top = 12;
+  const bottom = 246;
+  const x = ts => left + ((ts - startTs) / (endTs - startTs)) * (right - left);
+  const y = value => bottom - ((value - min) / (max - min)) * (bottom - top);
+  const gridValues = [...new Set([Math.round(min + pad), 100, Math.round(max - pad)])].sort((a, b) => a - b);
+  const grid = gridValues.map(value =>
+    `<line class="peer-cmp-grid" x1="${left}" x2="${right}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}"/><text class="peer-cmp-axis" x="${right + 8}" y="${(y(value) + 3).toFixed(1)}">${value}</text>`).join('');
+  const lines = drawn.map(series => {
+    // Thin long daily series so the SVG stays light; the shape is kept.
+    const stride = Math.max(1, Math.ceil(series.rebased.length / 400));
+    const sampled = series.rebased.filter((point, i) => i % stride === 0 || i === series.rebased.length - 1);
+    const coords = sampled.map(point => `${x(point.ts).toFixed(1)},${y(point.value).toFixed(1)}`).join(' L');
+    const color = PEER_CMP_COLORS[series.index % PEER_CMP_COLORS.length];
+    const strokeWidth = series.index === 0 ? 3 : 1.8;
+    return `<path d="M${coords}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+  const midTs = startTs + (endTs - startTs) / 2;
+  const dates = `<text class="peer-cmp-axis" x="${left}" y="${height - 8}">${escapeHtml(fmtChartDate(startTs))}</text>`
+    + `<text class="peer-cmp-axis" x="${((left + right) / 2).toFixed(0)}" y="${height - 8}" text-anchor="middle">${escapeHtml(fmtChartDate(midTs))}</text>`
+    + `<text class="peer-cmp-axis" x="${right}" y="${height - 8}" text-anchor="end">${escapeHtml(fmtChartDate(endTs))}</text>`;
+  chartEl.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Rebased price performance chart">${grid}${lines}${dates}</svg>`;
+  if (legendEl) {
+    legendEl.innerHTML = drawn.map(series => {
+      const color = PEER_CMP_COLORS[series.index % PEER_CMP_COLORS.length];
+      return `<span><i class="peer-cmp-swatch" style="background:${color}"></i>${escapeHtml(series.symbol)}</span>`;
+    }).join('');
+  }
+  if (noteEl) {
+    const missing = symbols.filter(symbol => {
+      const entry = peerCmpState.cache[symbol];
+      return entry && entry.status === 'ok' && !drawn.some(series => series.symbol === symbol);
+    });
+    const notes = [`Each line is rebased to 100 at the start of the ${peerCmpState.rangeYears}-year window, from stored closing prices.`];
+    if (shorterHistory) notes.push('Companies with a shorter trading history start later in the window; their line begins at 100 on their first stored close.');
+    if (missing.length) notes.push(`No stored price history for ${missing.join(', ')}, so ${missing.length === 1 ? 'it is' : 'they are'} not drawn.`);
+    noteEl.textContent = notes.join(' ');
+  }
+}
+function renderPeerCompare() {
+  if (!peerCmpState) return;
+  renderPeerCmpChips();
+  renderPeerCmpTable();
+  renderPeerCmpStatus();
+  renderPeerCmpChart();
+}
+function peerCmpExportableRows() {
+  return peerCmpVisibleRows()
+    .filter(row => row.entry && row.entry.status === 'ok' && row.entry.row)
+    .map(row => row.entry.row);
+}
+function peerCmpDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+function peerCmpExport(kind) {
+  if (!peerCmpState || !peerCmpModuleReady()) return;
+  const rows = peerCmpExportableRows();
+  if (!rows.length) {
+    peerCmpSetMessage('Nothing to export yet. Wait for the peer financials to load.');
+    return;
+  }
+  const date = new Date().toISOString().slice(0, 10);
+  const filename = `northstar-peers-${peerCmpState.subject}-${date}.${kind === 'csv' ? 'csv' : 'xlsx'}`;
+  if (kind === 'csv') {
+    const csv = peerCompareCsv({
+      subject: peerCmpState.subject,
+      subjectName: peerCmpState.subjectName,
+      generatedDate: date,
+      peerSymbols: rows.slice(1).map(row => row.symbol),
+    }, rows, peerCmpState.columns);
+    peerCmpDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename);
+  } else {
+    if (typeof rowsToXlsx !== 'function') {
+      peerCmpSetMessage('Excel export is unavailable right now.');
+      return;
+    }
+    const exported = peerCompareExportRows(rows, peerCmpState.columns);
+    const bytes = rowsToXlsx(exported.rows, exported.columns);
+    peerCmpDownload(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
+  }
+  if (typeof showToast === 'function') {
+    showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to ${kind === 'csv' ? 'CSV' : 'Excel'}.`);
+  }
+}
+function peerCmpSavedGroups() {
+  const raw = typeof lsGet === 'function' ? lsGet(PEER_CMP_GROUP_KEY, []) : [];
+  if (!Array.isArray(raw)) return [];
+  return raw.map(group => normalizePeerGroup(group)).filter(Boolean);
+}
+function renderPeerCmpSavedGroups() {
+  const el = peerCmpEl('peerCmpSavedGroups');
+  if (!el) return;
+  const groups = peerCmpSavedGroups();
+  if (!groups.length) {
+    el.innerHTML = '<p class="peer-cmp-saved-empty">No saved peer groups yet. Saved groups stay in this browser.</p>';
+    return;
+  }
+  el.innerHTML = groups.map((group, index) =>
+    `<div class="peer-cmp-saved-item"><span><b>${escapeHtml(group.name)}</b><small>${escapeHtml(group.subject)} · ${group.peers.length} ${group.peers.length === 1 ? 'peer' : 'peers'}</small></span>`
+    + `<button type="button" class="button button-quiet" data-peer-group-load="${index}">Load</button>`
+    + `<button type="button" class="button button-quiet" data-peer-group-delete="${index}">Delete</button></div>`).join('');
+}
+function peerCmpSaveGroup() {
+  if (!peerCmpState) return;
+  const input = peerCmpEl('peerCmpGroupName');
+  const name = input ? input.value.trim() : '';
+  if (!name) {
+    peerCmpSetMessage('Give the peer group a name before saving it.');
+    return;
+  }
+  if (!peerCmpState.peers.length) {
+    peerCmpSetMessage('Add at least one peer before saving a group.');
+    return;
+  }
+  const group = normalizePeerGroup({
+    name,
+    subject: peerCmpState.subject,
+    peers: [...peerCmpState.peers],
+    columns: [...peerCmpState.columns],
+    savedAt: Date.now(),
+  });
+  if (!group) {
+    peerCmpSetMessage('That peer group could not be saved.');
+    return;
+  }
+  const groups = peerCmpSavedGroups()
+    .filter(saved => !(saved.subject === group.subject && saved.name.toLowerCase() === group.name.toLowerCase()));
+  groups.push(group);
+  if (typeof lsSet === 'function') lsSet(PEER_CMP_GROUP_KEY, groups);
+  if (input) input.value = '';
+  renderPeerCmpSavedGroups();
+  peerCmpSetMessage(`Saved peer group "${group.name}" for ${group.subject}.`);
+  if (typeof showToast === 'function') showToast(`Peer group "${group.name}" saved.`);
+}
+function peerCmpLoadGroup(index) {
+  if (!peerCmpState) return;
+  const group = peerCmpSavedGroups()[index];
+  if (!group) return;
+  const peers = group.peers.filter(symbol => symbol !== peerCmpState.subject).slice(0, PEER_MAX);
+  const validKeys = PEER_METRICS.map(metric => metric.key);
+  const columns = group.columns.filter(key => validKeys.includes(key));
+  peerCmpState.peers = peers;
+  peerCmpState.columns = columns.length ? columns : [...PEER_DEFAULT_COLUMNS];
+  renderPeerCmpColumns();
+  renderPeerCompare();
+  peerCmpLoadPeers(profileNavToken());
+  renderPeerCompare();
+  const notes = [`Loaded peer group "${group.name}".`];
+  if (group.subject !== peerCmpState.subject) {
+    notes.push(`It was saved for ${group.subject}; its peers and columns are now applied to ${peerCmpState.subject}.`);
+  }
+  if (peers.length !== group.peers.length) {
+    notes.push('The current subject was dropped from the peer list.');
+  }
+  peerCmpSetMessage(notes.join(' '));
+}
+function peerCmpDeleteGroup(index) {
+  const groups = peerCmpSavedGroups();
+  const group = groups[index];
+  if (!group) return;
+  groups.splice(index, 1);
+  if (typeof lsSet === 'function') lsSet(PEER_CMP_GROUP_KEY, groups);
+  renderPeerCmpSavedGroups();
+  peerCmpSetMessage(`Deleted peer group "${group.name}".`);
+}
+async function peerCmpAddFromSearch(symbol) {
+  if (!peerCmpState || !peerCmpModuleReady()) return;
+  const state = peerCmpState;
+  const token = profileNavToken();
+  const result = addPeer(state.peers, symbol, state.subject);
+  if (result.error) {
+    peerCmpSetMessage(result.error);
+    return;
+  }
+  peerCmpSetMessage(`Checking stored financials for ${symbol}…`);
+  let data;
+  try {
+    data = await NorthstarAPI.financials(symbol);
+  } catch (error) {
+    if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+    peerCmpSetMessage(`No stored financials exist for ${symbol}, so it cannot be added as a peer.`);
+    return;
+  }
+  if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+  if (!data) {
+    peerCmpSetMessage(`No stored financials exist for ${symbol}, so it cannot be added as a peer.`);
+    return;
+  }
+  state.peers = result.list;
+  const search = peerCmpEl('peerCmpSearch');
+  if (search) search.value = '';
+  const results = peerCmpEl('peerCmpSearchResults');
+  if (results) { results.innerHTML = ''; results.hidden = true; }
+  peerCmpSetMessage(`Added ${symbol} as a peer.`);
+  renderPeerCompare();
+  peerCmpLoadPeer(symbol, token, data);
+  renderPeerCompare();
+}
+function peerCmpSearch(query) {
+  const resultsEl = peerCmpEl('peerCmpSearchResults');
+  if (!resultsEl || !peerCmpState) return;
+  const state = peerCmpState;
+  const token = profileNavToken();
+  NorthstarAPI.search(query)
+    .then(results => {
+      if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+      if (!results || !results.length) {
+        resultsEl.innerHTML = '<p class="peer-cmp-results-empty">No match. Try a ticker instead.</p>';
+        resultsEl.hidden = false;
+        return;
+      }
+      resultsEl.innerHTML = results.map(result =>
+        `<button type="button" data-peer-result="${escapeHtml(result.symbol)}"><b>${escapeHtml(result.symbol)}</b><span>${escapeHtml(result.name || '')}</span><em>${escapeHtml(result.sector || '')}</em></button>`).join('');
+      resultsEl.hidden = false;
+    })
+    .catch(() => {
+      if (!isCurrentProfileNav(token) || peerCmpState !== state) return;
+      resultsEl.innerHTML = '';
+      resultsEl.hidden = true;
+      peerCmpSetMessage('Peer search is unavailable right now.');
+    });
+}
 // --- Valuation (Phase 7): bear / base / bull DCF from the reported
 // trailing-twelve-month free cash flow, plus the reverse-DCF implied
 // growth rate and a peer P/E comparison. The base assumptions are
@@ -2628,6 +3157,91 @@ document.querySelector('#peerSetBtn').addEventListener('click', () => {
   renderComparisonTable(lastProfileData, lastProfileData.peers || []);
   lucide.createIcons();
 });
+// Advanced peer comparison wiring (Phase 7): one delegated click
+// handler for the panel's dynamic buttons (chips, table remove,
+// search results, saved groups, range switch), plus the static
+// controls. Every handler no-ops until initPeerCompare has run.
+const peerCmpPanelEl = document.querySelector('#peerCmpPanel');
+if (peerCmpPanelEl) {
+  peerCmpPanelEl.addEventListener('click', event => {
+    if (!peerCmpState) return;
+    const remove = event.target.closest('[data-peer-remove]');
+    if (remove) {
+      peerCmpState.peers = removePeer(peerCmpState.peers, remove.dataset.peerRemove);
+      peerCmpSetMessage(`Removed ${remove.dataset.peerRemove} from the peer set.`);
+      renderPeerCompare();
+      return;
+    }
+    const result = event.target.closest('[data-peer-result]');
+    if (result) { peerCmpAddFromSearch(result.dataset.peerResult); return; }
+    const range = event.target.closest('[data-peer-range]');
+    if (range) {
+      peerCmpState.rangeYears = Number(range.dataset.peerRange);
+      renderPeerCmpChart();
+      return;
+    }
+    const load = event.target.closest('[data-peer-group-load]');
+    if (load) { peerCmpLoadGroup(Number(load.dataset.peerGroupLoad)); return; }
+    const del = event.target.closest('[data-peer-group-delete]');
+    if (del) { peerCmpDeleteGroup(Number(del.dataset.peerGroupDelete)); }
+  });
+}
+const peerCmpSearchEl = document.querySelector('#peerCmpSearch');
+if (peerCmpSearchEl) {
+  peerCmpSearchEl.addEventListener('input', () => {
+    if (peerCmpSearchTimer) clearTimeout(peerCmpSearchTimer);
+    const query = peerCmpSearchEl.value.trim();
+    const resultsEl = document.querySelector('#peerCmpSearchResults');
+    if (query.length < 2) {
+      if (resultsEl) { resultsEl.innerHTML = ''; resultsEl.hidden = true; }
+      return;
+    }
+    peerCmpSearchTimer = setTimeout(() => peerCmpSearch(query), 250);
+  });
+}
+const peerCmpColumnsEl = document.querySelector('#peerCmpColumns');
+if (peerCmpColumnsEl) {
+  peerCmpColumnsEl.addEventListener('change', event => {
+    const box = event.target.closest('[data-peer-column]');
+    if (!box || !peerCmpState) return;
+    const checked = new Set(peerCmpState.columns);
+    if (box.checked) checked.add(box.dataset.peerColumn);
+    else checked.delete(box.dataset.peerColumn);
+    if (!checked.size) {
+      // At least one column must stay visible.
+      box.checked = true;
+      peerCmpSetMessage('At least one column must stay visible.');
+      return;
+    }
+    peerCmpState.columns = PEER_METRICS.map(metric => metric.key).filter(key => checked.has(key));
+    renderPeerCmpTable();
+  });
+}
+const peerCmpResetEl = document.querySelector('#peerCmpReset');
+if (peerCmpResetEl) {
+  peerCmpResetEl.addEventListener('click', () => {
+    if (!peerCmpState) return;
+    peerCmpState.peers = [...peerCmpState.closestPeers];
+    peerCmpSetMessage(peerCmpState.peers.length
+      ? 'Peer set reset to the closest peers.'
+      : 'No closest peers are stored for this company.');
+    renderPeerCompare();
+    peerCmpLoadPeers(profileNavToken());
+    renderPeerCompare();
+  });
+}
+const peerCmpExportCsvEl = document.querySelector('#peerCmpExportCsv');
+if (peerCmpExportCsvEl) peerCmpExportCsvEl.addEventListener('click', () => peerCmpExport('csv'));
+const peerCmpExportXlsxEl = document.querySelector('#peerCmpExportXlsx');
+if (peerCmpExportXlsxEl) peerCmpExportXlsxEl.addEventListener('click', () => peerCmpExport('xlsx'));
+const peerCmpSaveGroupEl = document.querySelector('#peerCmpSaveGroup');
+if (peerCmpSaveGroupEl) peerCmpSaveGroupEl.addEventListener('click', peerCmpSaveGroup);
+const peerCmpGroupNameEl = document.querySelector('#peerCmpGroupName');
+if (peerCmpGroupNameEl) {
+  peerCmpGroupNameEl.addEventListener('keydown', event => {
+    if (event.key === 'Enter') peerCmpSaveGroup();
+  });
+}
 // Figma header card (Phase 11): Follow toggles the same watchlist star
 // the screener uses, stored only in this browser.
 function syncFollowButton(symbol) {
