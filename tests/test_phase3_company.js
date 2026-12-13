@@ -263,8 +263,8 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(indexHtml, 'profile.js?v=26', 'index.html loads profile.js?v=26');
-checkContains(indexHtml, 'profile.css?v=9', 'index.html loads profile.css?v=9');
+checkContains(indexHtml, 'profile.js?v=28', 'index.html loads profile.js?v=28');
+checkContains(indexHtml, 'profile.css?v=11', 'index.html loads profile.css?v=11');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 
@@ -285,7 +285,7 @@ async function main() {
 // was cleared. Replaces global.document after main() has run.
 const els3c = new Map();
 function el3c(sel) {
-  if (!els3c.has(sel)) els3c.set(sel, { innerHTML: '', textContent: '', hidden: false });
+  if (!els3c.has(sel)) els3c.set(sel, { innerHTML: '', textContent: '', hidden: false, value: '', classList: { add() {}, remove() {}, toggle() {} } });
   return els3c.get(sel);
 }
 // The clear functions read the table/note id lists from profile.js;
@@ -295,6 +295,10 @@ const noteIds3c = src.match(/const PROFILE_NOTE_IDS = \[([^\]]+)\]/)[1].split(',
 // The extracted clear functions close over these module-level lists.
 const PROFILE_TABLE_IDS = tableIds3c;
 const PROFILE_NOTE_IDS = noteIds3c;
+// Batch 5b: clearProfileExtras also blanks the DCF calculator fields.
+const dcfFieldsSrc = src.slice(src.indexOf('const DCF_FIELDS = ['), src.indexOf('];', src.indexOf('const DCF_FIELDS = [')));
+const DCF_FIELDS = [...dcfFieldsSrc.matchAll(/\['(dcf\w+)', '(\w+)', '([^']+)'\]/g)].map(m => [m[1], m[2], m[3]]);
+let dcfDefaults = null;
 let profileNavSeq = 0;
 let insiderTxData = null;
 let insiderTxLoaded = false;
@@ -334,6 +338,11 @@ async function main3c() {
     el3c('#valNote').textContent = 'STALE VAL NOTE';
     el3c('#valImplied').textContent = 'STALE IMPLIED';
     el3c('#valComps').textContent = 'STALE COMPS';
+    el3c('#dcfOutputs').innerHTML = '<article>STALE CALCULATOR</article>';
+    el3c('#dcfSensWacc').innerHTML = 'STALE SENSITIVITY';
+    el3c('#dcfSensGrowth').innerHTML = 'STALE SENSITIVITY';
+    el3c('#dcfNote').textContent = 'STALE CALCULATOR NOTE';
+    for (const [id] of DCF_FIELDS) { el3c('#' + id).value = '99'; el3c('#src-' + id).textContent = 'STALE SOURCE'; }
     el3c('#priceHistoryBody').innerHTML = 'STALE PRICES';
     el3c('#priceHistoryTable').innerHTML = '<tbody><tr><td>STALE PRICE ROW</td></tr></tbody>';
     el3c('#chartSummary').textContent = 'STALE SUMMARY LINE';
@@ -361,6 +370,14 @@ async function main3c() {
   check(el3c('#valNote').textContent, 'Loading valuation…', 'navigation shows a valuation loading state');
   check(el3c('#valImplied').textContent, '', 'navigation clears the implied-growth note');
   check(el3c('#valComps').textContent, '', 'navigation clears the peer-comparison note');
+  check(el3c('#dcfOutputs').innerHTML, '', 'navigation empties the DCF calculator outputs');
+  check(el3c('#dcfSensWacc').innerHTML, '', 'navigation empties the WACC sensitivity grid');
+  check(el3c('#dcfSensGrowth').innerHTML, '', 'navigation empties the growth sensitivity grid');
+  check(el3c('#dcfNote').textContent, '', 'navigation clears the DCF calculator note');
+  for (const [id] of DCF_FIELDS) {
+    check(el3c('#' + id).value, '', `navigation blanks the ${id} assumption input`);
+    check(el3c('#src-' + id).textContent, '', `navigation clears the ${id} source label`);
+  }
   for (const id of noteIds3c) check(el3c('#' + id).textContent, '', `navigation clears the ${id} note`);
   checkContains(el3c('#priceHistoryBody').innerHTML, 'Loading price history…', 'navigation shows a price-history loading state');
   check(el3c('#chartSummary').textContent, 'Loading…', 'navigation clears the chart summary line to a loading state');

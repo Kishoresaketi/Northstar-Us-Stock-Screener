@@ -142,8 +142,8 @@ checkContains(html, 'id="peerValTable"', 'index.html has the peer valuation tabl
 checkContains(html, 'id="valPctMethod"', 'index.html has the percentile method note');
 checkContains(html, 'id="peerValNote"', 'index.html has the peer note');
 checkContains(html, '<a href="#valmultiples">Valuation multiples</a>', 'nav links to the new section');
-checkContains(html, 'profile.js?v=26', 'index.html loads profile.js?v=26');
-checkContains(html, 'profile.css?v=9', 'index.html loads profile.css?v=9');
+checkContains(html, 'profile.js?v=28', 'index.html loads profile.js?v=28');
+checkContains(html, 'profile.css?v=11', 'index.html loads profile.css?v=11');
 checkContains(src, 'renderValMultiples(data);', 'renderFinancials calls renderValMultiples');
 checkContains(src, "'valPctTable', 'peerValTable'", 'new tables are in the 3c clear list');
 checkContains(src, "'valPctMethod', 'peerValNote'", 'new notes are in the 3c clear list');
@@ -152,5 +152,18 @@ checkContains(css, '#peerValTable tbody tr:last-child td', 'CSS highlights the p
 checkContains(src, 'function renderValMultiples(', 'renderValMultiples exists');
 checkContains(src, 'function valuationPercentile(', 'valuationPercentile exists');
 checkContains(src, 'function peerValuationRows(', 'peerValuationRows exists');
+
+// Batch 5b wiring: the customizable DCF calculator panel, its inputs
+// and outputs, and the render call. Assumptions are labelled as such.
+checkContains(html, 'Customizable DCF calculator', 'index.html has the DCF calculator panel');
+checkContains(html, 'Assumptions, not reported data', 'calculator inputs are labelled assumptions');
+for (const id of ['dcfGrowth', 'dcfMargin', 'dcfTax', 'dcfCapex', 'dcfDep', 'dcfWc', 'dcfWacc', 'dcfTerminal', 'dcfReset', 'dcfOutputs', 'dcfNote', 'dcfSensWacc', 'dcfSensGrowth']) {
+  checkContains(html, `id="${id}"`, `index.html has #${id}`);
+}
+checkContains(html, 'dcf.js?v=1', 'index.html loads dcf.js?v=1');
+checkContains(src, 'renderDcfCalculator(data, true);', 'renderFinancials calls renderDcfCalculator');
+checkContains(src, 'function renderDcfCalculator(', 'renderDcfCalculator exists');
+checkContains(css, '.dcf-base-cell', 'CSS highlights the sensitivity base cell');
+checkContains(css, '.dcf-edited input', 'CSS marks edited assumption inputs');
 
 console.log(`test_profile_valuation: ${checks} checks passed`);

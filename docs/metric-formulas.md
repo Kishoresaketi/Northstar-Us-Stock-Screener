@@ -90,6 +90,73 @@ year's reported filings.
   earnings estimates (see "Not computed" below). The same holds for
   earnings estimates/surprise and short interest.
 
+## DCF valuation (Phase 5 batch 5b)
+
+The DCF figures are computed in the browser (`dcf.js`, rendered by
+`renderValuation` and `renderDcfCalculator` in `profile.js`), not by
+`metrics()`, so they are documented here for completeness rather than
+as `metrics()` keys. Every input is a labelled assumption; reported
+figures are only the starting defaults, and a figure that is not
+reported is shown as unavailable, never filled in.
+
+Two models sit in the Intrinsic value section:
+
+- **Free-cash-flow DCF** (existing): trailing-twelve-month free cash
+  flow grown for five years, plus a terminal value. Base growth is the
+  reported revenue growth clamped to 0–15% at a 10% discount rate and
+  2.5% terminal growth (all three editable); bear is 0% growth, 12%
+  discount, 2% terminal; bull is base growth + 5 points (capped at
+  20%), 8% discount, 3% terminal. The reverse DCF solves for the
+  constant growth rate that makes the value equal the current price
+  (bisection over −50% to +50%). Unknown (`null`, shown as a dash or an
+  "unavailable" line naming the missing figure) when FCF ≤ 0 or
+  missing, shares or price missing, or discount rate ≤ terminal
+  growth.
+- **Customizable DCF calculator** (batch 5b, `dcfModel`): revenue is
+  projected five years at the assumed revenue growth. Each year's
+  free cash flow to the firm is
+
+  `revenue × operating margin × (1 − tax rate) + depreciation − capital expenditure − working-capital build`
+
+  where depreciation and capital expenditure are assumed fractions of
+  revenue and the working-capital build is the assumed operating
+  working-capital share of revenue times that year's revenue
+  increase. Cash flows are discounted at WACC; the terminal value is
+  the first post-projection year's free cash flow (revenue grown at
+  terminal growth, same margins and fractions) divided by
+  (WACC − terminal growth). Enterprise value is the present value of
+  both parts; equity value is enterprise value minus reported net
+  debt; value per share is equity value over reported shares
+  outstanding. Bear/base/bull shift the entered assumptions by fixed,
+  shown amounts (growth and margin ∓5 points, WACC ±2 points,
+  terminal growth ∓0.5 points). Sensitivity grids show value per
+  share across WACC × terminal growth and revenue growth × operating
+  margin, with the base case highlighted; a combination with WACC ≤
+  terminal growth is a blank cell.
+
+Calculator defaults, each labelled in the UI with its source:
+
+| Assumption | Default | Unavailable when |
+|---|---|---|
+| Revenue growth | reported revenue growth clamped to 0–15% (annual growth if TTM growth is absent); the cap is stated when it bites | no reported growth |
+| Operating margin | reported TTM operating margin, else latest fiscal year | neither reported |
+| Tax rate | most recent effective rate, tax / profit before tax | no usable year, or the rate is outside 0–60% (shown in the label, not used) |
+| Capital expenditure | most recent fiscal year, as a fraction of revenue | not reported in the last three fiscal years |
+| Depreciation | most recent fiscal year, as a fraction of revenue | not reported in the last three fiscal years |
+| Working capital | most recent quarter's receivables + inventory − payables, as a fraction of base revenue (inventory excluded and stated when not reported) | components not reported |
+| WACC | 10% — pure assumption, no reported figure exists | — |
+| Terminal growth | 2.5% — pure assumption | — |
+
+The projection base is reported TTM revenue (else the latest fiscal
+year's), reported shares outstanding (else the latest fiscal year's)
+and reported net debt (else the latest quarter's or fiscal year's
+debt − cash), each labelled. No reported revenue means no model;
+missing net debt or shares means enterprise value still shows but
+equity value, per-share value and the sensitivity grids stay
+unavailable rather than assuming zero debt. WACC at or below terminal
+growth shows an explanation instead of a value. Editing any input
+marks it as the user's own assumption.
+
 ## Profitability
 
 | Metric | Key | Formula | Unknown when |

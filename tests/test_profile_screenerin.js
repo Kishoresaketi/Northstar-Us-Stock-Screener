@@ -197,6 +197,7 @@ check(isDailySeries(loadChart('AAPL', '3y').points), 'AAPL 3y series is daily');
 check(!isDailySeries(loadChart('AAPL', '5y').points), 'AAPL 5y series is not daily (weekly points, no day averages)');
 check(!isDailySeries(loadChart('AAPL', 'max').points), 'AAPL max series is not daily (monthly points, no day averages)');
 check(!isDailySeries(loadChart('AAPL', '1mo').points.slice(0, 1)), 'a single point is not a daily series');
+check(!isDailySeries([[1000, 10], [1300, 10.1], [1600, 10.2]]), '5-minute intraday points are not a daily series');
 const msftCloses = loadChart('MSFT', '1y').points.map(p => p[1]);
 check(movingAverage(msftCloses, 200) !== null, 'MSFT 200-day avg computes from its 1y series too');
 

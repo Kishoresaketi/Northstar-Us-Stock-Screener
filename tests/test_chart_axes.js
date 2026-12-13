@@ -24,13 +24,16 @@ function extractFunction(name) {
 }
 
 eval(extractFunction('fmtChartDate'));
+eval(extractFunction('fmtChartTime'));
+eval(extractFunction('fmtChartDateTime'));
 eval(extractFunction('normalizeChartPoints'));
 // chartPlotX reads the gutter constants declared outside it in
 // profile.js; mirror them from the source so the test tracks it.
 const gutterMatch = src.match(/const CHART_PLOT_LEFT = (\d+);/);
-assert.ok(gutterMatch, 'CHART_PLOT_LEFT is defined in profile.js');
+const widthMatch = src.match(/const CHART_PLOT_WIDTH = (\d+);/);
+assert.ok(gutterMatch && widthMatch, 'plot geometry constants are defined in profile.js');
 var CHART_PLOT_LEFT = Number(gutterMatch[1]);
-var CHART_PLOT_WIDTH = 1000 - CHART_PLOT_LEFT;
+var CHART_PLOT_WIDTH = Number(widthMatch[1]);
 eval(extractFunction('chartPlotX'));
 eval(extractFunction('fmtAxisPrice'));
 eval(extractFunction('fmtAxisDate'));
@@ -74,10 +77,13 @@ check(niceAxisStep(90, 5), 25, 'a $90 span over 5 ticks steps $25');
 check(niceAxisStep(1000, 5), 250, 'a $1000 span over 5 ticks steps $250');
 check(niceAxisStep(0.9, 5), 0.25, 'a $0.90 span over 5 ticks steps $0.25');
 
-// chartPlotX: the plot starts at the 120-unit label gutter.
-check(chartPlotX(0, 250), 120, 'the first point plots at the left gutter edge');
-check(chartPlotX(249, 250), 1000, 'the last point plots at the right edge');
-checkClose(chartPlotX(124, 250), 120 + (124 / 249) * 880, 'a middle point plots proportionally');
+// chartPlotX: the plot stops at 880, reserving the right 120 units
+// for the price labels (Dec 13: prices on the right, dates below).
+check(CHART_PLOT_LEFT, 0, 'the plot starts at the left edge');
+check(CHART_PLOT_WIDTH, 880, 'the plot leaves a 120-unit right gutter for price labels');
+check(chartPlotX(0, 250), 0, 'the first point plots at the left edge');
+check(chartPlotX(249, 250), 880, 'the last point plots before the right price labels');
+checkClose(chartPlotX(124, 250), (124 / 249) * 880, 'a middle point plots proportionally');
 
 // chartAxisTicks on the rising fixture, 1y range.
 const ticks = chartAxisTicks(rising, 300, 350, '1y');
@@ -90,8 +96,8 @@ check(ticks.xTicks[0].label, 'Dec 5', 'the first X tick is the first trading dat
 check(ticks.xTicks[4].label, 'Aug 11', 'the last X tick is the last trading date');
 check(ticks.xTicks[0].edge, 'first', 'the first X tick is edge-flagged first');
 check(ticks.xTicks[4].edge, 'last', 'the last X tick is edge-flagged last');
-checkClose(ticks.xTicks[0].leftPct, 12, 'the first X tick sits at the plot left edge');
-checkClose(ticks.xTicks[4].leftPct, 100, 'the last X tick sits at the plot right edge');
+checkClose(ticks.xTicks[0].leftPct, 0, 'the first X tick sits at the plot left edge');
+checkClose(ticks.xTicks[4].leftPct, 88, 'the last X tick sits at the plot right edge, before the price labels');
 checkTrue(ticks.xTicks.every(t => !t.label.includes('202')), 'short-range X labels carry no year');
 
 // No overlap at phone width: Y labels are ~10px in a 230px chart
@@ -130,13 +136,49 @@ check(aaplTicks.xTicks[0].label, 'Nov 17', 'AAPL first X tick is Nov 17');
 check(aaplTicks.xTicks[4].label, 'Nov 13', 'AAPL last X tick is Nov 13');
 checkTrue(aaplTicks.yTicks.every(t => t.topPct > 0 && t.topPct < 100), 'AAPL Y ticks sit inside the chart');
 
+// Intraday 1D (Dec 13, 2026): AMZN-shaped 5-minute session points.
+// X labels are session times (market time), Y labels are prices, and
+// the last X tick still stops before the right-hand price gutter.
+const sessionStart = Date.UTC(2026, 11, 11, 14, 30) / 1000; // 9:30 AM ET
+const intraday = [];
+for (let i = 0; i < 79; i++) intraday.push([sessionStart + i * 300, 260 + Math.sin(i / 9) * 3 + i * 0.02]);
+const intraCloses = intraday.map(point => point[1]);
+const intraTicks = chartAxisTicks(intraday, Math.min(...intraCloses), Math.max(...intraCloses), '1d');
+check(intraTicks.xTicks.length, 5, '1D gets five time ticks below the chart');
+check(intraTicks.xTicks[0].label, '9:30 AM', 'the first 1D tick is the session open time');
+check(intraTicks.xTicks[4].label, '4:00 PM', 'the last 1D tick is the session close time');
+checkTrue(intraTicks.xTicks.every(t => /AM|PM/.test(t.label)), 'every 1D X label is a time, not a repeated date');
+checkTrue(intraTicks.yTicks.length >= 2, '1D gets right-side price ticks');
+checkTrue(intraTicks.yTicks.every(t => t.label.startsWith('$')), 'every 1D Y label is a price');
+checkClose(intraTicks.xTicks[4].leftPct, 88, 'the last 1D time tick stops before the price labels');
+check(fmtChartDateTime(sessionStart), 'Dec 11, 2026, 9:30 AM ET', 'intraday stamps carry date, time, and ET');
+// Real stored AMZN/NVDA daily series still produce both axes.
+for (const ticker of ['AMZN', 'NVDA']) {
+  const stored = JSON.parse(fs.readFileSync(path.join(ROOT, `data/chart/${ticker}-1y.json`), 'utf8'));
+  const closes = stored.points.map(point => point[1]);
+  const storedTicks = chartAxisTicks(stored.points, Math.min(...closes), Math.max(...closes), '1y');
+  checkTrue(storedTicks.yTicks.length >= 2, `${ticker} 1y gets price ticks`);
+  check(storedTicks.xTicks.length, 5, `${ticker} 1y gets five date ticks`);
+  checkClose(storedTicks.xTicks[4].leftPct, 88, `${ticker} last date tick stops before the price labels`);
+}
+
 // Wiring pins: markup, styles, and the loadChart / hover hookup.
 checkContains(html, 'id="chartAxisDates"', 'index.html has the X-axis date strip');
 checkTrue(html.indexOf('id="chartAxisDates"') > html.indexOf('class="price-chart"'), 'the date strip sits below the chart');
 checkTrue(html.indexOf('id="chartAxisDates"') < html.indexOf('id="chartLegend"'), 'the date strip sits above the legend');
-checkContains(html, 'profile.js?v=26', 'index.html loads profile.js?v=26');
-checkContains(html, 'profile.css?v=9', 'index.html loads profile.css?v=9');
-checkContains(css, '.chart-axis-label', 'profile.css styles the Y-axis labels');
+checkContains(html, 'profile.js?v=28', 'index.html loads profile.js?v=28');
+checkContains(html, 'profile.css?v=11', 'index.html loads profile.css?v=11');
+checkContains(css, '.chart-axis-label{position:absolute;right:0;', 'Y-axis price labels sit on the right side');
+checkContains(html, '<button data-range="1d">1D</button>', 'the range switch offers a 1D chart');
+checkTrue(html.indexOf('data-range="1d"') < html.indexOf('data-range="1mo"'), '1D is the first range button');
+checkContains(src, "range === '1d'", 'loadChart handles the intraday range');
+checkContains(src, 'Intraday (1D) price data is unavailable for', 'missing intraday data gets an honest empty state, not a blank chart');
+checkContains(src, 'series.length < 2', 'a too-short series never draws a blank chart');
+const apiClient = fs.readFileSync(path.join(ROOT, 'api-client.js'), 'utf8');
+checkContains(apiClient, "range === '1d'", 'the API client fetches intraday live instead of a stale stored file');
+const chartApi = fs.readFileSync(path.join(ROOT, 'api/chart.py'), 'utf8');
+checkContains(chartApi, '"1d"', 'the chart API accepts the 1d range');
+checkContains(chartApi, 'interval = "5m" if period == "1d" else "1d"', 'the chart API serves 5-minute intraday points for 1d');
 checkContains(css, '.chart-axis-dates', 'profile.css styles the X-axis date strip');
 checkContains(css, '#priceChart line.grid', 'profile.css styles the axis gridlines');
 checkContains(src, 'chartPlotX(index, values.length)', 'loadChart plots the price line from the gutter');

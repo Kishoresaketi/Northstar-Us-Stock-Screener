@@ -17,7 +17,7 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
-for (const name of ['dcfEnterpriseValue', 'dcfPerShare', 'impliedGrowthRate', 'medianValue', 'dcfScenarios']) {
+for (const name of ['dcfEnterpriseValue', 'dcfPerShare', 'impliedGrowthRate', 'medianValue', 'dcfScenarios', 'dcfModel', 'dcfCalculatorScenarios', 'dcfSensitivity', 'dcfCalculatorDefaults']) {
   eval(extractFunction(name));
 }
 
@@ -115,5 +115,125 @@ checkClose(shrinking.base.growthRate, 0, 'negative revenue growth floors the bas
 // An edited base growth overrides the revenue growth.
 const edited = dcfScenarios({ fcf: 100, shares: 100, netDebt: 0, price: 8, growth: 0, baseGrowth: 0.07, epsTtm: 1.5, peerPes: [] });
 checkClose(edited.base.growthRate, 0.07, 'an edited base growth overrides the default');
+
+// --- Customizable calculator (Phase 5 batch 5b): known-input model ---
+// Revenue 1000, no growth, 20% operating margin, 25% tax, capex and
+// depreciation both 5% of revenue, working capital 10% of revenue.
+// Free cash flow is a flat 1000 x 20% x 75% = 150 a year (capex and
+// depreciation cancel, no revenue increase means no working-capital
+// build), so at a 10% WACC and no terminal growth the enterprise
+// value is the perpetuity 150 / 0.10 = 1500.
+const calc = { revenue: 1000, revenueGrowth: 0, operatingMargin: 0.20, taxRate: 0.25,
+  capexPct: 0.05, depreciationPct: 0.05, workingCapitalPct: 0.10,
+  wacc: 0.10, terminalGrowth: 0, shares: 100, netDebt: 500 };
+const calcBase = dcfModel(calc);
+checkClose(calcBase.enterpriseValue, 1500, 'calculator: flat free cash flow is a perpetuity');
+checkClose(calcBase.equityValue, 1000, 'calculator: equity value nets out debt');
+checkClose(calcBase.perShare, 10, 'calculator: value per share');
+checkClose(calcBase.terminalValue, 1500, 'calculator: terminal value at zero terminal growth');
+checkClose(calcBase.projectedFcf[0], 150, 'calculator: first projected free cash flow');
+// With 10% revenue growth, year-one revenue is 1100 and the
+// working-capital build is 10% of the 100 increase:
+// FCF = 1100 x 20% x 75% - 10 = 155.
+checkClose(dcfModel({ ...calc, revenueGrowth: 0.10 }).projectedFcf[0], 155,
+  'calculator: working-capital build comes out of free cash flow');
+// Higher capex lowers the value; a negative working-capital share
+// (suppliers fund the business) raises it.
+check(dcfModel({ ...calc, capexPct: 0.10 }).enterpriseValue < 1500, true, 'calculator: more capex, less value');
+check(dcfModel({ ...calc, revenueGrowth: 0.10, workingCapitalPct: -0.10 }).enterpriseValue
+  > dcfModel({ ...calc, revenueGrowth: 0.10 }).enterpriseValue, true, 'calculator: negative working capital adds value');
+
+// --- Calculator guards: undefined assumptions return null ---
+check(dcfModel({ ...calc, wacc: 0.025, terminalGrowth: 0.025 }), null, 'calculator: WACC equal to terminal growth is undefined');
+check(dcfModel({ ...calc, wacc: 0.02, terminalGrowth: 0.025 }), null, 'calculator: WACC below terminal growth is undefined');
+check(dcfModel({ ...calc, revenue: null }), null, 'calculator: no reported revenue, no model');
+check(dcfModel({ ...calc, taxRate: 1 }), null, 'calculator: a 100% tax rate is undefined');
+check(dcfModel({ ...calc, capexPct: -0.05 }), null, 'calculator: negative capex is undefined');
+check(dcfModel({ ...calc, revenueGrowth: null }), null, 'calculator: a missing assumption is undefined');
+// Missing share count or net debt: enterprise value still computes,
+// the per-share value stays null instead of assuming zero debt.
+const noSharesCalc = dcfModel({ ...calc, shares: null });
+checkClose(noSharesCalc.enterpriseValue, 1500, 'calculator: enterprise value without a share count');
+check(noSharesCalc.perShare, null, 'calculator: no share count, no per-share value');
+check(dcfModel({ ...calc, netDebt: null }).equityValue, null, 'calculator: no net debt, no equity value');
+
+// --- Calculator bear/base/bull ordering and the shifted guard ---
+const calcCases = dcfCalculatorScenarios({ ...calc, revenueGrowth: 0.10, terminalGrowth: 0.025 });
+check(calcCases.bear.perShare < calcCases.base.perShare, true, 'calculator: bear below base');
+check(calcCases.bull.perShare > calcCases.base.perShare, true, 'calculator: bull above base');
+// A base WACC only just above terminal growth makes the bull shift
+// (WACC -2 points) undefined; it returns null, never a clamped value.
+check(dcfCalculatorScenarios({ ...calc, wacc: 0.04, terminalGrowth: 0.025 }).bull, null,
+  'calculator: bull shift through the WACC guard is undefined');
+
+// --- Sensitivity grid: centre is the base, axes move the right way ---
+const sensParams = { ...calc, revenueGrowth: 0.10, terminalGrowth: 0.025 };
+const waccGrid = dcfSensitivity(sensParams, 'wacc', [0.08, 0.10, 0.12],
+  'terminalGrowth', [0.015, 0.025, 0.035]);
+checkClose(waccGrid[1][1], dcfModel(sensParams).perShare, 'sensitivity: centre cell is the base value', 0.0001);
+check(waccGrid[0][1] > waccGrid[1][1] && waccGrid[1][1] > waccGrid[2][1], true,
+  'sensitivity: value falls as WACC rises');
+check(waccGrid[1][0] < waccGrid[1][1] && waccGrid[1][1] < waccGrid[1][2], true,
+  'sensitivity: value rises as terminal growth rises');
+const growthGrid = dcfSensitivity(sensParams, 'revenueGrowth', [0.05, 0.10, 0.15],
+  'operatingMargin', [0.15, 0.20, 0.25]);
+check(growthGrid[0][1] < growthGrid[1][1] && growthGrid[1][1] < growthGrid[2][1], true,
+  'sensitivity: value rises as revenue growth rises');
+check(growthGrid[1][0] < growthGrid[1][1] && growthGrid[1][1] < growthGrid[1][2], true,
+  'sensitivity: value rises as operating margin rises');
+// A combination at or below the guard is a null cell, not a number.
+check(dcfSensitivity(sensParams, 'wacc', [0.02], 'terminalGrowth', [0.025])[0][0], null,
+  'sensitivity: WACC at or below terminal growth is a blank cell');
+
+// --- Calculator defaults from reported figures ---
+const reported = {
+  revenueTtm: 1100, growth: 0.40, opMargin: 0.22, shares: 100, netDebt: 180,
+  annual: [
+    { fy: 2024, revenue: 800, operating_income: 160, tax: 30, pbt: 150, capex: 40, depreciation: 24, shares: 90, debt: 300, cash: 100 },
+    { fy: 2025, revenue: 1000, operating_income: 220, tax: 44, pbt: 200, capex: 60, depreciation: 30, shares: 95, debt: 320, cash: 120 },
+  ],
+  quarterly: [{ label: 'Q4 FY2025', receivables: 150, inventory: 50, payables: 80, debt: 310, cash: 130 }],
+};
+const defaults = dcfCalculatorDefaults(reported);
+checkClose(defaults.values.revenueGrowth, 0.15, 'defaults: reported growth capped at 15%');
+check(defaults.sources.revenueGrowth.kind, 'reported', 'defaults: growth labelled reported');
+checkClose(defaults.values.operatingMargin, 0.22, 'defaults: TTM operating margin');
+checkClose(defaults.values.taxRate, 0.22, 'defaults: FY2025 effective tax rate 44/200');
+checkClose(defaults.values.capexPct, 0.06, 'defaults: capex 60/1000 of revenue');
+checkClose(defaults.values.depreciationPct, 0.03, 'defaults: depreciation 30/1000 of revenue');
+checkClose(defaults.values.workingCapitalPct, 120 / 1100, 'defaults: working capital (150+50-80)/1100', 0.0001);
+checkClose(defaults.values.wacc, 0.10, 'defaults: WACC is a plain 10% assumption');
+check(defaults.sources.wacc.kind, 'assumption', 'defaults: WACC labelled assumption');
+check(defaults.missing.length, 0, 'defaults: nothing missing with full reporting');
+// Fallbacks: annual revenue/shares and quarterly net debt stand in
+// when the TTM metrics are absent, each labelled with its period.
+const fallback = dcfCalculatorDefaults({ ...reported, revenueTtm: null, shares: null, netDebt: null, growth: null });
+checkClose(fallback.base.revenue, 1000, 'defaults: FY2025 revenue when TTM revenue is absent');
+checkClose(fallback.base.shares, 95, 'defaults: FY2025 shares when share count is absent');
+checkClose(fallback.base.netDebt, 180, 'defaults: quarterly debt minus cash when net debt is absent');
+checkClose(fallback.values.revenueGrowth, 0.15, 'defaults: annual growth 1000/800 capped at 15%');
+// Nothing reported: defaults stay null and are named unavailable;
+// only the two pure assumptions (WACC, terminal growth) have values.
+const empty = dcfCalculatorDefaults({});
+check(empty.values.revenueGrowth, null, 'defaults: no growth figure, no default');
+check(empty.values.taxRate, null, 'defaults: no tax figure, no default');
+check(empty.values.workingCapitalPct, null, 'defaults: no working-capital figure, no default');
+check(empty.sources.workingCapitalPct.kind, 'unavailable', 'defaults: missing working capital labelled unavailable');
+check(empty.missing.includes('revenue'), true, 'defaults: missing revenue is named');
+check(empty.missing.includes('net debt'), true, 'defaults: missing net debt is named');
+checkClose(empty.values.wacc, 0.10, 'defaults: WACC assumption survives missing data');
+// An effective tax rate outside 0-60% is shown in the label but
+// never used as a default.
+const oddTax = dcfCalculatorDefaults({ ...reported,
+  annual: [{ fy: 2025, revenue: 1000, operating_income: 220, tax: 90, pbt: 100, capex: 60, depreciation: 30 }] });
+check(oddTax.values.taxRate, null, 'defaults: a 90% effective tax rate is not a default');
+check(oddTax.sources.taxRate.detail.includes('90.0%'), true, 'defaults: the reported odd tax rate is still shown');
+// Inventory not reported: working capital is receivables minus
+// payables, and the label says inventory was excluded.
+const noInventory = dcfCalculatorDefaults({ ...reported,
+  quarterly: [{ label: 'Q4 FY2025', receivables: 150, inventory: null, payables: 80 }] });
+checkClose(noInventory.values.workingCapitalPct, 70 / 1100, 'defaults: working capital without inventory', 0.0001);
+check(noInventory.sources.workingCapitalPct.detail.includes('excluded'), true,
+  'defaults: excluded inventory is stated in the label');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

@@ -93,6 +93,37 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), [[1, 2.0]])
 
+    def test_chart_accepts_1d_range(self):
+        with patch.object(server, "get_chart", return_value={"points": [[1, 2.0], [301, 2.1]]}):
+            status, _h, body = self._get("/api/chart?symbol=AMZN&range=1d")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["points"]), 2)
+
+    def test_chart_1d_uses_intraday_interval(self):
+        # Both get_chart copies (api/chart.py for Vercel, server.py for
+        # local) must ask Yahoo for 5-minute points on 1d and daily
+        # points on longer ranges; the old code forced interval=1d,
+        # so a 1-day chart could never render intraday.
+        import io
+        from api import chart as chart_api
+        payload = {"chart": {"result": [{
+            "timestamp": [1000, 1300],
+            "indicators": {"quote": [{"close": [260.0, 261.0]}]},
+            "meta": {"regularMarketPrice": 261.0},
+        }]}}
+        for module in (chart_api, server):
+            for period, interval in (("1d", "interval=5m"), ("1y", "interval=1d")):
+                seen = {}
+                def fake_urlopen(request, timeout=None):
+                    seen["url"] = request.full_url
+                    return io.BytesIO(json.dumps(payload).encode())
+                with patch.object(module.urllib.request, "urlopen", fake_urlopen):
+                    out = module.get_chart("AMZN", period)
+                self.assertIn(f"range={period}", seen["url"])
+                self.assertIn(interval, seen["url"])
+                self.assertEqual(out["points"], [[1000, 260.0], [1300, 261.0]])
+                self.assertEqual(out["interval"], interval.split("=")[1])
+
     def test_quotes_reports_failed(self):
         with patch.object(server, "get_quote", side_effect=fake_quote):
             status, _h, body = self._get("/api/quotes?symbols=AAPL,FAIL")

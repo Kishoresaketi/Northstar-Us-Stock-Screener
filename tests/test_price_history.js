@@ -23,6 +23,8 @@ function extractFunction(name) {
 }
 
 eval(extractFunction('fmtChartDate'));
+eval(extractFunction('fmtChartTime'));
+eval(extractFunction('fmtChartDateTime'));
 eval(extractFunction('fmtDollars'));
 eval(extractFunction('normalizeChartPoints'));
 eval(extractFunction('priceHistorySummary'));
@@ -181,14 +183,14 @@ checkContains(html, 'id="chartTooltipDate"', 'index.html has the tooltip date el
 checkContains(html, 'id="chartTooltipPrice"', 'index.html has the tooltip price element');
 checkContains(html, 'id="chartCrosshair"', 'index.html has the crosshair line');
 checkContains(html, 'id="chartCrosshairDot"', 'index.html has the crosshair dot');
-checkContains(html, 'profile.js?v=26', 'index.html loads profile.js?v=26');
-checkContains(html, 'profile.css?v=9', 'index.html loads profile.css?v=9');
+checkContains(html, 'profile.js?v=28', 'index.html loads profile.js?v=28');
+checkContains(html, 'profile.css?v=11', 'index.html loads profile.css?v=11');
 checkContains(css, '.chart-tooltip', 'profile.css styles the tooltip');
 checkContains(css, '.chart-crosshair', 'profile.css styles the crosshair');
 checkContains(css, '.price-history-grid', 'profile.css styles the history summary grid');
 checkContains(css, 'touch-action:pan-y', 'profile.css lets horizontal chart drags reach the pointer handlers');
-checkContains(src, 'renderPriceHistory(points, range)', 'loadChart renders the price-history section after drawing');
-checkContains(src, 'chartHoverPoints = normalizeChartPoints(points)', 'loadChart stores the drawn series for hover');
+checkContains(src, 'renderPriceHistory(series, range)', 'loadChart renders the price-history section after drawing');
+checkContains(src, 'chartHoverPoints = series', 'loadChart stores the drawn series for hover');
 checkContains(src, "chartBox.addEventListener('pointermove', showChartHover)", 'the chart wires pointermove to the hover tooltip');
 checkContains(src, "chartBox.addEventListener('pointerdown', showChartHover)", 'the chart wires pointerdown (touch tap) to the hover tooltip');
 checkContains(src, "chartBox.addEventListener('pointerleave', hideChartHover)", 'the chart hides the hover on pointerleave');
@@ -244,12 +246,29 @@ check(aaplLine.rangeLabel, '1 year', 'AAPL summary range label is 1 year');
 checkContains(html, 'id="chartSummary"', 'index.html has the chart summary line element');
 checkTrue(html.indexOf('id="chartSummary"') > html.indexOf('id="rangeSwitch"'), 'the summary line sits below the range switch');
 checkTrue(html.indexOf('id="chartSummary"') < html.indexOf('class="price-chart"'), 'the summary line sits above the chart');
-checkContains(html, 'profile.js?v=26', 'index.html loads profile.js?v=26');
-checkContains(html, 'profile.css?v=9', 'index.html loads profile.css?v=9');
+checkContains(html, 'profile.js?v=28', 'index.html loads profile.js?v=28');
+checkContains(html, 'profile.css?v=11', 'index.html loads profile.css?v=11');
 checkContains(css, '.chart-summary', 'profile.css styles the summary line');
 checkContains(css, 'flex-wrap:wrap', 'the summary line wraps instead of overflowing on a phone');
-checkContains(src, 'renderChartSummary(points, range)', 'loadChart renders the summary line after drawing');
+checkContains(src, 'renderChartSummary(series, range)', 'loadChart renders the summary line after drawing');
 checkContains(src, "setChartSummaryMessage('Loading…')", 'navigation clears the summary line to a loading state');
-checkContains(src, "setChartSummaryMessage('Price history unavailable right now.')", 'a failed chart load sets the summary line to the honest error');
+checkContains(src, 'setChartSummaryMessage(message)', 'a failed chart load sets the summary line to the honest error');
+checkContains(src, 'Intraday (1D) price data is unavailable for', 'a failed 1D load names the intraday data, not a generic blank');
+
+// Intraday 1D (Dec 13, 2026): 5-minute points must not read as daily
+// closes anywhere — hover carries the session time, the summary is
+// intraday-stamped, and priceHistorySummary claims no day-ago close.
+const session = [];
+for (let i = 0; i < 79; i++) session.push([ts(2026, 12, 4) + i * 300, 260 + i * 0.05]);
+const intraLabel = chartHoverLabel({ ts: ts(2026, 12, 4), close: 260 }, '1d');
+check(intraLabel.date, 'Dec 4, 2026, 9:30 AM ET', '1D hover shows date and session time');
+check(chartRangeLabel('1d'), '1 day', '1d reads as 1 day');
+const intraSummary = priceHistorySummary(session);
+check(intraSummary.oneDayAgo, null, 'intraday points give no 1-trading-day-ago close');
+const intraLine = chartSummaryLine(session, '1d');
+check(intraLine.rangeLabel, '1 day', '1D summary range label is 1 day');
+check(intraLine.startDate, 'Dec 4, 2026, 9:30 AM ET', '1D summary starts at the session open');
+check(intraLine.endDate, 'Dec 4, 2026, 4:00 PM ET', '1D summary ends at the session close');
+check(intraLine.intraday, true, '1D summary is flagged intraday');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

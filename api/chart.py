@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import lib.validate as validate  # NS-05: shared ticker validator
 
-VALID_RANGES = {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}
+VALID_RANGES = {"1d", "1mo", "6mo", "1y", "3y", "5y", "10y", "max"}
 
 # NS-03: per-IP rate limit (60 requests/minute), same pattern as
 # api/quotes.py. In-memory and per-process: on Vercel each serverless
@@ -28,12 +28,14 @@ _rate_buckets = {}  # client IP -> deque of request timestamps (seconds)
 def get_chart(symbol, period):
     """Price history as compact [timestamp, close] pairs.
 
-    Long ranges are weekly sampled: a 10-year daily series is ~2,500 points
+    The 1d range is intraday (5-minute points for the latest session);
+    every longer range is daily. Long ranges are weekly sampled: a 10-year daily series is ~2,500 points
     on a 1,000px chart, so weekly points look identical and keep the static
     data files small enough for a ~500-ticker build. Yahoo already returns
     the max range coarsely (~170 points), so it is left as-is.
     """
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval=1d"
+    interval = "5m" if period == "1d" else "1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval={interval}"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=10) as response:
         payload = json.load(response)
@@ -54,7 +56,7 @@ def get_chart(symbol, period):
                 weekly[-1] = [stamp, close]
         points = weekly
     meta = result.get("meta", {})
-    return {"symbol": symbol, "points": points, "price": meta.get("regularMarketPrice"),
+    return {"symbol": symbol, "range": period, "interval": interval, "points": points, "price": meta.get("regularMarketPrice"),
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
 
 

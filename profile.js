@@ -1215,6 +1215,7 @@ function renderFinancials(data) {
   lastProfileData = data;
   renderComparisonTable(data, peers);
   renderValuation(data, true);
+  renderDcfCalculator(data, true);
 
   if (quarterly.length) {
     const labels = quarterly.map(q => q.label);
@@ -1285,6 +1286,20 @@ function renderSnapshot(profile, data) {
 // dividends, risks and technicals tables were missing from this list, so
 // the previous ticker's rows stayed visible until the new filings
 // rendered.
+// Customizable DCF calculator fields (Phase 5 batch 5b): input id,
+// assumption key in dcf.js, and the label used in messages. Declared
+// here because clearProfileExtras blanks them on navigation.
+const DCF_FIELDS = [
+  ['dcfGrowth', 'revenueGrowth', 'revenue growth'],
+  ['dcfMargin', 'operatingMargin', 'operating margin'],
+  ['dcfTax', 'taxRate', 'tax rate'],
+  ['dcfCapex', 'capexPct', 'capital expenditure'],
+  ['dcfDep', 'depreciationPct', 'depreciation'],
+  ['dcfWc', 'workingCapitalPct', 'working capital'],
+  ['dcfWacc', 'wacc', 'WACC'],
+  ['dcfTerminal', 'terminalGrowth', 'terminal growth'],
+];
+let dcfDefaults = null;
 const PROFILE_TABLE_IDS = ['comparisonTable', 'quarterlyTable', 'earningsHistoryTable', 'profitTable', 'balanceTable', 'cashflowTable', 'ratiosTable', 'workingCapitalTable', 'histValTable', 'valPctTable', 'peerValTable', 'shareholdingTable', 'topInstitutionsTable', 'topInsidersTable', 'insiderTxTable', 'documentsTable', 'earningsTable', 'dividendsTable', 'risksTable', 'technicalsTable'];
 // Notes that carry ticker-specific text (batch 3c). The earnings-quality
 // note used to share the earnings-history note's id, so writing one
@@ -1302,7 +1317,17 @@ function clearProfileTables(message) {
 function clearProfileExtras() {
   const grid = document.querySelector('#valScenarios');
   if (grid) grid.innerHTML = '';
-  ['valNote', 'valImplied', 'valComps'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  ['valNote', 'valImplied', 'valComps', 'dcfNote'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  ['dcfOutputs', 'dcfSensWacc', 'dcfSensGrowth'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.innerHTML = ''; });
+  DCF_FIELDS.forEach(([id]) => {
+    const input = document.querySelector(`#${id}`);
+    if (input) input.value = '';
+    const field = document.querySelector(`#field-${id}`);
+    if (field) field.classList.remove('dcf-edited');
+    const source = document.querySelector(`#src-${id}`);
+    if (source) source.textContent = '';
+  });
+  dcfDefaults = null;
   PROFILE_NOTE_IDS.forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
   const updated = document.querySelector('#profileUpdated');
   if (updated) updated.textContent = '';
@@ -1562,16 +1587,19 @@ async function loadInsiderTx(symbol) {
   }
 }
 // Chart axes (Dec 7, 2026 — the user could not see any price or date
-// scale on the profile chart): the price line is drawn in a 1000x300
-// viewBox, y = 282 - ((value - min) / span * 242), so the top of the
-// plot is y=40 and the bottom y=282. The left 120 viewBox units are
+// scale on the profile chart; Dec 13, 2026 — he asked for the price
+// scale on the RIGHT, the date/time scale below, and a 1D chart):
+// the price line is drawn in a 1000x300 viewBox,
+// y = 282 - ((value - min) / span * 242), so the top of the plot is
+// y=40 and the bottom y=282. The right 120 viewBox units are
 // reserved for Y-axis price labels (HTML overlays, not SVG text —
-// preserveAspectRatio="none" would skew SVG text), and the plot
-// starts at CHART_PLOT_LEFT. X-axis date labels live in the
-// #chartAxisDates strip below the chart, positioned by the same
-// plot fraction, so they never disturb the hover math.
-const CHART_PLOT_LEFT = 120;
-const CHART_PLOT_WIDTH = 1000 - CHART_PLOT_LEFT;
+// preserveAspectRatio="none" would skew SVG text), so the plot runs
+// from CHART_PLOT_LEFT across CHART_PLOT_WIDTH and stops before the
+// labels. X-axis date/time labels live in the #chartAxisDates strip
+// below the chart, positioned by the same plot fraction, so they
+// never disturb the hover math.
+const CHART_PLOT_LEFT = 0;
+const CHART_PLOT_WIDTH = 880;
 // ViewBox x of chart point i in a series of n points.
 function chartPlotX(index, count) {
   return CHART_PLOT_LEFT + (index / Math.max(count - 1, 1)) * CHART_PLOT_WIDTH;
@@ -1611,14 +1639,32 @@ async function loadChart(range, opts = {}) {
     if (cell && data.fiftyTwoWeekHigh != null && data.fiftyTwoWeekLow != null) {
       cell.textContent = `$${Number(data.fiftyTwoWeekLow).toLocaleString('en-US', { maximumFractionDigits: 2 })} – $${Number(data.fiftyTwoWeekHigh).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     }
-    const values = points.map(point => Array.isArray(point) ? point[1] : point.close); const min = Math.min(...values); const max = Math.max(...values); const span = Math.max(max - min, 1);
+    const series = normalizeChartPoints(points);
+    if (series.length < 2) {
+      // Honest empty state, never a blank chart: an intraday feed can
+      // legitimately have no points (halted name, static host with no
+      // live API), and the old code drew an empty SVG with no labels.
+      svg.innerHTML = '';
+      chartHoverPoints = null; chartHoverMin = null; chartHoverSpan = null;
+      clearChartAxes();
+      const message = range === '1d'
+        ? `Intraday (1D) price data is unavailable for ${profileSymbol} right now. Longer ranges may still work.`
+        : `Price history is unavailable for ${profileSymbol} right now.`;
+      if (!opts.silent) { loading.hidden = false; loading.textContent = message; }
+      setChartSummaryMessage(message);
+      renderPriceHistory([], range);
+      const legendEl = document.querySelector('#chartLegend');
+      if (legendEl) legendEl.hidden = true;
+      return;
+    }
+    const values = series.map(point => point.close); const min = Math.min(...values); const max = Math.max(...values); const span = Math.max(max - min, 1);
     const coords = values.map((value, index) => `${chartPlotX(index, values.length).toFixed(2)},${(282 - ((value - min) / span * 242)).toFixed(2)}`);
     // Moving averages: only daily series support day-based averages, so
     // they are drawn and valued from daily closes (1mo/6mo/1y/3y). The
     // 5y/max files are weekly/monthly points and get no average lines.
     // The values in At a glance always come from the daily series, so
     // switching the chart range never changes what they mean.
-    const daily = isDailySeries(points);
+    const daily = range !== '1d' && isDailySeries(series);
     const ma50 = daily ? movingAverageSeries(values, 50) : [];
     const ma200 = daily ? movingAverageSeries(values, 200) : [];
     if (daily) {
@@ -1636,16 +1682,17 @@ async function loadChart(range, opts = {}) {
       });
       return pts.length ? `<path class="${cls}" d="M${pts.join(' L')}"></path>` : '';
     };
-    const axes = chartAxisTicks(points, min, max, range);
-    const grid = axes.yTicks.map(t => `<line class="grid" x1="${CHART_PLOT_LEFT}" x2="1000" y1="${t.y.toFixed(2)}" y2="${t.y.toFixed(2)}"/>`).join('');
-    svg.innerHTML = `${grid}<path class="area" d="M${CHART_PLOT_LEFT},300 L${coords.join(' L')} L1000,300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
+    const axes = chartAxisTicks(series, min, max, range);
+    const plotRight = CHART_PLOT_LEFT + CHART_PLOT_WIDTH;
+    const grid = axes.yTicks.map(t => `<line class="grid" x1="${CHART_PLOT_LEFT}" x2="${plotRight}" y1="${t.y.toFixed(2)}" y2="${t.y.toFixed(2)}"/>`).join('');
+    svg.innerHTML = `${grid}<path class="area" d="M${CHART_PLOT_LEFT},300 L${coords.join(' L')} L${plotRight},300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
     // Price history (batch 2k): the hover scrub and the section below
     // the chart both read the series that was just drawn.
-    chartHoverPoints = normalizeChartPoints(points);
+    chartHoverPoints = series;
     chartHoverMin = min;
     chartHoverSpan = span;
-    renderPriceHistory(points, range);
-    renderChartSummary(points, range);
+    renderPriceHistory(series, range);
+    renderChartSummary(series, range);
     renderChartAxes(axes);
     const legend = document.querySelector('#chartLegend');
     if (legend) {
@@ -1665,8 +1712,11 @@ async function loadChart(range, opts = {}) {
     // In silent mode the loader was never shown, so a failed background
     // refetch must not surface an error over the good chart — the old
     // chart stays and the next interval retries.
-    if (!opts.silent) loading.textContent = 'Price history unavailable right now.';
-    if (!opts.silent) setChartSummaryMessage('Price history unavailable right now.');
+    const message = range === '1d'
+      ? `Intraday (1D) price data is unavailable for ${profileSymbol} right now. Longer ranges may still work.`
+      : 'Price history unavailable right now.';
+    if (!opts.silent) loading.textContent = message;
+    if (!opts.silent) setChartSummaryMessage(message);
   }
 }
 // --- Price history (batch 2k): the section below the chart and the
@@ -1681,6 +1731,16 @@ async function loadChart(range, opts = {}) {
 function fmtChartDate(ts) {
   if (ts == null) return '—';
   return new Date(Number(ts) * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+}
+// Intraday (1D) stamps need the session time, in market time, or every
+// axis/hover label reads as the same date.
+function fmtChartTime(ts) {
+  if (ts == null) return '—';
+  return new Date(Number(ts) * 1000).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+}
+function fmtChartDateTime(ts) {
+  if (ts == null) return '—';
+  return `${fmtChartDate(ts)}, ${fmtChartTime(ts)} ET`;
 }
 // Normalize a chart series to [{ts, close}], ascending, with null or
 // non-finite closes dropped. Accepts the API's [ts, close] arrays and
@@ -1715,13 +1775,17 @@ function priceHistorySummary(points, bandPct) {
   const empty = { latest: null, oneDayAgo: null, oneWeekAgo: null, nearMatches: [], nearTotal: 0, bandPct: band };
   if (series.length < 2) return empty;
   const latest = series[series.length - 1];
-  // Daily closes are ~1 day apart; weekly/monthly series are ~7/30.
-  // The median gap decides, so a holiday gap or two cannot flip it
-  // (same rule as isDailySeries, on the normalized series).
+  // Daily closes are ~1 day apart; intraday points are minutes apart
+  // and weekly/monthly series are ~7/30 days. The median gap decides,
+  // so a holiday gap or two cannot flip it (same rule as
+  // isDailySeries, on the normalized series). Without the lower bound
+  // an intraday series read as "daily" and the previous 5-minute point
+  // was labelled "1 trading day ago".
   const gaps = [];
   for (let i = 1; i < series.length; i++) gaps.push(series[i].ts - series[i - 1].ts);
   gaps.sort((a, b) => a - b);
-  const daily = gaps.length > 0 && gaps[Math.floor(gaps.length / 2)] < 2.5 * 86400;
+  const medianGap = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const daily = medianGap >= 12 * 3600 && medianGap < 2.5 * 86400;
   const oneDayAgo = daily ? series[series.length - 2] : null;
   const weekAgoTs = latest.ts - 7 * 86400;
   let oneWeekAgo = null;
@@ -1748,12 +1812,12 @@ function nearestChartIndex(count, xView) {
 }
 // The hover tooltip text for one chart point: the trading date and
 // the close, both formatted.
-function chartHoverLabel(point) {
+function chartHoverLabel(point, range) {
   if (!point) return null;
-  return { date: fmtChartDate(point.ts), price: fmtDollars(point.close) };
+  return { date: range === '1d' ? fmtChartDateTime(point.ts) : fmtChartDate(point.ts), price: fmtDollars(point.close) };
 }
 function chartRangeLabel(range) {
-  return { '1mo': '1 month', '6mo': '6 months', '1y': '1 year', '3y': '3 years', '5y': '5 years', '10y': '10 years', max: 'full history' }[range] || range;
+  return { '1d': '1 day', '1mo': '1 month', '6mo': '6 months', '1y': '1 year', '3y': '3 years', '5y': '5 years', '10y': '10 years', max: 'full history' }[range] || range;
 }
 // Chart summary line: the latest close with its date and the date
 // range of the selected range, from the series the chart just drew —
@@ -1765,12 +1829,14 @@ function chartSummaryLine(points, range) {
   if (series.length < 2) return null;
   const first = series[0];
   const latest = series[series.length - 1];
+  const stamp = range === '1d' ? fmtChartDateTime : fmtChartDate;
   return {
     latestPrice: fmtDollars(latest.close),
-    latestDate: fmtChartDate(latest.ts),
+    latestDate: stamp(latest.ts),
     rangeLabel: chartRangeLabel(range),
-    startDate: fmtChartDate(first.ts),
-    endDate: fmtChartDate(latest.ts),
+    startDate: stamp(first.ts),
+    endDate: stamp(latest.ts),
+    intraday: range === '1d',
   };
 }
 // Render the price-history section below the chart from the series
@@ -1792,6 +1858,23 @@ function renderPriceHistory(points, range) {
     return;
   }
   const latest = summary.latest;
+  if (range === '1d') {
+    // Intraday points are not daily closes: show the session itself
+    // (open, high, low, latest) instead of day/week-ago comparisons
+    // that would mislabel 5-minute points as trading days.
+    const series = normalizeChartPoints(points);
+    const open = series[0];
+    const closes = series.map(point => point.close);
+    const high = Math.max(...closes);
+    const low = Math.min(...closes);
+    if (body) {
+      body.innerHTML = `<div><span>Session open</span><strong>${fmtChartTime(open.ts)} ET · ${fmtDollars(open.close)}</strong><em>${fmtSignedPct((open.close - latest.close) / latest.close)} vs latest price</em></div>`
+        + `<div><span>Session range</span><strong>${fmtDollars(low)} – ${fmtDollars(high)}</strong><em>Latest ${fmtDollars(latest.close)} at ${fmtChartTime(latest.ts)} ET</em></div>`;
+    }
+    emptyTable('priceHistoryTable', ['Date', 'Close'], 'Daily-close comparisons (1 day ago, 1 week ago, near matches) return on the 1M and longer ranges.');
+    if (note) note.textContent = `From the loaded 1 day intraday chart (${fmtChartDate(latest.ts)}, 5-minute points, market time).`;
+    return;
+  }
   const row = (when, point, weeklyNote) => {
     if (!point) return `<div><span>${when}</span><strong>—</strong><em>${weeklyNote || 'No close in the loaded history.'}</em></div>`;
     const change = (point.close - latest.close) / latest.close;
@@ -1825,7 +1908,7 @@ function renderChartSummary(points, range) {
     el.textContent = 'Price history unavailable right now.';
     return;
   }
-  el.innerHTML = `<span>Latest close: <strong>${line.latestPrice} on ${line.latestDate}</strong></span><span>${line.rangeLabel}: ${line.startDate} – ${line.endDate}</span>`;
+  el.innerHTML = `<span>${line.intraday ? 'Latest price' : 'Latest close'}: <strong>${line.latestPrice} on ${line.latestDate}</strong></span><span>${line.rangeLabel}: ${line.startDate} – ${line.endDate}</span>`;
 }
 // Chart axis labels (Dec 7, 2026): the chart drew a price line with
 // no scale at all — no price ticks on the Y axis, no date ticks on
@@ -1849,6 +1932,7 @@ function fmtAxisPrice(value, step) {
 // hover tooltip, so the axis can stay compact.
 function fmtAxisDate(ts, range) {
   if (ts == null) return '—';
+  if (range === '1d') return fmtChartTime(ts);
   const longRange = ['3y', '5y', '10y', 'max'].includes(range);
   const d = new Date(Number(ts) * 1000);
   return d.toLocaleDateString('en-US', longRange
@@ -1870,8 +1954,8 @@ function niceAxisStep(span, targetCount) {
 // covering the visible range, each with its viewBox y and its top
 // position as a percentage of the 300-high chart; xTicks are five
 // evenly spaced points across the series, each with its left
-// position as a percentage of the chart width (12% plot offset
-// included) and an edge flag so the first label starts at the plot
+// position as a percentage of the chart width (the plot stops at
+// 88%, before the right-hand price labels) and an edge flag so the first label starts at the plot
 // edge and the last ends at it instead of overflowing. A series
 // under two points gives empty ticks, never a guess.
 function chartAxisTicks(points, min, max, range) {
@@ -1968,13 +2052,14 @@ function showChartHover(event) {
   const rect = box.getBoundingClientRect();
   if (!rect.width) return;
   const xView = (event.clientX - rect.left) / rect.width * 1000;
-  // The plot starts at CHART_PLOT_LEFT in viewBox units, so map the
-  // pointer x into plot coordinates before finding the nearest point.
+  // The plot runs CHART_PLOT_LEFT..CHART_PLOT_LEFT+CHART_PLOT_WIDTH in
+  // viewBox units (the right gutter holds the price labels), so map
+  // the pointer x into plot coordinates before finding the point.
   const plotX = (xView - CHART_PLOT_LEFT) * 1000 / CHART_PLOT_WIDTH;
   const idx = nearestChartIndex(chartHoverPoints.length, plotX);
   if (idx < 0) return;
   const point = chartHoverPoints[idx];
-  const label = chartHoverLabel(point);
+  const label = chartHoverLabel(point, profileRange);
   if (!label) return;
   const leftPct = chartPlotX(idx, chartHoverPoints.length) / 10;
   // The chart plots y = 282 - ((value - min) / span * 242) in a
@@ -2017,13 +2102,17 @@ function movingAverageSeries(values, window) {
   return out;
 }
 function isDailySeries(points) {
-  // Daily closes are ~1 day apart; weekly/monthly series are ~7/30.
-  // The median gap decides, so a holiday gap or two cannot flip it.
-  if (!points || points.length < 2) return false;
+  // Daily closes are ~1 day apart; intraday points are minutes apart
+  // and weekly/monthly series are ~7/30 days. The median gap decides,
+  // so a holiday gap or two cannot flip it. Accepts [ts, close] pairs
+  // and normalized {ts, close} objects.
+  const stamps = (points || []).map(point => Number(Array.isArray(point) ? point[0] : (point && (point.ts != null ? point.ts : point.timestamp)))).filter(Number.isFinite).sort((x, y) => x - y);
+  if (stamps.length < 2) return false;
   const gaps = [];
-  for (let i = 1; i < points.length; i++) gaps.push(points[i][0] - points[i - 1][0]);
+  for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
   gaps.sort((a, b) => a - b);
-  return gaps[Math.floor(gaps.length / 2)] < 2.5 * 86400;
+  const medianGap = gaps[Math.floor(gaps.length / 2)];
+  return medianGap >= 12 * 3600 && medianGap < 2.5 * 86400;
 }
 function fillMovingAverages() {
   const ma50 = document.querySelector('#metricMA50');
@@ -2185,6 +2274,127 @@ function renderValuation(data, resetInputs) {
   document.querySelector(id).addEventListener('input', () => { if (lastProfileData) renderValuation(lastProfileData, false); });
 });
 document.querySelector('#valReset').addEventListener('click', () => { if (lastProfileData) renderValuation(lastProfileData, true); });
+// --- Customizable DCF calculator (Phase 5 batch 5b): a revenue-driven
+// model whose every input is a labelled assumption. Defaults start
+// from reported figures where they exist (dcfCalculatorDefaults in
+// dcf.js); an input with no reported figure starts empty and the model
+// waits for the user's own assumption. Edited inputs are marked, so
+// an assumption is never mistaken for reported data. The bear/base/
+// bull FCF DCF above is untouched.
+function renderDcfCalculator(data, resetInputs) {
+  const outputs = document.querySelector('#dcfOutputs');
+  const note = document.querySelector('#dcfNote');
+  const sensWacc = document.querySelector('#dcfSensWacc');
+  const sensGrowth = document.querySelector('#dcfSensGrowth');
+  if (!outputs || !note || !sensWacc || !sensGrowth) return;
+  const m = data.metrics || {};
+  if (resetInputs || !dcfDefaults) {
+    dcfDefaults = dcfCalculatorDefaults({
+      revenueTtm: m.revenue_ttm, growth: m.growth, opMargin: m.op_margin,
+      shares: m.shares_outstanding, netDebt: m.net_debt,
+      annual: data.annual || [], quarterly: data.quarterly || [],
+    });
+    DCF_FIELDS.forEach(([id, key]) => {
+      const input = document.querySelector(`#${id}`);
+      const value = dcfDefaults.values[key];
+      input.value = value == null ? '' : (value * 100).toFixed(2);
+      input.placeholder = value == null ? 'not reported' : '';
+    });
+  }
+  const values = {};
+  const needed = [];
+  DCF_FIELDS.forEach(([id, key, label]) => {
+    const input = document.querySelector(`#${id}`);
+    const parsed = parseFloat(input.value);
+    values[key] = Number.isFinite(parsed) ? parsed / 100 : null;
+    if (values[key] == null) needed.push(label);
+    const fallback = dcfDefaults.values[key];
+    const edited = values[key] != null
+      && (fallback == null || Math.abs(values[key] - fallback) > 0.00051);
+    const field = document.querySelector(`#field-${id}`);
+    if (field) field.classList.toggle('dcf-edited', edited);
+    const source = document.querySelector(`#src-${id}`);
+    if (source) {
+      source.textContent = dcfDefaults.sources[key].detail
+        + (edited ? ' Edited: this is now your assumption.' : '');
+      source.className = `dcf-source dcf-source-${dcfDefaults.sources[key].kind}`;
+    }
+  });
+  const base = dcfDefaults.base;
+  const clear = message => {
+    outputs.innerHTML = '';
+    sensWacc.innerHTML = '';
+    sensGrowth.innerHTML = '';
+    note.textContent = message;
+  };
+  if (base.revenue == null) {
+    clear('Calculator unavailable: revenue is not reported for this company, so there is no reported base to project from.');
+    return;
+  }
+  if (needed.length) {
+    clear(`The model needs your own assumption for: ${needed.join(', ')}. Nothing is filled in for you where a figure is not reported.`);
+    return;
+  }
+  if (values.wacc <= values.terminalGrowth) {
+    clear(`WACC (${fmtPct(values.wacc)}) must be above terminal growth (${fmtPct(values.terminalGrowth)}). At or below it the terminal value is undefined, so no value is shown.`);
+    return;
+  }
+  const params = Object.assign({}, values, {
+    revenue: base.revenue, netDebt: base.netDebt, shares: base.shares,
+  });
+  const cases = dcfCalculatorScenarios(params);
+  if (!cases.base) {
+    clear('These assumptions cannot produce a value (check for a tax rate at or above 100%, or a negative capital expenditure or depreciation figure).');
+    return;
+  }
+  const price = data.price;
+  const money = v => v == null ? '—' : (v < 0 ? `-${fmtCap(-v)}` : fmtCap(v));
+  const vsPrice = v => (v == null || price == null || !(price > 0)) ? '—' : fmtSignedPct((v - price) / price);
+  const card = (title, value, sub) => `<article class="insight-card"><h3>${title}</h3><p><strong>${value}</strong><br>${sub}</p></article>`;
+  const caseRow = (title, shifts, result) => result == null
+    ? `<tr><td>${title}<small>${shifts}</small></td><td colspan="4">Undefined under these shifts (WACC at or below terminal growth).</td></tr>`
+    : `<tr><td>${title}<small>${shifts}</small></td><td>${money(result.enterpriseValue)}</td><td>${money(result.equityValue)}</td><td>${fmtDollars(result.perShare)}</td><td>${vsPrice(result.perShare)}</td></tr>`;
+  outputs.innerHTML = `<div class="insights-grid dcf-cards">`
+    + card('Enterprise value', money(cases.base.enterpriseValue), 'Present value of projected free cash flow plus terminal value, under your assumptions.')
+    + card('Equity value', money(cases.base.equityValue), base.netDebt == null ? 'Net debt is not reported, so equity value cannot be derived.' : `Enterprise value minus reported ${base.netDebtLabel} of ${money(base.netDebt)}.`)
+    + card('Estimated value per share', fmtDollars(cases.base.perShare), base.shares == null ? 'Shares outstanding are not reported, so a per-share value cannot be derived.' : `Equity value over ${fmtShares(base.shares)} ${base.sharesLabel}. Against the current price: ${vsPrice(cases.base.perShare)}.`)
+    + `</div><div class="data-table-wrap"><table class="dcf-case-table"><thead><tr><th>Case</th><th>Enterprise value</th><th>Equity value</th><th>Per share</th><th>Vs current price</th></tr></thead><tbody>`
+    + caseRow('Bear', 'growth and margin 5 points lower, WACC 2 points higher, terminal growth 0.5 points lower', cases.bear)
+    + caseRow('Base', 'your assumptions as entered', cases.base)
+    + caseRow('Bull', 'growth and margin 5 points higher, WACC 2 points lower, terminal growth 0.5 points higher', cases.bull)
+    + `</tbody></table></div>`;
+  const terminalShare = cases.base.enterpriseValue > 0
+    ? ` The terminal value is ${fmtPct(cases.base.terminalValue / Math.pow(1 + values.wacc, 5) / cases.base.enterpriseValue)} of the enterprise value, so the result leans heavily on the terminal assumptions.`
+    : ' Under these assumptions the enterprise value is not positive, so the model is signalling that the projected cash flows do not cover the discount rate.';
+  note.textContent = `Projected five years from reported ${base.revenueLabel} of ${money(base.revenue)}. Free cash flow each year is operating profit after tax, plus depreciation, minus capital expenditure, minus the working-capital build. A model is not investment advice.${terminalShare}`;
+  const sensTable = (title, rowLabel, rowKey, rowOffsets, colLabel, colKey, colOffsets) => {
+    const rowValues = rowOffsets.map(o => values[rowKey] + o);
+    const colValues = colOffsets.map(o => values[colKey] + o);
+    const grid = dcfSensitivity(params, rowKey, rowValues, colKey, colValues);
+    const head = `<tr><th>${rowLabel} \\ ${colLabel}</th>${colValues.map(v => `<th>${fmtPct(v)}</th>`).join('')}</tr>`;
+    const body = grid.map((row, r) => `<tr><th>${fmtPct(rowValues[r])}</th>${row.map((v, c) => {
+      const classes = [r === 2 && c === 2 ? 'dcf-base-cell' : '',
+        v != null && price > 0 ? (v >= price ? 'positive-text' : 'negative-text') : ''].join(' ').trim();
+      return `<td${classes ? ` class="${classes}"` : ''}>${v == null ? '—' : fmtDollars(v)}</td>`;
+    }).join('')}</tr>`).join('');
+    return `<h4>${title}</h4><div class="data-table-wrap"><table class="dcf-sens-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+  };
+  if (cases.base.perShare == null) {
+    sensWacc.innerHTML = '<h4>Sensitivity analysis</h4><p class="dcf-sens-empty">Sensitivity is shown per share, and a per-share value needs reported net debt and shares outstanding.</p>';
+    sensGrowth.innerHTML = '';
+  } else {
+    sensWacc.innerHTML = sensTable('Sensitivity: value per share by WACC and terminal growth',
+      'WACC', 'wacc', [-0.02, -0.01, 0, 0.01, 0.02],
+      'terminal growth', 'terminalGrowth', [-0.01, -0.005, 0, 0.005, 0.01]);
+    sensGrowth.innerHTML = sensTable('Sensitivity: value per share by revenue growth and operating margin',
+      'Revenue growth', 'revenueGrowth', [-0.05, -0.025, 0, 0.025, 0.05],
+      'operating margin', 'operatingMargin', [-0.05, -0.025, 0, 0.025, 0.05]);
+  }
+}
+DCF_FIELDS.forEach(([id]) => {
+  document.querySelector(`#${id}`).addEventListener('input', () => { if (lastProfileData) renderDcfCalculator(lastProfileData, false); });
+});
+document.querySelector('#dcfReset').addEventListener('click', () => { if (lastProfileData) renderDcfCalculator(lastProfileData, true); });
 document.querySelector('#peerSetBtn').addEventListener('click', () => {
   if (!lastProfileData) return;
   peerMode = peerMode === 'closest' ? 'sector' : 'closest';
