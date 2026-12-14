@@ -873,7 +873,6 @@ function renderFinancialsUnavailable(message) {
     if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
   });
 }
-async 
 // Chart axes / 1D hotfix (Dec 13, 2026): production had no 1-day
 // timeframe and no price/date scale. The plot reserves the right 120
 // viewBox units for price labels; date/time labels sit below. Y labels

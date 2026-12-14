@@ -57,7 +57,7 @@ checkTrue(html.indexOf('data-range="1d"')<html.indexOf('data-range="1mo"'),'1D f
 contains(html,'id="chartSummary"','summary element');
 contains(html,'id="chartAxisDates"','date strip');
 contains(html,'id="chartTooltip"','hover tooltip');
-contains(html,'profile.js?v=15','profile cache bust');
+contains(html,'profile.js?v=16','profile cache bust');
 contains(html,'profile.css?v=4','css cache bust');
 contains(html,'api-client.js?v=1','api client cache bust');
 contains(css,'.chart-axis-label{position:absolute;right:0;','prices right');
@@ -69,3 +69,8 @@ contains(apiClient,"range === '1d'",'static intraday live fetch');
 const chartApi=fs.readFileSync(path.join(ROOT,'api/chart.py'),'utf8');
 contains(chartApi,'interval = "5m" if period == "1d" else "1d"','api intraday interval');
 console.log(`ALL CHECKS PASSED (${checks} checks)`);
+// Regression guard (Dec 14, 2026): the hotfix insertion split
+// `async function loadChart`, leaving a stray `async` line that threw
+// ReferenceError at load and killed every company profile in production.
+checkTrue(!/\nasync\s*\n/.test(src), 'no stray async line in profile.js');
+console.log('REGRESSION GUARD PASSED');
