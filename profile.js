@@ -873,24 +873,240 @@ function renderFinancialsUnavailable(message) {
     if (el) el.innerHTML = `<tbody><tr><td>${message}</td></tr></tbody>`;
   });
 }
+async 
+// Chart axes / 1D hotfix (Dec 13, 2026): production had no 1-day
+// timeframe and no price/date scale. The plot reserves the right 120
+// viewBox units for price labels; date/time labels sit below. Y labels
+// are HTML overlays because preserveAspectRatio="none" would skew SVG text.
+const CHART_PLOT_LEFT = 0;
+const CHART_PLOT_WIDTH = 880;
+function chartPlotX(index, count) {
+  return CHART_PLOT_LEFT + (index / Math.max(count - 1, 1)) * CHART_PLOT_WIDTH;
+}
+function fmtChartDate(ts) {
+  if (ts == null) return '—';
+  return new Date(Number(ts) * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+}
+function fmtChartTime(ts) {
+  if (ts == null) return '—';
+  return new Date(Number(ts) * 1000).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+}
+function fmtChartDateTime(ts) {
+  if (ts == null) return '—';
+  return `${fmtChartDate(ts)}, ${fmtChartTime(ts)} ET`;
+}
+function normalizeChartPoints(points) {
+  const out = [];
+  for (const p of points || []) {
+    let ts = null, close = null;
+    if (Array.isArray(p)) { ts = p[0]; close = p[1]; }
+    else if (p && typeof p === 'object') { ts = p.timestamp != null ? p.timestamp : (p.ts != null ? p.ts : p.date); close = p.close; }
+    if (ts == null || close == null) continue;
+    ts = Number(ts); close = Number(close);
+    if (!Number.isFinite(ts) || !Number.isFinite(close)) continue;
+    out.push({ ts, close });
+  }
+  out.sort((a, b) => a.ts - b.ts);
+  return out;
+}
+function nearestChartIndex(count, xView) {
+  if (!count || count < 1) return -1;
+  if (count === 1) return 0;
+  return Math.max(0, Math.min(count - 1, Math.round(xView / 1000 * (count - 1))));
+}
+function chartHoverLabel(point, range) {
+  if (!point) return null;
+  return { date: range === '1d' ? fmtChartDateTime(point.ts) : fmtChartDate(point.ts), price: fmtDollars(point.close) };
+}
+function chartRangeLabel(range) {
+  return { '1d': '1 day', '1mo': '1 month', '6mo': '6 months', '1y': '1 year', '3y': '3 years', '5y': '5 years', '10y': '10 years', max: 'full history' }[range] || range;
+}
+function chartSummaryLine(points, range) {
+  const series = normalizeChartPoints(points);
+  if (series.length < 2) return null;
+  const first = series[0];
+  const latest = series[series.length - 1];
+  const stamp = range === '1d' ? fmtChartDateTime : fmtChartDate;
+  return {
+    latestPrice: fmtDollars(latest.close),
+    latestDate: stamp(latest.ts),
+    rangeLabel: chartRangeLabel(range),
+    startDate: stamp(first.ts),
+    endDate: stamp(latest.ts),
+    intraday: range === '1d',
+  };
+}
+function fmtAxisPrice(value, step) {
+  const decimals = step >= 10 ? 0 : step >= 1 ? 1 : 2;
+  return '$' + Number(value).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+function fmtAxisDate(ts, range) {
+  if (ts == null) return '—';
+  if (range === '1d') return fmtChartTime(ts);
+  const longRange = ['3y', '5y', '10y', 'max'].includes(range);
+  const d = new Date(Number(ts) * 1000);
+  return d.toLocaleDateString('en-US', longRange
+    ? { timeZone: 'America/New_York', month: 'short', year: 'numeric' }
+    : { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+}
+function niceAxisStep(span, targetCount) {
+  const raw = span / Math.max(targetCount - 1, 1);
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  return step * mag;
+}
+function chartAxisTicks(points, min, max, range) {
+  const series = normalizeChartPoints(points);
+  const empty = { yTicks: [], xTicks: [] };
+  if (series.length < 2) return empty;
+  const span = Math.max(max - min, 1);
+  const step = niceAxisStep(span, 5);
+  const yTicks = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) {
+    const y = 282 - ((v - min) / span * 242);
+    yTicks.push({ value: Number(v.toFixed(10)), label: fmtAxisPrice(v, step), y, topPct: y / 300 * 100 });
+  }
+  if (yTicks.length < 2) {
+    // Too few nice ticks (e.g. a nearly flat series): fall back to
+    // the endpoints, but only when they are far enough apart for
+    // two labels not to overlap — otherwise keep the top one only.
+    const ends = [min, max].map(v => {
+      const y = 282 - ((v - min) / span * 242);
+      return { value: v, label: fmtAxisPrice(v, step), y, topPct: y / 300 * 100 };
+    });
+    yTicks.length = 0;
+    if (max > min && ends[0].topPct - ends[1].topPct >= 6) yTicks.push(ends[0]);
+    yTicks.push(ends[1]);
+  }
+  const fractions = [0, 0.25, 0.5, 0.75, 1];
+  const seen = new Set();
+  const xTicks = [];
+  fractions.forEach((f, fi) => {
+    const i = Math.round(f * (series.length - 1));
+    if (seen.has(i)) return;
+    seen.add(i);
+    xTicks.push({
+      ts: series[i].ts,
+      label: fmtAxisDate(series[i].ts, range),
+      leftPct: chartPlotX(i, series.length) / 10,
+      edge: fi === 0 ? 'first' : fi === fractions.length - 1 ? 'last' : '',
+    });
+  });
+  return { yTicks, xTicks };
+}
+function renderChartAxes(axes) {
+  const box = document.querySelector('.price-chart');
+  if (box) {
+    box.querySelectorAll('.chart-axis-label').forEach(el => el.remove());
+    (axes.yTicks || []).forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'chart-axis-label';
+      el.style.top = `${t.topPct}%`;
+      el.textContent = t.label;
+      box.appendChild(el);
+    });
+  }
+  const strip = document.querySelector('#chartAxisDates');
+  if (strip) {
+    strip.innerHTML = '';
+    (axes.xTicks || []).forEach(t => {
+      const el = document.createElement('span');
+      el.style.left = `${t.leftPct}%`;
+      if (t.edge === 'first') el.style.transform = 'none';
+      else if (t.edge === 'last') el.style.transform = 'translateX(-100%)';
+      el.textContent = t.label;
+      strip.appendChild(el);
+    });
+  }
+}
+function clearChartAxes() {
+  const box = document.querySelector('.price-chart');
+  if (box) box.querySelectorAll('.chart-axis-label').forEach(el => el.remove());
+  const strip = document.querySelector('#chartAxisDates');
+  if (strip) strip.innerHTML = '';
+}
+
+function setChartSummaryMessage(message) {
+  const el = document.querySelector('#chartSummary');
+  if (el) el.textContent = message;
+}
+function renderChartSummary(points, range) {
+  const el = document.querySelector('#chartSummary');
+  if (!el) return;
+  const line = chartSummaryLine(points, range);
+  if (!line) { el.textContent = 'Price history unavailable right now.'; return; }
+  el.innerHTML = `<span>${line.intraday ? 'Latest price' : 'Latest close'}: <strong>${line.latestPrice} on ${line.latestDate}</strong></span><span>${line.rangeLabel}: ${line.startDate} – ${line.endDate}</span>`;
+}
+let chartHoverPoints = null;
+let chartHoverMin = null;
+let chartHoverSpan = null;
+function hideChartHover() {
+  ['#chartCrosshair', '#chartCrosshairDot', '#chartTooltip'].forEach(id => { const el = document.querySelector(id); if (el) el.hidden = true; });
+}
+function showChartHover(event) {
+  const box = document.querySelector('.price-chart');
+  if (!box || !chartHoverPoints || chartHoverPoints.length < 2 || chartHoverMin == null || !chartHoverSpan) return;
+  const rect = box.getBoundingClientRect();
+  if (!rect.width) return;
+  const xView = (event.clientX - rect.left) / rect.width * 1000;
+  // The plot runs CHART_PLOT_LEFT..CHART_PLOT_LEFT+CHART_PLOT_WIDTH in
+  // viewBox units (the right gutter holds the price labels), so map
+  // the pointer x into plot coordinates before finding the point.
+  const plotX = (xView - CHART_PLOT_LEFT) * 1000 / CHART_PLOT_WIDTH;
+  const idx = nearestChartIndex(chartHoverPoints.length, plotX);
+  if (idx < 0) return;
+  const point = chartHoverPoints[idx];
+  const label = chartHoverLabel(point, profileRange);
+  if (!label) return;
+  const leftPct = chartPlotX(idx, chartHoverPoints.length) / 10;
+  // The chart plots y = 282 - ((value - min) / span * 242) in a
+  // 300-high viewBox, so the dot's top is that y as a percentage.
+  const topPct = (282 - ((point.close - chartHoverMin) / chartHoverSpan * 242)) / 300 * 100;
+  const line = document.querySelector('#chartCrosshair');
+  const dot = document.querySelector('#chartCrosshairDot');
+  const tip = document.querySelector('#chartTooltip');
+  if (line) { line.style.left = `${leftPct}%`; line.hidden = false; }
+  if (dot) { dot.style.left = `${leftPct}%`; dot.style.top = `${topPct}%`; dot.hidden = false; }
+  if (tip) {
+    document.querySelector('#chartTooltipDate').textContent = label.date;
+    document.querySelector('#chartTooltipPrice').textContent = label.price;
+    // Keep the tooltip inside the chart: it is ~120px wide, so clamp
+    // its centre to 10–90% of the width.
+    tip.style.left = `${Math.max(10, Math.min(90, leftPct))}%`;
+    tip.hidden = false;
+  }
+}
 async function loadChart(range) {
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
+  hideChartHover();
+  svg.innerHTML = '';
+  chartHoverPoints = null; chartHoverMin = null; chartHoverSpan = null;
+  clearChartAxes();
   loading.hidden = false; loading.textContent = 'Loading price history...';
   try {
     const data = await NorthstarAPI.chart(profileSymbol, range);
-    const { points } = data;
     const cell = document.querySelector('#metric52w');
     if (cell && data.fiftyTwoWeekHigh != null && data.fiftyTwoWeekLow != null) {
       cell.textContent = `$${Number(data.fiftyTwoWeekLow).toLocaleString('en-US', { maximumFractionDigits: 2 })} – $${Number(data.fiftyTwoWeekHigh).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     }
-    const values = points.map(point => Array.isArray(point) ? point[1] : point.close); const min = Math.min(...values); const max = Math.max(...values); const span = Math.max(max - min, 1);
-    const coords = values.map((value, index) => `${(index / Math.max(values.length - 1, 1) * 1000).toFixed(2)},${(282 - ((value - min) / span * 242)).toFixed(2)}`);
-    // Moving averages: only daily series support day-based averages, so
-    // they are drawn and valued from daily closes (1mo/6mo/1y/3y). The
-    // 5y/max files are weekly/monthly points and get no average lines.
-    // The values in At a glance always come from the daily series, so
-    // switching the chart range never changes what they mean.
-    const daily = isDailySeries(points);
+    const series = normalizeChartPoints(data.points);
+    if (series.length < 2) {
+      const message = range === '1d'
+        ? `Intraday (1D) price data is unavailable for ${profileSymbol} right now. Longer ranges may still work.`
+        : `Price history is unavailable for ${profileSymbol} right now.`;
+      loading.hidden = false; loading.textContent = message;
+      setChartSummaryMessage(message);
+      const legendEl = document.querySelector('#chartLegend');
+      if (legendEl) legendEl.hidden = true;
+      return;
+    }
+    const values = series.map(point => point.close); const min = Math.min(...values); const max = Math.max(...values); const span = Math.max(max - min, 1);
+    const coords = values.map((value, index) => `${chartPlotX(index, values.length).toFixed(2)},${(282 - ((value - min) / span * 242)).toFixed(2)}`);
+    // Only daily closes support day-based averages. Intraday points are
+    // excluded explicitly, and isDailySeries also has a lower gap bound.
+    const daily = range !== '1d' && isDailySeries(series);
     const ma50 = daily ? movingAverageSeries(values, 50) : [];
     const ma200 = daily ? movingAverageSeries(values, 200) : [];
     if (daily) {
@@ -900,15 +1116,23 @@ async function loadChart(range) {
       if (last200 != null) ma200Value = last200;
       fillMovingAverages();
     }
-    const maPath = (series, cls) => {
+    const maPath = (seriesValues, cls) => {
       const pts = [];
-      series.forEach((v, i) => {
+      seriesValues.forEach((v, i) => {
         if (v == null) return;
-        pts.push(`${(i / Math.max(values.length - 1, 1) * 1000).toFixed(2)},${(282 - ((v - min) / span * 242)).toFixed(2)}`);
+        pts.push(`${chartPlotX(i, values.length).toFixed(2)},${(282 - ((v - min) / span * 242)).toFixed(2)}`);
       });
       return pts.length ? `<path class="${cls}" d="M${pts.join(' L')}"></path>` : '';
     };
-    svg.innerHTML = `<path class="area" d="M0,300 L${coords.join(' L')} L1000,300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
+    const axes = chartAxisTicks(series, min, max, range);
+    const plotRight = CHART_PLOT_LEFT + CHART_PLOT_WIDTH;
+    const grid = axes.yTicks.map(t => `<line class="grid" x1="${CHART_PLOT_LEFT}" x2="${plotRight}" y1="${t.y.toFixed(2)}" y2="${t.y.toFixed(2)}"/>`).join('');
+    svg.innerHTML = `${grid}<path class="area" d="M${CHART_PLOT_LEFT},300 L${coords.join(' L')} L${plotRight},300 Z"></path><path class="line" d="M${coords.join(' L')}"></path>${maPath(ma50, 'ma50')}${maPath(ma200, 'ma200')}`;
+    chartHoverPoints = series;
+    chartHoverMin = min;
+    chartHoverSpan = span;
+    renderChartSummary(series, range);
+    renderChartAxes(axes);
     const legend = document.querySelector('#chartLegend');
     if (legend) {
       const show50 = ma50.some(v => v != null);
@@ -921,7 +1145,12 @@ async function loadChart(range) {
     }
     loading.hidden = true;
   } catch (error) {
-    loading.textContent = 'Price history unavailable right now.';
+    const message = range === '1d'
+      ? `Intraday (1D) price data is unavailable for ${profileSymbol} right now. Longer ranges may still work.`
+      : 'Price history unavailable right now.';
+    loading.hidden = false;
+    loading.textContent = message;
+    setChartSummaryMessage(message);
   }
 }
 // 50/200-day moving averages of the share price. A value is the mean of
@@ -947,13 +1176,17 @@ function movingAverageSeries(values, window) {
   return out;
 }
 function isDailySeries(points) {
-  // Daily closes are ~1 day apart; weekly/monthly series are ~7/30.
-  // The median gap decides, so a holiday gap or two cannot flip it.
-  if (!points || points.length < 2) return false;
+  // Daily closes are ~1 day apart; intraday points are minutes apart
+  // and weekly/monthly series are ~7/30 days. The median gap decides,
+  // so a holiday gap or two cannot flip it. Accepts [ts, close] pairs
+  // and normalized {ts, close} objects.
+  const stamps = (points || []).map(point => Number(Array.isArray(point) ? point[0] : (point && (point.ts != null ? point.ts : point.timestamp)))).filter(Number.isFinite).sort((x, y) => x - y);
+  if (stamps.length < 2) return false;
   const gaps = [];
-  for (let i = 1; i < points.length; i++) gaps.push(points[i][0] - points[i - 1][0]);
+  for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
   gaps.sort((a, b) => a - b);
-  return gaps[Math.floor(gaps.length / 2)] < 2.5 * 86400;
+  const medianGap = gaps[Math.floor(gaps.length / 2)];
+  return medianGap >= 12 * 3600 && medianGap < 2.5 * 86400;
 }
 function fillMovingAverages() {
   const ma50 = document.querySelector('#metricMA50');
@@ -1123,6 +1356,14 @@ document.querySelector('#companyNav').addEventListener('click', event => {
 });
 document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); profileMain.hidden = true; document.querySelector('#screenerMain').hidden = false; });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });
+const chartBox = document.querySelector('.price-chart');
+if (chartBox) {
+  chartBox.addEventListener('pointermove', showChartHover);
+  chartBox.addEventListener('pointerdown', showChartHover);
+  chartBox.addEventListener('pointerleave', hideChartHover);
+  chartBox.addEventListener('pointercancel', hideChartHover);
+  chartBox.addEventListener('pointerup', event => { if (event.pointerType === 'touch') hideChartHover(); });
+}
 document.querySelector('#profitPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !profitData) return; renderProfit(button.dataset.period); });
 document.querySelector('#balancePeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderBalance(button.dataset.period); });
 document.querySelector('#cashflowPeriodSwitch').addEventListener('click', event => { const button = event.target.closest('[data-period]'); if (!button || !periodData) return; renderCashflow(button.dataset.period); });

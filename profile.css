@@ -17,3 +17,17 @@
 /* --- Figma header Follow button (Phase 11) --- */
 .profile-quote .button { justify-self: end; margin-top: 6px; }
 .button-following { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* Chart hotfix (Dec 13, 2026): right-side price labels, date/time below. */
+#priceChart line.grid{stroke:#edf1ee;stroke-width:1;vector-effect:non-scaling-stroke}
+.chart-axis-label{position:absolute;right:0;width:12%;padding-left:6px;box-sizing:border-box;text-align:left;transform:translateY(-50%);font:10px 'DM Mono',monospace;color:#6e7b74;pointer-events:none;white-space:nowrap;z-index:1}
+.chart-axis-dates{position:relative;height:15px;margin-top:6px}
+.chart-axis-dates span{position:absolute;transform:translateX(-50%);font:10px 'DM Mono',monospace;color:#6e7b74;white-space:nowrap}
+.chart-summary{display:flex;flex-wrap:wrap;gap:2px 14px;margin:14px 0 0;font:11px 'DM Mono',monospace;color:#65716a;line-height:1.6}
+.chart-summary strong{color:#34413a;font-weight:600}
+.price-chart{cursor:crosshair;touch-action:pan-y}
+.chart-crosshair{position:absolute;top:0;bottom:0;width:1px;background:#9aa79f;pointer-events:none}
+.chart-crosshair-dot{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--green);border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.18);transform:translate(-50%,-50%);pointer-events:none}
+.chart-tooltip{position:absolute;top:10px;transform:translateX(-50%);background:#1f2a24;color:#fff;padding:7px 10px;border-radius:6px;font:11px 'DM Mono',monospace;pointer-events:none;white-space:nowrap;z-index:2}
+.chart-tooltip strong{display:block;font-size:11px}
+.chart-tooltip span{display:block;color:#b9d9c6;margin-top:2px}

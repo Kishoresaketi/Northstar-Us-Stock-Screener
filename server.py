@@ -31,8 +31,10 @@ def get_quote(symbol):
 
 def get_chart(symbol, period):
     # Same shape as api/chart.py: compact [timestamp, close] pairs, weekly
-    # sampled for 5y/10y. Kept in sync with api/chart.py on purpose.
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval=1d"
+    # sampled for 5y/10y. Kept in sync with api/chart.py on purpose. The
+    # 1d range is intraday (5-minute points); longer ranges are daily.
+    interval = "5m" if period == "1d" else "1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval={interval}"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Local Screener)"})
     with urllib.request.urlopen(request, timeout=10) as response:
         payload = json.load(response)
@@ -52,7 +54,7 @@ def get_chart(symbol, period):
                 weekly[-1] = [stamp, close]
         points = weekly
     meta = result.get("meta", {})
-    return {"symbol": symbol, "points": points, "price": meta.get("regularMarketPrice"),
+    return {"symbol": symbol, "range": period, "interval": interval, "points": points, "price": meta.get("regularMarketPrice"),
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
 
 
@@ -126,7 +128,7 @@ class Server(SimpleHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             symbol = query.get("symbol", [""])[0].upper()
             period = query.get("range", ["1y"])[0]
-            if not symbol.isalnum() or period not in {"1mo", "6mo", "1y", "3y", "5y", "10y", "max"}:
+            if not symbol.isalnum() or period not in {"1d", "1mo", "6mo", "1y", "3y", "5y", "10y", "max"}:
                 self.send_error(400, "Invalid chart request")
                 return
             try:
