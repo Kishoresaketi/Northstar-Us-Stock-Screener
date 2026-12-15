@@ -601,6 +601,11 @@ check(formulaValue2j('Net debt / EBITDA', stock({ netDebtEbitdaNum: 1.2 })), 1.2
 const fixesCss = fs.readFileSync(path.join(ROOT, 'fixes.css'), 'utf8');
 check(fixesCss.includes('.popover[hidden]{display:none}'), true, 'fixes.css hides a hidden popover');
 check(fixesCss.includes('.toast[hidden]{display:none}'), true, 'fixes.css hides a hidden toast');
+// Dec 14, 2026: production still showed the empty popover box because
+// main never got the batch 2j guard; branch now carries one global
+// guard so no display-ruled element (.nav-badge, .filter-content,
+// .icon-button, .chart-legend) can render while hidden.
+check(fixesCss.includes('[hidden]{display:none!important}'), true, 'fixes.css has the global hidden guard');
 
 // --- Batch 2j, fix 9: the URL hash restores the view ---
 check(JSON.stringify(viewFromHash('#screener')), JSON.stringify({ view: 'screener' }), '#screener restores the screener');

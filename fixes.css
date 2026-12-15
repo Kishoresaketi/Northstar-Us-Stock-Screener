@@ -1,7 +1,11 @@
+/* An author display rule beats the UA's [hidden] display:none, so any
+   element with a display rule (.popover display:grid, .nav-badge,
+   .filter-content, .icon-button, .chart-legend) rendered even while
+   hidden: the emptied popover showed as a white box at top-right
+   (batch 2j on branch, still live on production Dec 14, 2026).
+   One global guard closes the whole class. */
+[hidden]{display:none!important}
 .chart-loading[hidden]{display:none!important}
-/* Batch 2j: an author display rule beats the UA's [hidden] display:none,
-   so an emptied popover (innerHTML '' + hidden) still rendered as a
-   white box at top-right on every page. The same for the toast. */
 .popover[hidden]{display:none}
 .toast[hidden]{display:none}
 /* Phase 2: popovers, toast, views, filter notes */

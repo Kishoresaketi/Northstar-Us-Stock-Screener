@@ -123,6 +123,6 @@ checkHas(html, 'a dash means the figure is not reported',
 checkHas(html, 'styles.css?v=11', 'styles cache bust v11');
 checkHas(html, 'search.css?v=3', 'search cache bust v3');
 checkHas(html, 'profile.css?v=15', 'profile cache bust v15');
-checkHas(html, 'fixes.css?v=4', 'fixes cache bust v4');
+checkHas(html, 'fixes.css?v=5', 'fixes cache bust v5');
 
 console.log(`test_phase10_ui: ${checks} checks passed`);
