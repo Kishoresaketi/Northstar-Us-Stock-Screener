@@ -74,3 +74,11 @@ console.log(`ALL CHECKS PASSED (${checks} checks)`);
 // ReferenceError at load and killed every company profile in production.
 checkTrue(!/\nasync\s*\n/.test(src), 'no stray async line in profile.js');
 console.log('REGRESSION GUARD PASSED');
+// Regression guard (Dec 14, 2026): production lacked the branch's
+// batch 2j hidden-popover guard, so the empty popover rendered as a
+// white box top-right over the header price. Pin the global guard
+// and its cache bust.
+const fixesCss=fs.readFileSync(path.join(ROOT,'fixes.css'),'utf8');
+contains(fixesCss,'[hidden]{display:none!important}','global hidden guard');
+contains(html,'fixes.css?v=3','fixes cache bust v3');
+console.log('HIDDEN GUARD PASSED');
