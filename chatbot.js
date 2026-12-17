@@ -358,16 +358,20 @@
           '<span class="ns-row-delta '+((r.delta||0)>=0?'ns-up':'ns-down')+'">'+esc(r.deltaText)+(r.pct?' ('+esc(r.pct)+')':'')+'</span></div>';
         if(r.from||r.to)h+='<div class="ns-row-sub">'+esc(r.from)+(r.from&&r.to?' → ':'')+esc(r.to)+(r.hint?' · '+esc(r.hint):'')+'</div>';
         else if(r.hint)h+='<div class="ns-row-sub">'+esc(r.hint)+'</div>';
-        if(!sec.score)h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'"><span class="'+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" style="width:'+w+'%"></span></div>';
+        if(!sec.score)h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'"><span class="ns-fill '+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" data-w="'+w+'" style="flex:0 0 '+w+'%;width:'+w+'%;max-width:'+w+'%"></span></div>';
         h+='</div>';});
       h+='</div>';});
     if(m.mix&&m.mix.length){
       var colors=['#5d56fa','#087b59','#e8a13a','#c0392b','#2e86c1'];
+      var mixTotal=m.mix.reduce(function(s,x){return s+x.share;},0)||100;
+      var mixShares=m.mix.map(function(x){return Math.max(1,Math.round(x.share/mixTotal*100));});
+      var mixDiff=100-mixShares.reduce(function(s,x){return s+x;},0);
+      if(mixShares.length)mixShares[mixShares.indexOf(Math.max.apply(null,mixShares))]+=mixDiff;
       h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" aria-label="Funding mix: '+
-        esc(m.mix.map(function(x){return x.name+' '+x.share+'%';}).join(', '))+'">'+
-        m.mix.map(function(x,i){return '<span style="width:'+x.share+'%;background:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
+        esc(m.mix.map(function(x,i){return x.name+' '+mixShares[i]+'%';}).join(', '))+'">'+
+        m.mix.map(function(x,i){return '<span class="ns-mix-seg" data-w="'+mixShares[i]+'" style="flex:0 0 '+mixShares[i]+'%;width:'+mixShares[i]+'%;background:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
         '<div class="ns-mix-legend">'+m.mix.map(function(x,i){
-          return '<span><i style="background:'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+x.share+'%</span>';}).join('')+'</div></div>';}
+          return '<span><i style="background:'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+mixShares[i]+'%</span>';}).join('')+'</div></div>';}
     if(m.read)h+='<div class="ns-read"><span class="ns-read-label">The read</span>'+esc(m.read)+'</div>';
     if(m.caveat)h+='<div class="ns-caveat">'+esc(m.caveat)+'</div>';
     if(m.sources&&m.sources.length)
