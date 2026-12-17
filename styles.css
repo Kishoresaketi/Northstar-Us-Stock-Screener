@@ -107,3 +107,39 @@
 .chat-form{display:flex;gap:8px;margin-top:10px}
 .chat-form input{flex:1;min-width:0;padding:11px;border-radius:10px;border:1px solid var(--line,#ccc);background:transparent;color:inherit;font-size:13px}
 @media(max-width:800px){.chat-toggle{right:8px;top:50%;bottom:auto;transform:translateY(-50%);gap:7px}.chat-toggle:hover{transform:translateY(-50%) scale(1.04)}.chat-bubble{padding:8px 10px}.chat-bubble{font-size:12px}.nerd-wrap{width:40px;height:40px}.nerd-svg{width:36px;height:36px}.chat-panel{right:10px;left:10px;width:auto;top:auto;bottom:74px;transform:none;height:min(72dvh,640px)}}
+/* Structured nerd answers: cards, driver bars, funding mix, source chips */
+.chat-msg.bot.structured{white-space:normal;width:100%;max-width:100%;box-sizing:border-box}
+.ns-answer{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ns-verdict{font-size:16px;font-weight:800;line-height:1.25}
+.ns-nerd{font-size:12.5px;opacity:.85;font-style:italic}
+.ns-note,.ns-caveat{font-size:11.5px;opacity:.75;line-height:1.45}
+.ns-card{background:rgba(93,86,250,.10);border:1px solid rgba(93,86,250,.35);border-radius:14px;padding:12px 14px}
+.ns-card-label{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.75}
+.ns-card-nums{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:20px;font-weight:700;margin-top:4px}
+.ns-card-to{font-size:26px;font-weight:800}
+.ns-arrow{opacity:.6}
+.ns-card-change{font-size:14px;font-weight:800;margin-top:2px}
+.ns-up{color:#0a8a5f}.ns-down{color:#c0392b}
+.ns-section{display:flex;flex-direction:column;gap:8px}
+.ns-section-title{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.7}
+.ns-row{min-width:0}
+.ns-row-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.ns-row-name{font-weight:700;font-size:13px}
+.ns-row-delta{font-weight:800;font-size:13px;white-space:nowrap}
+.ns-row-sub{font-size:11.5px;opacity:.7;margin-top:1px;overflow-wrap:anywhere}
+.ns-bar{height:8px;border-radius:99px;background:rgba(127,127,127,.18);overflow:hidden;margin-top:4px}
+.ns-bar span{display:block;height:100%;border-radius:99px}
+.ns-bar-up{background:linear-gradient(90deg,#087b59,#2ecc8f)}
+.ns-bar-down{background:linear-gradient(90deg,#c0392b,#e5735f)}
+.ns-mix{display:flex;height:14px;border-radius:99px;overflow:hidden}
+.ns-mix span{display:block;height:100%}
+.ns-mix-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;font-weight:600}
+.ns-mix-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+.ns-read{background:rgba(8,123,89,.12);border-left:4px solid #087b59;border-radius:10px;padding:10px 12px;line-height:1.55;font-size:13px}
+.ns-read-label{display:block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#087b59;margin-bottom:3px}
+.ns-sources summary{cursor:pointer;font-size:11.5px;font-weight:700;opacity:.75}
+.ns-sources>div{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.ns-src{font-size:10px;background:rgba(127,127,127,.16);border-radius:99px;padding:2px 7px;overflow-wrap:anywhere}
+.ns-next{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ns-next>span{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
+@media(max-width:800px){.ns-card-nums{font-size:17px}.ns-card-to{font-size:22px}.ns-verdict{font-size:15px}}

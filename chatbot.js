@@ -218,6 +218,187 @@
     if (/valuation|price|chart/.test(s)) return ['What is ' + t + ' price and P/E?', 'How did revenue change?', 'Compare ' + t + ' revenue with NVDA'];
     return ['Why did ' + t + ' total assets grow since FY2024?', 'How did ' + t + ' revenue change?', 'What are ' + t + ' margins and ratios?'];
   }
+
+  // ---- Structured answer model + renderer (readable cards, bars, sources) ----
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function signed(v){return (v>=0?'+':'-')+fmt(Math.abs(v));}
+  function rowModel(sym,a,b,field,name){
+    if(a[field]==null||b[field]==null)return null;
+    return {name:name||NAMES[field]||field,from:fmt(a[field]),to:fmt(b[field]),
+      delta:b[field]-a[field],deltaText:signed(b[field]-a[field]),pct:pct(a[field],b[field]),
+      cites:[cite(sym,a,field),cite(sym,b,field)]};
+  }
+  function sortRows(rows){return rows.filter(Boolean).sort(function(x,y){return Math.abs(y.delta)-Math.abs(x.delta);});}
+  function growthModel(data,field,fromFy,toFy){
+    var sym=data.symbol,s=span(data,fromFy,toFy),a=s.a,b=s.b,note='';
+    if(b&&b[field]==null){
+      var wf=s.rows.filter(function(r){return r[field]!=null;});
+      if(wf.length>=2){note=(NAMES[field]||field)+' is missing for '+b.label+' in the fetched data, so this uses the latest comparable periods.';
+        b=wf[wf.length-1];a=(fromFy&&findPeriod(wf,fromFy))||wf[Math.max(0,wf.length-3)];if(a===b)a=wf[wf.length-2];}
+    }
+    if(!a||!b||a===b||a[field]==null||b[field]==null)
+      return {verdict:'Not enough fetched data',nerd:'I checked, and the fetched fields do not cover two comparable periods for '+(NAMES[field]||field)+' at '+sym+'. I will not guess.',
+        read:'Try another field or period.',sources:[],next:nextList(field)};
+    var d=b[field]-a[field],up=d>=0;
+    var m={verdict:sym+' '+(NAMES[field]||field)+' '+(up?'jumped':'fell')+' '+pct(a[field],b[field]),
+      nerd:up?'That is a big move. Here is where it sits, biggest first.':'A drop worth unpacking. Here is where it sits, biggest first.',
+      note:note,
+      card:{label:(NAMES[field]||field)+' · '+a.label+' → '+b.label,from:fmt(a[field]),to:fmt(b[field]),
+        change:signed(d),pct:(up?'+':'')+pct(a[field],b[field]),up:up},
+      sections:[],sources:[cite(sym,a,field),cite(sym,b,field)],next:nextList(field)};
+    if(field==='assets'){
+      var explained=0,comp=[];
+      [['cash','Cash'],['receivables','Receivables'],['inventory','Inventory']].forEach(function(pr){
+        var r=rowModel(sym,a,b,pr[0],pr[1]);if(r){comp.push(r);explained+=r.delta;}});
+      if(a.curr_assets!=null&&b.curr_assets!=null){
+        var oc=(b.curr_assets-a.curr_assets)-explained;
+        comp.push({name:'Other current assets',from:'',to:'',delta:oc,deltaText:signed(oc),pct:'',
+          hint:'current assets minus cash, receivables, inventory',cites:[cite(sym,b,'curr_assets')]});
+        var ncA=a.assets-a.curr_assets,ncB=b.assets-b.curr_assets;
+        comp.push({name:'Non-current assets',from:fmt(ncA),to:fmt(ncB),delta:ncB-ncA,deltaText:signed(ncB-ncA),
+          pct:pct(ncA,ncB),hint:'includes PP&E and other long-term assets',cites:[cite(sym,a,'assets'),cite(sym,b,'curr_assets')]});
+      }
+      m.sections.push({title:'Where it sits',rows:sortRows(comp)});
+      var fund=sortRows([rowModel(sym,a,b,'equity','Equity'),rowModel(sym,a,b,'payables','Payables'),
+        rowModel(sym,a,b,'debt','Debt'),rowModel(sym,a,b,'curr_liab','Current liabilities')]);
+      if(fund.length){m.sections.push({title:'How it was funded',rows:fund});
+        var pos=fund.filter(function(r){return r.delta>0&&r.name!=='Current liabilities';});
+        var tot=pos.reduce(function(x,r){return x+r.delta;},0);
+        if(tot>0)m.mix=pos.map(function(r){return{name:r.name,share:Math.round(r.delta/tot*100)};});}
+      var eqD=(a.equity!=null&&b.equity!=null)?b.equity-a.equity:null;
+      var debtD=(a.debt!=null&&b.debt!=null)?b.debt-a.debt:null;
+      if(eqD!=null&&eqD>Math.abs(d)*0.5){m.read='Equity supplied most of the increase, which points to equity-funded expansion rather than borrowing. Receivables, inventory and payables moving together points to working capital built for growth.';
+        m.nerd='Equity did the heavy lifting here, not borrowing.';}
+      else if(debtD!=null&&debtD>Math.abs(d)*0.5){m.read='Debt supplied most of the increase, so this expansion was mainly borrowed, not equity-funded.';
+        m.nerd='Borrowing funded most of this jump. Worth watching the debt line.';}
+      else m.read='No single funding source supplied most of the increase in the fetched fields.';
+      m.caveat='The fetched fields do not name the specific projects, customers or share offerings behind it, so I will not invent those.';
+    }else{
+      var rel=sortRows(['revenue','net_income','cash','equity','debt','cfo'].filter(function(f){return f!==field;})
+        .map(function(f){return rowModel(sym,a,b,f);}));
+      if(rel.length)m.sections.push({title:'Related fields, same span',rows:rel});
+      var reads=[];
+      if(field==='debt'&&a.equity&&b.equity)reads.push('Debt / equity went from '+(a.debt/a.equity).toFixed(2)+'x in '+a.label+' to '+(b.debt/b.equity).toFixed(2)+'x in '+b.label+', computed from fetched debt and equity.');
+      if(field==='revenue'&&a.net_income!=null&&b.net_income!=null&&a.revenue&&b.revenue)
+        reads.push('Net margin went from '+(a.net_income/a.revenue*100).toFixed(1)+'% to '+(b.net_income/b.revenue*100).toFixed(1)+'%, computed from fetched fields.');
+      m.read=reads.join(' ')||'The related fields above show what moved alongside it over the same span.';
+      if(field==='debt')m.nerd='Debt in context beats debt alone. Equity is the yardstick.';
+    }
+    m.sections.forEach(function(sec){sec.rows.forEach(function(r){(r.cites||[]).forEach(function(c){
+      if(m.sources.indexOf(c)<0)m.sources.push(c);});});});
+    return m;
+  }
+  function nextList(field){
+    var map={assets:['What about debt?','How did equity change?','Is cash flow keeping up?'],
+      revenue:['What about margins?','What about net income?','Compare revenue with a peer ticker'],
+      debt:['What is debt to equity?','What about cash?','Can it cover current liabilities?']};
+    return map[field]||['Why did revenue change?','What are the margins?','What about debt?'];
+  }
+  function ratiosModel(data){
+    var sym=data.symbol,rows=periods(data);
+    var annual=rows.filter(function(r){return !/^Q/.test(r.label||'');});
+    var b=annual[annual.length-1]||rows[rows.length-1];
+    if(!b)return{verdict:'No fetched periods',nerd:'Nothing to compute ratios from for '+sym+' yet.',sources:[],next:nextList('revenue')};
+    var rowsOut=[],sources=[];
+    function add(name,val,unit,fields,good){
+      if(val!=null&&isFinite(val)){rowsOut.push({name:name,valueText:val.toFixed(2)+(unit||''),delta:val,
+        deltaText:val.toFixed(2)+(unit||''),from:'',to:'',pct:'',cites:fields.map(function(f){return cite(sym,b,f);})});
+        fields.forEach(function(f){sources.push(cite(sym,b,f));});}}
+    if(b.revenue)add('Net margin',b.net_income!=null?b.net_income/b.revenue*100:null,'%',['net_income','revenue']);
+    if(b.curr_liab)add('Current ratio',b.curr_assets!=null?b.curr_assets/b.curr_liab:null,'x',['curr_assets','curr_liab']);
+    if(b.equity)add('Debt / equity',b.debt!=null?b.debt/b.equity:null,'x',['debt','equity']);
+    if(b.equity)add('ROE',b.net_income!=null?b.net_income/b.equity*100:null,'%',['net_income','equity']);
+    if(b.assets)add('ROA',b.net_income!=null?b.net_income/b.assets*100:null,'%',['net_income','assets']);
+    if(b.cfo!=null&&b.capex!=null){rowsOut.push({name:'Free cash flow',valueText:fmt(b.cfo-b.capex),delta:b.cfo-b.capex,
+      deltaText:fmt(b.cfo-b.capex),from:'',to:'',pct:'',hint:'operating cash flow minus capex',
+      cites:[cite(sym,b,'cfo'),cite(sym,b,'capex')]});sources.push(cite(sym,b,'cfo'),cite(sym,b,'capex'));}
+    var extra=[];
+    if(data._quote&&data._quote.price!=null){extra.push('Latest fetched quote $'+Number(data._quote.price).toFixed(2)+
+      (data._quote.changePercent!=null?' ('+Number(data._quote.changePercent).toFixed(2)+'% today)':''));sources.push('['+sym+' quote price]');}
+    var fund=data._fund||{};
+    [['pe','P/E'],['marketCap','Market cap'],['roe','ROE (fundamentals)'],['revenueGrowth','Revenue growth']].forEach(function(pr){
+      if(fund[pr[0]]!=null){extra.push(pr[1]+' '+(pr[0]==='marketCap'?fmt(fund[pr[0]]):num(fund[pr[0]])));
+        sources.push('['+sym+' fundamentals '+pr[0]+']');}});
+    return {verdict:sym+' margins and ratios · '+b.label,nerd:'Computed straight from the fetched '+b.label+' fields. No outside numbers.',
+      sections:rowsOut.length?[{title:'The scorecard',rows:rowsOut,score:true}]:[],
+      read:extra.length?extra.join(' · '):(rowsOut.length?'Ask about revenue or debt next to see what drives these.':'The fetched fields are too thin to compute ratios for this ticker.'),
+      sources:sources,next:nextList('revenue')};
+  }
+  function compareModel(datas,question,state){
+    var q=String(question||'').toLowerCase(),field=detectField(q,(state||{}).field);
+    var ys=yearsIn(q),fromFy=ys.length?ys[0]:null,rowsOut=[],sources=[];
+    datas.forEach(function(d){var s=span(d,fromFy,null);
+      if(s.a&&s.b&&s.a[field]!=null&&s.b[field]!=null){
+        rowsOut.push({name:d.symbol,from:fmt(s.a[field])+' ('+s.a.label+')',to:fmt(s.b[field])+' ('+s.b.label+')',
+          delta:s.b[field]-s.a[field],deltaText:signed(s.b[field]-s.a[field]),pct:pct(s.a[field],s.b[field]),
+          cites:[cite(d.symbol,s.a,field),cite(d.symbol,s.b,field)]});
+        sources.push(cite(d.symbol,s.a,field),cite(d.symbol,s.b,field));
+      }else rowsOut.push({name:d.symbol,from:'',to:'',delta:0,deltaText:'not enough fetched periods',pct:'',cites:[]});});
+    return {verdict:(NAMES[field]||field)+': '+datas.map(function(d){return d.symbol;}).join(' vs '),
+      nerd:'Same field, same lens, side by side.',
+      sections:[{title:'Head to head',rows:rowsOut,table:true}],
+      read:'Growth rates are not quality by themselves. Check margins and cash flow next, one ticker at a time.',
+      sources:sources,next:nextList(field)};
+  }
+  function renderHTML(m){
+    var h='<div class="ns-answer">';
+    h+='<div class="ns-verdict">'+esc(m.verdict)+'</div>';
+    if(m.nerd)h+='<div class="ns-nerd">'+esc(m.nerd)+'</div>';
+    if(m.note)h+='<div class="ns-note">'+esc(m.note)+'</div>';
+    if(m.card){var c=m.card;
+      h+='<div class="ns-card"><div class="ns-card-label">'+esc(c.label)+'</div>'+
+        '<div class="ns-card-nums"><span>'+esc(c.from)+'</span><span class="ns-arrow" aria-hidden="true">→</span><span class="ns-card-to">'+esc(c.to)+'</span></div>'+
+        '<div class="ns-card-change '+(c.up?'ns-up':'ns-down')+'">'+(c.up?'▲':'▼')+' '+esc(c.change)+' ('+esc(c.pct)+')</div></div>';}
+    (m.sections||[]).forEach(function(sec){
+      h+='<div class="ns-section"><div class="ns-section-title">'+esc(sec.title)+'</div>';
+      var max=Math.max.apply(null,sec.rows.map(function(r){return Math.abs(r.delta||0);}).concat([1]));
+      sec.rows.forEach(function(r){
+        var w=Math.max(3,Math.round(Math.abs(r.delta||0)/max*100));
+        h+='<div class="ns-row"><div class="ns-row-top"><span class="ns-row-name">'+esc(r.name)+'</span>'+
+          '<span class="ns-row-delta '+((r.delta||0)>=0?'ns-up':'ns-down')+'">'+esc(r.deltaText)+(r.pct?' ('+esc(r.pct)+')':'')+'</span></div>';
+        if(r.from||r.to)h+='<div class="ns-row-sub">'+esc(r.from)+(r.from&&r.to?' → ':'')+esc(r.to)+(r.hint?' · '+esc(r.hint):'')+'</div>';
+        else if(r.hint)h+='<div class="ns-row-sub">'+esc(r.hint)+'</div>';
+        if(!sec.score)h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'"><span class="'+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" style="width:'+w+'%"></span></div>';
+        h+='</div>';});
+      h+='</div>';});
+    if(m.mix&&m.mix.length){
+      var colors=['#5d56fa','#087b59','#e8a13a','#c0392b','#2e86c1'];
+      h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" aria-label="Funding mix: '+
+        esc(m.mix.map(function(x){return x.name+' '+x.share+'%';}).join(', '))+'">'+
+        m.mix.map(function(x,i){return '<span style="width:'+x.share+'%;background:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
+        '<div class="ns-mix-legend">'+m.mix.map(function(x,i){
+          return '<span><i style="background:'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+x.share+'%</span>';}).join('')+'</div></div>';}
+    if(m.read)h+='<div class="ns-read"><span class="ns-read-label">The read</span>'+esc(m.read)+'</div>';
+    if(m.caveat)h+='<div class="ns-caveat">'+esc(m.caveat)+'</div>';
+    if(m.sources&&m.sources.length)
+      h+='<details class="ns-sources"><summary>Sources ('+m.sources.length+')</summary><div>'+
+        m.sources.map(function(s){return '<span class="ns-src">'+esc(s)+'</span>';}).join('')+'</div></details>';
+    if(m.next&&m.next.length)
+      h+='<div class="ns-next"><span>Try next</span>'+m.next.map(function(q){
+        return '<button type="button" class="chat-chip ns-next-q" data-q="'+esc(q)+'">'+esc(q)+'</button>';}).join('')+'</div>';
+    return h+'</div>';
+  }
+  function answerModel(data,question,state){
+    state=state||{};var q=String(question||'').toLowerCase();
+    if(/margin|ratio|roe|roa|current ratio|debt.to.equity|free cash|fcf|valuation|p\/e|price/.test(q)&&!/why|grow|change/.test(q)){
+      state.field='revenue';return ratiosModel(data);}
+    var field=detectField(q,state.field),ys=yearsIn(q);
+    var fromFy=ys.length?ys[0]:(state.fromFy||null),toFy=ys.length>1?ys[1]:null;
+    state.field=field;state.fromFy=fromFy;state.ticker=data.symbol;
+    if(/why|grow|increase|rise|rose|jump|change|driver|explain|compare|versus|vs|what about|how did|trend|fall|drop|decline/.test(q)||ys.length)
+      return growthModel(data,field,fromFy,toFy);
+    var rows=periods(data),b=rows[rows.length-1];
+    if(b&&b[field]!=null)return{verdict:data.symbol+' '+(NAMES[field]||field)+' · '+b.label,
+      nerd:'Latest fetched value, straight from the data.',
+      card:{label:(NAMES[field]||field)+' · '+b.label,from:'',to:fmt(b[field]),change:'',pct:'',up:true},
+      read:'Ask "why did '+(NAMES[field]||field).toLowerCase()+' grow since FY'+(b.fy?b.fy-2:'')+'?" for the breakdown.',
+      sources:[cite(data.symbol,b,field)],next:nextList(field)};
+    return{verdict:'Not in the fetched data',nerd:'That field is not in the fetched data for '+data.symbol+'.',
+      read:'I can search assets, cash, receivables, inventory, equity, debt, payables, revenue, net income, capex, cash flow, shares and ratios.',
+      sources:[],next:nextList(field)};
+  }
+  function answerHTML(data,question,state){return renderHTML(answerModel(data,question,state));}
+  function answerCompareHTML(datas,question,state){return renderHTML(compareModel(datas,question,state));}
   var NERD_SVG = '<svg class="nerd-svg" viewBox="0 0 64 64" role="img" aria-label="Northstar nerd assistant">' +
     '<circle cx="32" cy="30" r="20" fill="#ffd9a8"/><path d="M12 28a20 20 0 0 1 40 0l-4-12H16z" fill="#4a3220"/>' +
     '<circle class="nerd-eye" cx="24" cy="30" r="2.4" fill="#222"/><circle class="nerd-eye" cx="40" cy="30" r="2.4" fill="#222"/>' +
@@ -227,7 +408,8 @@
     '<rect x="44" y="42" width="14" height="17" rx="2" fill="#087b59"/><rect x="47" y="45" width="8" height="4" fill="#d9f2e4"/>' +
     '<circle cx="50" cy="53" r="1.4" fill="#fff"/><circle cx="54" cy="53" r="1.4" fill="#fff"/></svg>';
   var api = { answer: answer, answerGrowth: answerGrowth, answerCompare: answerCompare, ratios: ratios,
-    tickerFrom: tickerFrom, tickersFrom: tickersFrom, suggestions: suggestions, fmt: fmt, periods: periods, NERD_SVG: NERD_SVG };
+    tickerFrom: tickerFrom, tickersFrom: tickersFrom, suggestions: suggestions, fmt: fmt, periods: periods, NERD_SVG: NERD_SVG,
+    answerHTML: answerHTML, answerCompareHTML: answerCompareHTML, renderHTML: renderHTML, growthModel: growthModel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.NorthstarChat = api;
 
@@ -256,6 +438,14 @@
         var d = document.createElement('div'); d.className = 'chat-msg ' + who;
         d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
       }
+      function addHTML(html) {
+        var d = document.createElement('div'); d.className = 'chat-msg bot structured';
+        d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+      }
+      log.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('.ns-next-q') : null;
+        if (b) { input.value = b.getAttribute('data-q'); form.requestSubmit(); }
+      });
       var ctx = { ticker: null, section: 'Home' };
       var chip = document.querySelector('#chatContext'), bubble = document.querySelector('#chatBubble');
       function renderCtx() {
@@ -321,7 +511,7 @@
         var wait = add('Searching fetched data for ' + syms.join(', ') + '...', 'bot');
         Promise.all(syms.map(loadTicker)).then(function (datas) {
           wait.remove();
-          add(datas.length > 1 ? answerCompare(datas, q, state) : answer(datas[0], q, state), 'bot');
+          addHTML(datas.length > 1 ? answerCompareHTML(datas, q, state) : answerHTML(datas[0], q, state));
         }).catch(function () { wait.textContent = 'No fetched financials found for ' + syms.join(', ') + '. Check the ticker spelling.'; });
       });
     });
