@@ -127,12 +127,12 @@
 .ns-row-name{font-weight:700;font-size:13px}
 .ns-row-delta{font-weight:800;font-size:13px;white-space:nowrap}
 .ns-row-sub{font-size:11.5px;opacity:.7;margin-top:1px;overflow-wrap:anywhere}
-.ns-bar{display:flex;height:8px;border-radius:99px;background:rgba(127,127,127,.18);overflow:hidden;margin-top:4px}
-.ns-bar>.ns-fill{display:block;height:8px;min-height:8px;border-radius:99px;flex-grow:0;flex-shrink:0;animation:none;transition:none}
-.ns-bar-up{background:linear-gradient(90deg,#087b59,#2ecc8f)}
-.ns-bar-down{background:linear-gradient(90deg,#c0392b,#e5735f)}
-.ns-mix{display:flex;height:14px;min-height:14px;border-radius:99px;overflow:hidden;background:rgba(127,127,127,.18)}
-.ns-mix>.ns-mix-seg{display:block;height:14px;min-height:14px;flex-grow:0;flex-shrink:0;animation:none;transition:none}
+.ns-bar{position:relative;display:block;height:10px;min-height:10px;border-radius:99px;background:#d8dee9;overflow:hidden;margin-top:4px}
+.ns-bar>.ns-fill{position:absolute;left:0;top:0;z-index:2;display:block;height:10px;min-height:10px;border-radius:99px;animation:none;transition:none}
+.ns-bar-up{background:#0a9d6e;background-color:#0a9d6e}
+.ns-bar-down{background:#d64541;background-color:#d64541}
+.ns-mix{position:relative;display:flex;height:16px;min-height:16px;border-radius:99px;overflow:hidden;background:#d8dee9}
+.ns-mix>.ns-mix-seg{position:relative;z-index:2;display:block;height:16px;min-height:16px;flex-grow:0;flex-shrink:0;animation:none;transition:none}
 .ns-mix-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;font-weight:600}
 .ns-mix-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 .ns-read{background:rgba(8,123,89,.12);border-left:4px solid #087b59;border-radius:10px;padding:10px 12px;line-height:1.55;font-size:13px}

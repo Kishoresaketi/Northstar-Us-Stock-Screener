@@ -38,7 +38,7 @@ html[data-look="v2"] tbody tr{transition:background .15s}
 html[data-look="v2"] tbody tr:hover{background:rgba(0,180,255,.09)}
 html[data-look="v2"] .positive,html[data-look="v2"] .up{color:#34d399!important}
 html[data-look="v2"] .negative,html[data-look="v2"] .down{color:#fb7185!important}
-html[data-look="v2"] .profile-header,html[data-look="v2"] .profile-top{background:linear-gradient(135deg,rgba(2,44,84,.9),rgba(6,30,52,.85) 55%,rgba(4,47,46,.85));border:1px solid rgba(94,180,255,.35);border-radius:24px;padding:26px;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+html[data-look="v2"] .profile-header,html[data-look="v2"] .profile-top,html[data-look="v2"] .profile-head{background:linear-gradient(135deg,rgba(2,44,84,.9),rgba(6,30,52,.85) 55%,rgba(4,47,46,.85));border:1px solid rgba(94,180,255,.35);border-radius:24px;padding:26px;box-shadow:0 24px 70px rgba(0,0,0,.45)}
 html[data-look="v2"] #profileName{font-size:clamp(30px,4.5vw,52px)}
 html[data-look="v2"] #profilePrice{font-size:clamp(30px,4vw,48px);color:#fff;font-family:"DM Mono",monospace}
 html[data-look="v2"] #profileChange{font-weight:800}
@@ -89,3 +89,12 @@ html[data-look="v2"] .v2-panel{display:block;margin:20px 0;padding:24px;border-r
 .v2-note{color:#8fa8cf;font-size:12px}
 @media(max-width:820px){.v2-grid,.v2-bullbear{grid-template-columns:1fr}html[data-look="v2"] main{padding-left:12px;padding-right:12px}.look-switch button{padding:5px 7px;font-size:11px}html[data-look="v2"] .nav-links{display:none}}
 @media(prefers-reduced-motion:reduce){html[data-look="v2"] *{transition:none!important;animation:none!important}}
+
+/* AAOI header contrast fix: actual markup is .profile-head inside #profileView */
+html[data-look="v2"] #profileView{background:transparent;color:#e8eefc}
+html[data-look="v2"] .profile-head{color:#f4f8ff;margin-top:18px}
+html[data-look="v2"] .profile-head #profileName,html[data-look="v2"] .profile-identity h1{color:#ffffff}
+html[data-look="v2"] .profile-identity p,html[data-look="v2"] .profile-head .eyebrow{color:#b9cdf0}
+html[data-look="v2"] .profile-quote strong{color:#ffffff}
+html[data-look="v2"] .profile-quote span,html[data-look="v2"] .profile-quote small{color:#c7d7f2}
+html[data-look="v2"] .back-button{color:#b9cdf0}
