@@ -1,0 +1,100 @@
+/* Northstar V2 Premium Screener — layered, scoped to V2 look only.
+   Classic renders exactly as before: every rule is under
+   html[data-look="v2"], and .v2-only elements are hidden in Classic. */
+.v2-only{display:none!important}
+html[data-look="v2"] .v2-only{display:inline-flex!important}
+html[data-look="v2"] #screenerMain{--v2-bg:#050b1d;--v2-panel:#0a1428;--v2-panel2:#0d1a33;--v2-line:#24365c;--v2-text:#eef4ff;--v2-muted:#b9c9e6;--v2-cyan:#38bdf8;--v2-green:#34d399;--v2-red:#fda4af;font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--v2-text)}
+html[data-look="v2"] #screenerMain :focus-visible{outline:3px solid var(--v2-cyan);outline-offset:2px;border-radius:4px}
+html[data-look="v2"] #screenerMain .workspace-heading{max-width:1560px;padding:22px 24px 14px;align-items:center}
+html[data-look="v2"] #screenerMain .workspace-heading h1{font-size:22px;letter-spacing:.14em;text-transform:uppercase}
+html[data-look="v2"] #screenerMain .subtitle{color:var(--v2-muted);font-size:13px}
+html[data-look="v2"] #screenerMain .heading-actions{gap:8px;flex-wrap:wrap}
+html[data-look="v2"] #screenerMain .button{min-height:36px;border-radius:8px;font-size:12px}
+html[data-look="v2"] #screenerMain .market-strip{max-width:1512px;margin:0 auto 10px;height:auto;min-height:52px;background:var(--v2-panel);border:1px solid var(--v2-line);border-radius:12px;overflow-x:auto}
+html[data-look="v2"] #screenerMain .market-item{min-width:150px;padding:9px 16px;border-right:1px solid var(--v2-line)}
+html[data-look="v2"] #screenerMain .market-item span,html[data-look="v2"] #screenerMain .market-state{color:var(--v2-muted);font-size:11px;letter-spacing:.08em}
+html[data-look="v2"] #screenerMain .market-item strong{color:#fff;font-size:15px}
+html[data-look="v2"] #screenerMain .breadth-strip,html[data-look="v2"] #screenerMain .v2-coverage{max-width:1512px;margin:0 auto 10px;padding:9px 16px;background:var(--v2-panel);border:1px solid var(--v2-line);border-radius:12px;color:var(--v2-muted);font-size:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+html[data-look="v2"] #screenerMain .v2-coverage b{color:#fff}
+html[data-look="v2"] #screenerMain .screen-shell{max-width:1512px;grid-template-columns:340px minmax(0,1fr);background:transparent;border:0;gap:14px;margin-bottom:40px}
+html[data-look="v2"] #screenerMain .filters-panel,html[data-look="v2"] #screenerMain .results-panel{background:var(--v2-panel);border:1px solid var(--v2-line);border-radius:14px;min-width:0}
+html[data-look="v2"] #screenerMain .filters-panel{display:flex;flex-direction:column;overflow:hidden}
+html[data-look="v2"] #screenerMain .panel-title{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#fff;padding:15px 16px 10px}
+html[data-look="v2"] #screenerMain .panel-title button{color:var(--v2-cyan);min-height:32px}
+html[data-look="v2"] #screenerMain .filter-search{margin:0 14px 10px;height:38px;border:1px solid var(--v2-line);border-radius:9px;background:var(--v2-panel2);color:var(--v2-muted)}
+html[data-look="v2"] #screenerMain .filter-search input{background:transparent!important;border:0!important;color:#fff!important}
+html[data-look="v2"] #screenerMain .active-filter-list{padding:0 14px 10px}
+html[data-look="v2"] #screenerMain .filter-group{border-top:1px solid var(--v2-line)}
+html[data-look="v2"] #screenerMain .filter-toggle{min-height:44px;padding:10px 16px;color:#fff;font-size:13px;text-align:left;gap:8px}
+html[data-look="v2"] #screenerMain .filter-toggle:hover{background:rgba(56,189,248,.08)}
+html[data-look="v2"] #screenerMain .v2-cat-icon{color:var(--v2-cyan);font-size:14px;width:18px;text-align:center;flex:none}
+html[data-look="v2"] #screenerMain .v2-cat-name{flex:1}
+html[data-look="v2"] #screenerMain .v2-active-count{background:rgba(52,211,153,.18);color:#6ee7b7;border:1px solid rgba(52,211,153,.5);border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+html[data-look="v2"] #screenerMain .v2-cat-desc{display:block;color:var(--v2-muted);font-size:11px;font-weight:400;margin-top:2px}
+html[data-look="v2"] #screenerMain .v2-cat-summary{display:block;color:#93c5fd;font-size:11px;font-weight:600;margin-top:2px}
+html[data-look="v2"] #screenerMain .filter-content{padding:4px 16px 16px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+html[data-look="v2"] #screenerMain .filter-content[hidden]{display:none}
+html[data-look="v2"] #screenerMain .filter-content label{color:var(--v2-muted);font-size:11px;font-weight:600;letter-spacing:.03em;min-width:0}
+html[data-look="v2"] #screenerMain .filter-content select,html[data-look="v2"] #screenerMain .filter-content input{height:36px;width:100%;border-radius:8px;font-size:12px}
+html[data-look="v2"] #screenerMain .filter-note{grid-column:1/-1;color:var(--v2-muted);font-size:11px;line-height:1.5;margin:0}
+html[data-look="v2"] #screenerMain .filter-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+html[data-look="v2"] #advancedFilters,html[data-look="v2"] #formulaList{grid-column:1/-1}
+html[data-look="v2"] #advancedFilters .adv-group,html[data-look="v2"] #advancedFilters [class*="group"]{border:1px solid var(--v2-line);border-radius:10px;padding:10px;background:var(--v2-panel2);margin-bottom:8px}
+html[data-look="v2"] #screenerMain .v2-score-factors{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+html[data-look="v2"] #screenerMain .v2-score-factors span{border:1px solid var(--v2-line);border-radius:999px;padding:5px 10px;font-size:11px;color:#dbeafe;background:var(--v2-panel2);cursor:help}
+html[data-look="v2"] #screenerMain .filter-bottom{position:static;border-top:1px solid var(--v2-line);background:var(--v2-panel);margin-top:auto}
+html[data-look="v2"] #screenerMain .v2-active-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--v2-line);background:rgba(56,189,248,.06)}
+html[data-look="v2"] #screenerMain .v2-active-bar .v2-bar-label{font-size:11px;font-weight:800;letter-spacing:.1em;color:var(--v2-cyan);text-transform:uppercase}
+html[data-look="v2"] #screenerMain .v2-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;border:1px solid rgba(52,211,153,.55);background:rgba(52,211,153,.13);color:#d1fae5;border-radius:999px;padding:4px 6px 4px 11px;font-size:12px;font-weight:600}
+html[data-look="v2"] #screenerMain .v2-chip button{width:24px;height:24px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;font-size:14px;line-height:1}
+html[data-look="v2"] #screenerMain .v2-bar-none{color:var(--v2-muted);font-size:12px}
+html[data-look="v2"] #screenerMain .v2-bar-actions{margin-left:auto;display:flex;gap:8px}
+html[data-look="v2"] #screenerMain .results-header{padding:16px 18px 10px;flex-wrap:wrap;gap:10px}
+html[data-look="v2"] #screenerMain .results-label{color:var(--v2-cyan);letter-spacing:.16em;font-weight:800}
+html[data-look="v2"] #screenerMain .results-header h2{font-size:18px;color:#fff}
+html[data-look="v2"] #screenerMain .results-tools{flex-wrap:wrap;align-items:center}
+html[data-look="v2"] #screenerMain .sort-control{color:var(--v2-muted);font-size:12px;display:flex;gap:6px;align-items:center}
+html[data-look="v2"] #screenerMain .sort-control select{height:36px;border-radius:8px;max-width:190px}
+html[data-look="v2"] #screenerMain .company-search{margin:0 18px 10px;height:40px;border:1px solid var(--v2-line);border-radius:10px;background:var(--v2-panel2);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--v2-muted)}
+html[data-look="v2"] #screenerMain .company-search input{flex:1;background:transparent!important;border:0!important;color:#fff!important;height:38px}
+html[data-look="v2"] #screenerMain .quick-filters{padding:0 18px 12px;border-bottom:1px solid var(--v2-line);overflow-x:auto}
+html[data-look="v2"] #screenerMain .chip{min-height:32px}
+html[data-look="v2"] #screenerMain .table-wrap{overflow:auto;max-height:72vh}
+html[data-look="v2"] #screenerMain table{min-width:860px}
+html[data-look="v2"] #screenerMain thead th{position:sticky;top:0;z-index:3;background:#0b1830;color:#93c5fd;height:42px;padding:0 12px;font-size:11px}
+html[data-look="v2"] #screenerMain th[data-sort]{cursor:pointer}
+html[data-look="v2"] #screenerMain td{height:52px;padding:0 12px;border-bottom:1px solid rgba(36,54,92,.7);color:#e2ecfd}
+html[data-look="v2"] #screenerMain tbody tr:hover{background:rgba(56,189,248,.08)}
+html[data-look="v2"] #screenerMain th:nth-child(2),html[data-look="v2"] #screenerMain td:nth-child(2){position:sticky;left:34px;z-index:2;background:var(--v2-panel)}
+html[data-look="v2"] #screenerMain th:first-child,html[data-look="v2"] #screenerMain td:first-child{position:sticky;left:0;z-index:2;background:var(--v2-panel);width:34px;min-width:34px}
+html[data-look="v2"] #screenerMain .company-name{color:#fff}
+html[data-look="v2"] #screenerMain .company-ticker{color:var(--v2-muted)}
+html[data-look="v2"] #screenerMain .positive,html[data-look="v2"] #screenerMain .growth{color:var(--v2-green)}
+html[data-look="v2"] #screenerMain .negative{color:var(--v2-red)}
+/* V2 default results columns; All columns toggle reveals the rest.
+   Underlying columns/data are untouched and exports keep every column. */
+html[data-look="v2"] #screenerMain:not(.v2-show-all) th[data-col]:not([data-col="price"]):not([data-col="change"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="grossMargin"]):not([data-col="debt"]):not([data-col="score"]){display:none}
+html[data-look="v2"] #screenerMain .table-footer{padding:12px 18px;flex-wrap:wrap;gap:10px;color:var(--v2-muted)}
+html[data-look="v2"] #screenerMain .pager button{min-width:36px;min-height:36px;background:var(--v2-panel2);color:#dbeafe;border:1px solid var(--v2-line);border-radius:8px}
+html[data-look="v2"] .popover{background:#0a1428;color:#eef4ff;border:1px solid #24365c;border-radius:14px;max-height:82vh;overflow:auto}
+html[data-look="v2"] .popover .popover-note{color:#b9c9e6}
+html[data-look="v2"] .v2-col-tools{display:grid;gap:8px;margin:10px 0}
+html[data-look="v2"] .v2-col-tools input{height:38px;border-radius:8px;padding:0 10px}
+html[data-look="v2"] .v2-col-group{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#38bdf8;margin:12px 0 4px}
+html[data-look="v2"] .popover-check{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 6px;border-radius:8px}
+html[data-look="v2"] .popover-check:hover{background:rgba(56,189,248,.1)}
+html[data-look="v2"] .v2-move{margin-left:auto;display:inline-flex;gap:4px}
+html[data-look="v2"] .v2-move button{width:28px;height:28px;border-radius:7px;border:1px solid #24365c;background:#0d1a33;color:#dbeafe;cursor:pointer}
+@media(max-width:1100px){html[data-look="v2"] #screenerMain .screen-shell{grid-template-columns:300px minmax(0,1fr)}}
+@media(max-width:800px){
+ html[data-look="v2"] #screenerMain .screen-shell{grid-template-columns:1fr;margin:0 12px 32px}
+ html[data-look="v2"] #screenerMain .filters-panel{position:fixed;left:0;top:0;bottom:0;width:min(340px,92vw);z-index:70;background:var(--v2-panel);transform:translateX(-105%);transition:transform .25s ease;overflow-y:auto}
+ html[data-look="v2"] #screenerMain .filters-panel.open{transform:translateX(0)}
+ html[data-look="v2"] #screenerMain .filter-content{grid-template-columns:1fr}
+ html[data-look="v2"] #screenerMain .workspace-heading,html[data-look="v2"] #screenerMain .market-strip,html[data-look="v2"] #screenerMain .breadth-strip,html[data-look="v2"] #screenerMain .v2-coverage{margin-left:12px;margin-right:12px}
+ html[data-look="v2"] #screenerMain .button,html[data-look="v2"] #screenerMain .chip{min-height:44px}
+ html[data-look="v2"] #screenerMain table{min-width:760px}
+}
+@media(prefers-reduced-motion:reduce){html[data-look="v2"] #screenerMain *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+html[data-look="v2"] #screenerMain:not(.v2-show-all) td[data-col]:not([data-col="price"]):not([data-col="change"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="grossMargin"]):not([data-col="debt"]):not([data-col="score"]){display:none}

@@ -277,4 +277,14 @@ ownership, SEC filings and research.
   scoped to `html[data-look="v2"]`) and `v2.js` (switch + profile panel
   reading values Classic already computed). Removing those three files
   and their two tags in `index.html` returns the app to Classic alone.
+- Screener (V2 only): `v2-screener.css` + `v2-screener.js` layer the
+  premium screener workspace on the same Classic controls: compact
+  header with market strip, collapsible filter categories with active
+  counts and summaries, active-filter chips, institutional results table
+  with V2 default columns (All columns reveals the rest; Configure
+  Columns adds search, grouping, keyboard reorder and Restore V2
+  defaults), breadth/coverage strip, and WCAG 2.2 AA targeting
+  (contrast, visible focus, keyboard sorting, live result count,
+  reduced motion). Classic screener is unchanged; removing the two
+  screener files and their tags returns V2 to the earlier look.
 
