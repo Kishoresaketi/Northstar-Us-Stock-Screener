@@ -19,4 +19,24 @@ const html = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
 const css = require('fs').readFileSync(__dirname + '/../styles.css', 'utf8');
 assert(html.includes('chatPanel') && html.includes('chatContext'));
 assert(css.includes('position:fixed') && css.includes('@media(max-width:800px)'));
+assert(css.includes('top:50%') && css.includes('nerd-pulse') && css.includes('nerd-blink'));
+assert(html.includes('chatBubble') && html.includes('chatChips') && html.includes('nerd-svg'));
+assert(!html.includes('bottom:18px'));
+// Follow-up uses state: what about debt after assets question
+const st={}; chat.answer(data,'Why did AAOI total assets grow since FY2024?',st);
+const fu=chat.answer(data,'what about debt?',st);
+assert(fu.toLowerCase().includes('debt'), fu);
+// Ratios and margins
+const r=chat.answer(data,'what are the margins and ratios?',{});
+assert(r.includes('Net margin') && r.includes('Current ratio'), r);
+// Multi-ticker compare
+assert(JSON.stringify(chat.tickersFrom('Compare AAOI revenue with NVDA','AAOI'))===JSON.stringify(['AAOI','NVDA']));
+const nvda={symbol:'NVDA',annual:[{fy:2024,revenue:79774000000,assets:65728000000},{fy:2025,revenue:130497000000,assets:111601000000}],quarterly:[]};
+const cmp=chat.answerCompare([data,nvda],'Compare AAOI revenue with NVDA since FY2024',{});
+assert(cmp.includes('AAOI:') && cmp.includes('NVDA:') && cmp.includes('[NVDA FY2024 revenue]'), cmp);
+// Period compare explicit
+const pc=chat.answer(data,'Compare AAOI assets FY2024 vs FY2025',{});
+assert(pc.includes('FY2025') && pc.includes('$1.17B'), pc);
+// Suggestions context
+assert(chat.suggestions('AAOI','Balance sheet')[0].includes('AAOI'));
 console.log('test_chatbot.js PASS');
