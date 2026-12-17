@@ -30,7 +30,7 @@ assert(fu.includes('missing for Q3 FY2026'), fu);
 assert(fu.includes('Debt / equity went from 0.21x'), fu);
 assert(!fu.includes('two comparable periods'), fu);
 assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
-assert(html.includes('styles.css?v=12') && html.includes('chatbot.js?v=3'), html);
+assert(html.includes('styles.css?v=13') && html.includes('chatbot.js?v=4'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);
@@ -44,4 +44,27 @@ const pc=chat.answer(data,'Compare AAOI assets FY2024 vs FY2025',{});
 assert(pc.includes('FY2025') && pc.includes('$1.17B'), pc);
 // Suggestions context
 assert(chat.suggestions('AAOI','Balance sheet')[0].includes('AAOI'));
+
+// Structured renderer: cards, bars, funding mix, collapsed sources
+const st2={};
+const h1=chat.answerHTML(data,'Why did AAOI total assets grow since FY2024?',st2);
+assert(h1.includes('ns-verdict') && h1.includes('AAOI Total assets jumped'), h1);
+assert(h1.includes('ns-card') && h1.includes('$547M') && h1.includes('$3.14B') && h1.includes('473%'), h1);
+assert(h1.includes('Where it sits') && h1.includes('How it was funded') && h1.includes('ns-bar'), h1);
+assert(h1.includes('Funding mix') && h1.includes('ns-mix'), h1);
+assert(h1.includes('The read') && h1.includes('equity-funded'), h1);
+assert(h1.includes('<details class="ns-sources">') && h1.includes('[AAOI FY2024 assets]'), h1);
+// Citations collapsed, not cluttering the verdict/card area
+assert(h1.indexOf('[AAOI FY2024 assets]') > h1.indexOf('ns-sources'), h1);
+// Drivers biggest first: non-current (+$1.35B) before cash (+$538M)
+assert(h1.indexOf('Non-current assets') < h1.indexOf('>Cash<'), h1);
+const h2=chat.answerHTML(data,'what about debt?',st2);
+assert(h2.includes('$49M') && h2.includes('$68M') && h2.includes('missing for Q3 FY2026'), h2);
+assert(h2.includes('Debt / equity went from 0.21x'), h2);
+const h3=chat.answerHTML(data,'what are the margins and ratios?',{});
+assert(h3.includes('The scorecard') && h3.includes('Net margin') && h3.includes('Current ratio'), h3);
+const h4=chat.answerCompareHTML([data,nvda],'Compare AAOI revenue with NVDA since FY2024',{});
+assert(h4.includes('Head to head') && h4.includes('AAOI') && h4.includes('NVDA') && h4.includes('ns-bar'), h4);
+assert(css.includes('.ns-bar') && css.includes('.ns-mix') && css.includes('.ns-read'), css);
+console.log(h1.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,900));
 console.log('test_chatbot.js PASS');
