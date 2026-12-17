@@ -20,7 +20,7 @@
     <header class="topbar">
       <a class="brand" href="#"><span class="brand-mark">N</span> northstar</a>
       <nav class="nav-links" aria-label="Primary navigation">
-        <a class="active" href="#home" id="navHome">Home</a><a href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#portfolio" id="navPortfolio">Portfolio</a><a href="#discover" id="navDiscover">Discover</a>
+        <a class="active" href="#home" id="navHome">Home</a><a href="#screener" id="navScreener">Screener</a><a href="#watchlists" id="navWatchlists">Watchlists</a><a href="#portfolio" id="navPortfolio">Portfolio</a><a href="#discover" id="navDiscover">Discover</a><a href="#chat" id="navChat">Ask</a>
       </nav>
       <div class="top-actions">
         <button class="icon-button" id="openSearch" title="Search stocks" aria-label="Search stocks"><i data-lucide="search"></i></button>
@@ -362,6 +362,14 @@
       </div>
     </main>
 
+    <button id="chatToggle" class="chat-toggle" type="button" aria-expanded="false" aria-controls="chatPanel">Ask Northstar</button>
+    <aside id="chatPanel" class="chat-panel" hidden aria-label="Ask Northstar chatbot">
+      <div class="chat-head"><strong>Ask Northstar</strong><button id="chatClose" type="button" aria-label="Close chat">x</button></div>
+      <div id="chatContext" class="chat-context">Context: Home</div>
+      <p class="chat-note">Searches fetched financials, cites ticker, period and field.</p>
+      <div id="chatLog" class="chat-log" aria-live="polite"></div>
+      <form id="chatForm" class="chat-form"><input id="chatInput" autocomplete="off" aria-label="Ask about a ticker" placeholder="Why did AAOI assets grow since FY2024?"><button class="button" type="submit">Ask</button></form>
+    </aside>
     <nav class="mobile-nav" aria-label="Primary navigation">
       <button type="button" data-view="home" class="active"><i data-lucide="home"></i><span>Home</span></button><button type="button" data-view="screener"><i data-lucide="layout-grid"></i><span>Screener</span></button><button type="button" data-view="watchlists"><i data-lucide="star"></i><span>Watchlists</span></button><button type="button" data-view="portfolio"><i data-lucide="briefcase"></i><span>Portfolio</span></button><button type="button" data-view="discover"><i data-lucide="compass"></i><span>Discover</span></button>
     </nav>
@@ -372,6 +380,6 @@
          in order, after the document is parsed, before DOMContentLoaded).
          dcf/peer-compare/research/profile load lazily on first profile
          open — see PROFILE_SCRIPTS in app.js. -->
-    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=22" defer></script>
+    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=23" defer></script><script src="chatbot.js?v=1" defer></script>
   </body>
 </html>
