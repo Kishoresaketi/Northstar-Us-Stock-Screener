@@ -1,47 +1,97 @@
 name: Refresh market data
 
-# GitHub Pages cannot run the Python backend, so the live data for the Pages
-# site is pre-built into data/*.json by this workflow and committed to main.
-# The front end reads those files when served from *.github.io (see
-# api-client.js). Commits made by GITHUB_TOKEN do not re-trigger workflows,
-# so the hourly commit cannot loop.
+# RECONCILED 2026-12-12 (merge-readiness package): expansion build
+# (5,530-ticker universe) + NS-08 hardening, in one file.
+# APPLY ORDER: paste this into .github/workflows/refresh-data.yml on
+# main in the GitHub web UI only AFTER universe-expansion is merged
+# into main, then immediately run it once manually with mode=full.
+# Do not apply before the merge: current main has no .vercelignore
+# and its build script does not generate one, so the verify step
+# below would fail every run and hourly refresh would stop.
+# Note the universe-expansion branch itself still carries the OLD
+# 517-ticker workflow (verified 2026-12-12, identical blob on both
+# branches), so the merge alone does not update this workflow.
 #
-# Cadence (the universe is the S&P 500 + Nasdaq-100, 517 tickers):
-# - Hourly: quotes only. Prices move every hour; a full rebuild of ~5,000
-#   files every hour would hammer the free Yahoo/EDGAR sources and churn
-#   the git history for nothing.
-# - Daily (02:07 UTC, after the US market close data settles): full rebuild
-#   — peer map, search index, fundamentals, financials, all chart ranges.
-#   Filings only change on new 10-K/10-Q releases and charts only gain a
-#   new daily close, so daily is the honest refresh rate for those files.
-#   In live mode (local server.py or Vercel) the chart and price refresh
-#   every 60 seconds while a profile is open; the static site refreshes
-#   with these rebuilds.
-# The script picks the mode by UTC hour (--mode auto): full at 02 UTC,
-# quotes-only every other hour.
+# Vercel is the only deployment target. The per-ticker static files
+# for 5,530 tickers (~55,000 files) exceed Vercel's deployment file
+# cap, so the build regenerates .vercelignore each run
+# (data/quotes, data/fundamentals and data/chart excluded;
+# data/financials kept only for the top 1,500 tickers as the static
+# fallback in api/financials.py, plus the aggregate data files).
+# This workflow commits data/ and .vercelignore to main so Vercel
+# deploys that subset; the Vercel frontend itself is live (/api/*).
+# Commits made by GITHUB_TOKEN do not re-trigger workflows, so the
+# hourly commit cannot loop. No secrets are used: the build reads
+# only public Yahoo/EDGAR sources with the standard library.
+#
+# Cadence (universe: scripts/universe/all_listed.json, 5,530 tickers):
+# - Hourly: quotes only. Prices move every hour; a full rebuild of
+#   ~55,000 files every hour would hammer the free Yahoo/EDGAR
+#   sources and churn the git history for nothing.
+# - Daily (02:07 UTC, after the US market close data settles): full
+#   rebuild, peer map, search index, fundamentals, financials, all
+#   chart ranges, and the gated monthly 13F check inside the script.
+# The script picks the mode by UTC hour (--mode auto): full at
+# 02 UTC, quotes-only every other hour. A manual run can force
+# fast or full (use full for the first run after the merge, so the
+# branch's stale 517-ticker data snapshot is replaced at once
+# instead of waiting for the next 02:07 UTC rebuild).
+#
+# NS-08 hardening: actions pinned to commit SHAs, contents:write
+# scoped to the refresh job only (workflow level grants nothing),
+# and runs serialised with a concurrency group so an hourly quotes
+# run can never overlap the daily full rebuild. The job also only
+# runs on main, so a manual dispatch from another branch can never
+# push a stale branch data snapshot over production data.
 on:
   schedule:
     - cron: "7 * * * *" # hourly quotes
     - cron: "7 2 * * *" # daily full rebuild
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Build mode (auto = full at 02 UTC, else quotes)"
+        type: choice
+        options:
+          - auto
+          - fast
+          - full
+        default: auto
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: refresh-data
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Build static data
-        run: python3 scripts/build_static_data.py --mode auto
+        env:
+          BUILD_MODE: ${{ inputs.mode || 'auto' }}
+        run: python3 scripts/build_static_data.py --mode "$BUILD_MODE"
+      - name: Verify .vercelignore was generated
+        # Fail loudly rather than commit data without it: without
+        # .vercelignore the next Vercel deploy would try to upload
+        # ~55,000 files and hit the deployment file cap.
+        run: test -f .vercelignore
       - name: Commit data
         run: |
           git config user.name "Northstar data refresh"
           git config user.email "actions@github.com"
-          git add data
+          git add data .vercelignore
           git diff --cached --quiet || git commit -m "Refresh market data"
-          git push
+          # Plain push on purpose: if main moved during the build
+          # (merge or manual push), this fails non-fast-forward
+          # instead of clobbering newer production data, and the
+          # next scheduled run rebuilds from the new tip. The
+          # concurrency group already prevents self-overlap.
+          git push origin HEAD:main
