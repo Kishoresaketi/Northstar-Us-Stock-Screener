@@ -243,3 +243,38 @@ tickers rather than any ticker. The live deployment has no such limits.
 - SpaceX (SPCX) appeared as a bad row in the Wikipedia Nasdaq-100 list
   (a private company with no public ticker) and is explicitly excluded
   from the universe in `scripts/universe/fetch_universe.py`.
+
+## Looks: Classic and V2 Premium
+
+Northstar ships two looks over the same app, data and calculations.
+Switching changes presentation only; it never changes data, scoring,
+valuation, routing or saved watchlists/portfolio.
+
+### 1. Classic look (default)
+
+The original interface, exactly as before. It is the default for every
+visitor who has not chosen otherwise.
+
+- Switch to it: click **Classic** in the top bar, or open any page with
+  `?look=classic` (for example `/#profile-AAOI?look=classic` is not needed;
+  use `/?look=classic#profile-AAOI`).
+- The choice is saved in your browser (`localStorage` key
+  `northstar.look`), so Classic stays until you switch.
+
+### 2. V2 Premium look (new)
+
+A premium institutional redesign layered on top of Classic: midnight
+navy glass surfaces, emerald/red/cyan analytics colours, a Northstar
+Intelligence Score panel, metric cards, bull/bear panels and a valuation
+compass on company profiles, and the same design system across home,
+screener, search, watchlists, portfolio, statements, technicals,
+ownership, SEC filings and research.
+
+- Switch to it: click **V2 Premium** in the top bar, or open
+  `/?look=v2#profile-AAOI`.
+- Switch back any time with **Classic**; nothing is lost.
+- Implementation: `v2-boot.js` (saved-choice boot), `v2.css` (every rule
+  scoped to `html[data-look="v2"]`) and `v2.js` (switch + profile panel
+  reading values Classic already computed). Removing those three files
+  and their two tags in `index.html` returns the app to Classic alone.
+
