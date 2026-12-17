@@ -10,11 +10,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <!-- Lucide icons, vendored locally (v1.84.0) — NS-06: no mutable @latest CDN tag -->
-    <script src="vendor/lucide.min.js"></script>
-    <link rel="stylesheet" href="styles.css?v=2" />
-    <link rel="stylesheet" href="search.css?v=2" />
-    <link rel="stylesheet" href="profile.css?v=4" />
-    <link rel="stylesheet" href="fixes.css?v=3" />
+    <script src="vendor/lucide.min.js?v=1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=11" />
+    <link rel="stylesheet" href="search.css?v=3" />
+    <link rel="stylesheet" href="profile.css?v=15" />
+    <link rel="stylesheet" href="fixes.css?v=5" />
   </head>
   <body>
     <header class="topbar">
@@ -25,13 +25,13 @@
       <div class="top-actions">
         <button class="icon-button" id="openSearch" title="Search stocks" aria-label="Search stocks"><i data-lucide="search"></i></button>
         <button class="icon-button" id="notificationsBtn" title="Alerts and notifications" aria-label="Alerts and notifications"><i data-lucide="bell"></i><span class="nav-badge" id="notificationsBadge" hidden>0</span></button>
-        <button class="avatar" id="accountBtn" title="Account and saved data">NA</button>
+        <button class="avatar" id="accountBtn" title="Account and saved data" aria-label="Account and saved data">NA</button>
       </div>
     </header>
     <div class="stock-search" id="stockSearch" hidden>
-      <form id="stockSearchForm"><i data-lucide="search"></i><input id="stockSearchInput" autocomplete="off" placeholder="Search ticker or company (e.g. VST)" /><button class="icon-button" type="button" id="closeSearch" aria-label="Close search"><i data-lucide="x"></i></button></form>
+      <form id="stockSearchForm"><i data-lucide="search"></i><input id="stockSearchInput" autocomplete="off" aria-label="Search ticker or company" placeholder="Search ticker or company (e.g. VST)" /><button class="icon-button" type="button" id="closeSearch" aria-label="Close search"><i data-lucide="x"></i></button></form>
       <div class="search-results" id="searchResults" hidden></div>
-      <p id="searchMessage">Search any company in the S&amp;P 500 or Nasdaq-100, or enter a US ticker.</p>
+      <p id="searchMessage">Search any listed US company, or enter a US ticker.</p>
     </div>
 
     <main id="homeView">
@@ -70,8 +70,8 @@
       <footer class="home-footer">
         <div class="home-footer-brand"><span class="brand-mark">N</span> northstar</div>
         <p>Stock analysis and screening tool</p>
-        <nav class="home-footer-links"><a href="#screener" id="homeFooterScreener">Screener</a><a href="#watchlists" id="homeFooterWatchlists">Watchlists</a><a href="#discover" id="homeFooterDiscover">Discover</a></nav>
-        <p class="home-data-note">S&amp;P 500 + Nasdaq-100 · Data from SEC filings · Prices delayed · Yahoo Finance</p>
+        <nav class="home-footer-links"><a href="#screener" id="homeFooterScreener">Screener</a><a href="#watchlists" id="homeFooterWatchlists">Watchlists</a><a href="#portfolio" id="homeFooterPortfolio">Portfolio</a><a href="#discover" id="homeFooterDiscover">Discover</a></nav>
+        <p class="home-data-note">All listed US stocks · Data from SEC filings · Prices delayed · Yahoo Finance</p>
       </footer>
     </main>
     <main id="screenerMain" hidden>
@@ -98,15 +98,22 @@
       <div class="breadth-strip" id="breadthStrip"><span class="breadth-label">Breadth today</span><span>Breadth loads with the data.</span></div>
 
       <section class="screen-shell" id="screener">
-        <aside class="filters-panel">
+        <aside class="filters-panel" id="filtersPanel">
           <div class="panel-title"><span>Filters</span><button id="resetFilters">Reset all</button></div>
-          <div class="filter-search"><i data-lucide="search"></i><input id="filterSearch" placeholder="Search filters" /></div>
+          <div class="filter-search"><i data-lucide="search"></i><input id="filterSearch" placeholder="Search filters" aria-label="Search filters" /></div>
           <div class="active-filter-list" id="activeFilterList">
+          </div>
+          <div class="filter-group">
+            <button class="filter-toggle" aria-expanded="true">Predefined screens <i data-lucide="chevron-up"></i></button>
+            <div class="filter-content">
+              <label>Screen <select id="presetScreen"><option value="custom" selected>Custom</option><option value="high-growth">High growth</option><option value="undervalued-growth">Undervalued growth</option><option value="quality-compounders">High-quality compounders</option><option value="profitable-small-caps">Profitable small caps</option><option value="high-fcf">High free cash flow</option><option value="low-debt">Low debt</option></select></label>
+              <p class="filter-note">Each screen sets the filters below to one tested combination. Three more were left out because the data cannot support them honestly: improving margins, insider buying and institutional accumulation.</p>
+            </div>
           </div>
           <div class="filter-group">
             <button class="filter-toggle" aria-expanded="true">Fundamentals <i data-lucide="chevron-up"></i></button>
             <div class="filter-content">
-              <label>Market cap <select id="marketCap"><option value="all" selected>Any size</option><option value="large">Large cap</option><option value="mid">Mid cap</option></select></label>
+              <label>Market cap <select id="marketCap"><option value="all" selected>Any size</option><option value="large">Large cap</option><option value="mid">Mid cap</option><option value="small">Small cap</option></select></label>
               <label>Price / earnings <div class="range-fields"><input id="peMin" placeholder="Min" inputmode="decimal" aria-label="Minimum P/E" /><span>to</span><input id="peMax" placeholder="Max" inputmode="decimal" aria-label="Maximum P/E" /></div></label>
               <label>Return on equity <select id="roe"><option value="all" selected>Any</option><option value="15">Over 15%</option><option value="25">Over 25%</option></select></label>
               <label>Revenue growth <select id="growth"><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
@@ -115,6 +122,45 @@
               <p class="filter-note" id="fundamentalsCoverage">Coverage loads with the data.</p>
             </div>
           </div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Valuation <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <label>PEG ratio <select id="peg" disabled><option value="any" selected>Any</option><option value="1">Under 1</option><option value="2">Under 2</option><option value="5">Under 5</option><option value="10">Under 10</option><option value="20">Under 20</option></select></label>
+              <label>Price / sales <select id="ps" disabled><option value="any" selected>Any</option><option value="2">Under 2</option><option value="5">Under 5</option></select></label>
+              <label>Price / free cash flow <select id="pfcf" disabled><option value="any" selected>Any</option><option value="15">Under 15</option><option value="25">Under 25</option></select></label>
+              <label>Free cash flow yield <select id="fcfYield" disabled><option value="any" selected>Any</option><option value="3">Over 3%</option><option value="5">Over 5%</option></select></label>
+              <p class="filter-note">PEG uses trailing EPS growth; enterprise value is market cap plus net debt. Forward P/E and EV/EBITDA are not available: no analyst estimates or EBITDA in the pipeline.</p>
+            </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Profitability <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <label>Return on assets <select id="roa" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="15">Over 15%</option></select></label>
+              <label>Gross margin <select id="grossMargin" disabled><option value="any" selected>Any</option><option value="40">Over 40%</option><option value="60">Over 60%</option></select></label>
+              <label>Operating margin <select id="opMargin" disabled><option value="any" selected>Any</option><option value="15">Over 15%</option><option value="25">Over 25%</option></select></label>
+              <label>Net margin <select id="netMargin" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
+            </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Financial health <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <label>Quick ratio <select id="quickRatio" disabled><option value="any" selected>Any</option><option value="1">Over 1</option><option value="1.5">Over 1.5</option></select></label>
+              <label>Current ratio <select id="currentRatio" disabled><option value="any" selected>Any</option><option value="1.5">Over 1.5</option><option value="2">Over 2</option></select></label>
+              <label>Interest coverage <select id="interestCoverage" disabled><option value="any" selected>Any</option><option value="3">Over 3x</option><option value="5">Over 5x</option></select></label>
+            </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Growth <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <label>Revenue CAGR, 3 years <select id="revCagr3y" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
+              <label>Revenue CAGR, 5 years <select id="revCagr5y" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="15">Over 15%</option></select></label>
+              <label>EPS CAGR, 3 years <select id="epsCagr3y" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
+              <label>EPS CAGR, 5 years <select id="epsCagr5y" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="15">Over 15%</option></select></label>
+              <label>Free cash flow growth <select id="fcfGrowth" disabled><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
+              <p class="filter-note">CAGRs are trailing, from annual SEC filings. A company with fewer than 3 or 5 years of history has no value and is excluded by that filter.</p>
+            </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Advanced filters <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <div id="advancedFilters"></div>
+              <p class="filter-note">Combine any metrics with AND / OR, including nested groups. A rule with no value is ignored until you enter one. A company missing the value a rule needs is excluded by that rule. Advanced rules combine with the filters above.</p>
+            </div></div>
+          <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Custom formulas <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
+              <div id="formulaList"></div>
+              <label>Formula name <input id="formulaNameInput" placeholder="e.g. PEG to growth" autocomplete="off" /></label>
+              <label>Formula <input id="formulaExprInput" placeholder="e.g. Revenue / Shares" autocomplete="off" /></label>
+              <div class="filter-actions"><select id="formulaFieldPicker" aria-label="Field to insert"></select><button class="button button-quiet" id="insertFormulaField" type="button">Insert field</button></div>
+              <p class="filter-note" id="formulaError" hidden></p>
+              <div class="filter-actions"><button class="button button-dark" id="addFormulaBtn" type="button">Add formula</button></div>
+              <p class="filter-note">Use friendly field names (Revenue, Shares, Price, P/E, ROE, …) or the field keys (revenueTtmNum, peNum, …) with + - * / ( ). Pick a field above to insert it. A missing value or division by zero gives no value, never a guess. A custom ratio is just a formula that divides two fields. Formulas appear as columns once you turn them on in Configure columns, and in the Sort menu.</p>
+            </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Score <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Five-factor score <select id="score" disabled><option value="any" selected>Any</option><option value="70">70 or higher</option><option value="80">80 or higher</option><option value="90">90 or higher</option></select></label>
               <p class="filter-note">One score per company, 0–100, ranked against its own sector. Hover a score in the table to see its five factors and confidence.</p>
@@ -122,7 +168,7 @@
             </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Technical indicators <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Price move today <select id="techMove"><option value="any" selected>Any</option><option value="gainers">Gainers (up today)</option><option value="losers">Losers (down today)</option><option value="big">Big movers (3% or more)</option></select></label>
-              <p class="filter-note">Uses today's price change for all 517 companies. RSI and moving averages are not computed in this build, so there is no filter for them.</p>
+              <p class="filter-note" id="techMoveNote">Uses today's price change for all 5,530 companies. RSI and moving averages are not computed in this build, so there is no filter for them.</p>
             </div></div>
           <div class="filter-group compact"><button class="filter-toggle" aria-expanded="false">Dividends <i data-lucide="chevron-down"></i></button><div class="filter-content" hidden>
               <label>Dividend yield <select id="divYield" disabled><option value="any" selected>Any</option><option value="2">Over 2%</option><option value="4">Over 4%</option></select></label>
@@ -141,8 +187,8 @@
 
         <section class="results-panel">
             <div class="results-header">
-            <div><p class="results-label">SCREEN RESULTS</p><h2><span id="resultCount">247</span> companies</h2></div>
-            <div class="results-tools"><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns"><i data-lucide="columns-3"></i></button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option><option value="roce-desc">ROCE ↓</option><option value="roce-asc">ROCE ↑</option><option value="debt-desc">Debt / equity ↓</option><option value="debt-asc">Debt / equity ↑</option><option value="score-desc">Score ↓</option><option value="score-asc">Score ↑</option></select></label></div>
+            <div><p class="results-label">SCREEN RESULTS</p><h2><span id="resultCount">—</span> companies</h2></div>
+            <div class="results-tools"><button class="button button-quiet mobile-filters-btn" id="mobileFiltersBtn" type="button" aria-expanded="false" aria-controls="filtersPanel"><i data-lucide="sliders-horizontal"></i> Filters</button><button class="icon-button outlined" id="configureColumnsBtn" title="Configure columns" aria-label="Configure columns"><i data-lucide="columns-3"></i></button><button class="button button-quiet" id="exportCsvBtn" type="button" title="Download the filtered results as CSV"><i data-lucide="download"></i> Export CSV</button><button class="button button-quiet" id="exportXlsxBtn" type="button" title="Download the filtered results as Excel"><i data-lucide="file-spreadsheet"></i> Export Excel</button><label class="sort-control">Sort: <select id="sortSelect"><option value="cap-desc" selected>Market cap ↓</option><option value="cap-asc">Market cap ↑</option><option value="pe-desc">P/E ↓</option><option value="pe-asc">P/E ↑</option><option value="roe-desc">ROE ↓</option><option value="roe-asc">ROE ↑</option><option value="growth-desc">Revenue growth ↓</option><option value="growth-asc">Revenue growth ↑</option><option value="price-desc">Price ↓</option><option value="price-asc">Price ↑</option><option value="change-desc">1D change ↓</option><option value="change-asc">1D change ↑</option><option value="roce-desc">ROCE ↓</option><option value="roce-asc">ROCE ↑</option><option value="debt-desc">Debt / equity ↓</option><option value="debt-asc">Debt / equity ↑</option><option value="score-desc">Score ↓</option><option value="score-asc">Score ↑</option><option value="ev-desc">Enterprise value ↓</option><option value="ev-asc">Enterprise value ↑</option><option value="ps-desc">P/S ↓</option><option value="ps-asc">P/S ↑</option><option value="pfcf-desc">P/FCF ↓</option><option value="pfcf-asc">P/FCF ↑</option><option value="fcfYield-desc">FCF yield ↓</option><option value="fcfYield-asc">FCF yield ↑</option><option value="peg-desc">PEG ↓</option><option value="peg-asc">PEG ↑</option><option value="roa-desc">ROA ↓</option><option value="roa-asc">ROA ↑</option><option value="grossMargin-desc">Gross margin ↓</option><option value="grossMargin-asc">Gross margin ↑</option><option value="opMargin-desc">Operating margin ↓</option><option value="opMargin-asc">Operating margin ↑</option><option value="netMargin-desc">Net margin ↓</option><option value="netMargin-asc">Net margin ↑</option><option value="quickRatio-desc">Quick ratio ↓</option><option value="quickRatio-asc">Quick ratio ↑</option><option value="currentRatio-desc">Current ratio ↓</option><option value="currentRatio-asc">Current ratio ↑</option><option value="interestCoverage-desc">Interest coverage ↓</option><option value="interestCoverage-asc">Interest coverage ↑</option><option value="revCagr3y-desc">Revenue CAGR 3Y ↓</option><option value="revCagr3y-asc">Revenue CAGR 3Y ↑</option><option value="revCagr5y-desc">Revenue CAGR 5Y ↓</option><option value="revCagr5y-asc">Revenue CAGR 5Y ↑</option><option value="epsCagr3y-desc">EPS CAGR 3Y ↓</option><option value="epsCagr3y-asc">EPS CAGR 3Y ↑</option><option value="epsCagr5y-desc">EPS CAGR 5Y ↓</option><option value="epsCagr5y-asc">EPS CAGR 5Y ↑</option><option value="fcfGrowth-desc">FCF growth ↓</option><option value="fcfGrowth-asc">FCF growth ↑</option><option value="fcfTtm-desc">FCF (TTM) ↓</option><option value="fcfTtm-asc">FCF (TTM) ↑</option><option value="netDebt-desc">Net debt ↓</option><option value="netDebt-asc">Net debt ↑</option><option value="fcfMargin-desc">FCF margin ↓</option><option value="fcfMargin-asc">FCF margin ↑</option><option value="roic-desc">ROIC ↓</option><option value="roic-asc">ROIC ↑</option><option value="cashConversion-desc">Cash conversion ↓</option><option value="cashConversion-asc">Cash conversion ↑</option><option value="netDebtEbitda-desc">Net debt / EBITDA ↓</option><option value="netDebtEbitda-asc">Net debt / EBITDA ↑</option><option value="evEbitda-desc">EV / EBITDA ↓</option><option value="evEbitda-asc">EV / EBITDA ↑</option><option value="sharesCagr3y-desc">Share dilution 3Y ↓</option><option value="sharesCagr3y-asc">Share dilution 3Y ↑</option></select></label></div>
           </div>
             <p class="filter-note" id="missingDataNote" hidden></p>
             <div class="company-search"><i data-lucide="search"></i><input id="companySearch" autocomplete="off" placeholder="Find a company — type a name or ticker" aria-label="Find a company" /><button class="icon-button" type="button" id="clearCompanySearch" aria-label="Clear search" hidden><i data-lucide="x"></i></button></div>
@@ -151,11 +197,11 @@
             </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th></th><th>Company</th><th data-sort="price" data-col="price">Price <span class="sort-ind"></span></th><th data-sort="change" data-col="change">1D <span class="sort-ind"></span></th><th data-sort="cap" data-col="cap">Market cap <span class="sort-ind"></span></th><th data-sort="pe" data-col="pe">P/E <span class="sort-ind"></span></th><th data-sort="roe" data-col="roe">ROE <span class="sort-ind"></span></th><th data-sort="growth" data-col="growth">Revenue growth <span class="sort-ind"></span></th><th data-sort="roce" data-col="roce">ROCE <span class="sort-ind"></span></th><th data-sort="debt" data-col="debt">Debt / equity <span class="sort-ind"></span></th><th data-sort="score" data-col="score">Score <span class="sort-ind"></span></th><th></th></tr></thead>
+              <thead><tr><th></th><th>Company</th><th data-sort="price" data-col="price">Price <span class="sort-ind"></span></th><th data-sort="change" data-col="change">1D <span class="sort-ind"></span></th><th data-sort="cap" data-col="cap">Market cap <span class="sort-ind"></span></th><th data-sort="pe" data-col="pe">P/E <span class="sort-ind"></span></th><th data-sort="roe" data-col="roe">ROE <span class="sort-ind"></span></th><th data-sort="growth" data-col="growth">Revenue growth <span class="sort-ind"></span></th><th data-sort="roce" data-col="roce">ROCE <span class="sort-ind"></span></th><th data-sort="debt" data-col="debt">Debt / equity <span class="sort-ind"></span></th><th data-sort="score" data-col="score">Score <span class="sort-ind"></span></th><th data-sort="ev" data-col="ev">EV <span class="sort-ind"></span></th><th data-sort="ps" data-col="ps">P/S <span class="sort-ind"></span></th><th data-sort="pfcf" data-col="pfcf">P/FCF <span class="sort-ind"></span></th><th data-sort="fcfYield" data-col="fcfYield">FCF yield <span class="sort-ind"></span></th><th data-sort="peg" data-col="peg">PEG <span class="sort-ind"></span></th><th data-sort="roa" data-col="roa">ROA <span class="sort-ind"></span></th><th data-sort="grossMargin" data-col="grossMargin">Gross margin <span class="sort-ind"></span></th><th data-sort="opMargin" data-col="opMargin">Op margin <span class="sort-ind"></span></th><th data-sort="netMargin" data-col="netMargin">Net margin <span class="sort-ind"></span></th><th data-sort="quickRatio" data-col="quickRatio">Quick ratio <span class="sort-ind"></span></th><th data-sort="currentRatio" data-col="currentRatio">Current ratio <span class="sort-ind"></span></th><th data-sort="interestCoverage" data-col="interestCoverage">Interest cov. <span class="sort-ind"></span></th><th data-sort="revCagr3y" data-col="revCagr3y">Rev CAGR 3Y <span class="sort-ind"></span></th><th data-sort="revCagr5y" data-col="revCagr5y">Rev CAGR 5Y <span class="sort-ind"></span></th><th data-sort="epsCagr3y" data-col="epsCagr3y">EPS CAGR 3Y <span class="sort-ind"></span></th><th data-sort="epsCagr5y" data-col="epsCagr5y">EPS CAGR 5Y <span class="sort-ind"></span></th><th data-sort="fcfGrowth" data-col="fcfGrowth">FCF growth <span class="sort-ind"></span></th><th data-sort="fcfTtm" data-col="fcfTtm">FCF (TTM) <span class="sort-ind"></span></th><th data-sort="netDebt" data-col="netDebt">Net debt <span class="sort-ind"></span></th><th data-sort="fcfMargin" data-col="fcfMargin">FCF margin <span class="sort-ind"></span></th><th data-sort="roic" data-col="roic">ROIC <span class="sort-ind"></span></th><th data-sort="cashConversion" data-col="cashConversion">Cash conv. <span class="sort-ind"></span></th><th data-sort="netDebtEbitda" data-col="netDebtEbitda">Net debt / EBITDA <span class="sort-ind"></span></th><th data-sort="evEbitda" data-col="evEbitda">EV / EBITDA <span class="sort-ind"></span></th><th data-sort="sharesCagr3y" data-col="sharesCagr3y">Share dil. 3Y <span class="sort-ind"></span></th><th data-sort="sbcPct" data-col="sbcPct">SBC / revenue <span class="sort-ind"></span></th><th></th></tr></thead>
               <tbody id="stockRows"></tbody>
             </table>
           </div>
-          <div class="table-footer"><span id="resultRange">Showing 1–7 of 7 results</span><span id="dataState" class="data-state">Fundamentals from latest SEC filings (TTM) · Prices delayed · Yahoo Finance</span><div class="pager"><button disabled><i data-lucide="chevron-left"></i></button><button class="page-current">1</button><button>2</button><button>3</button><span>...</span><button>36</button><button><i data-lucide="chevron-right"></i></button></div></div>
+          <div class="table-footer"><span id="resultRange">Loading…</span><span id="dataState" class="data-state">Fundamentals from latest SEC filings (TTM) · Prices delayed · Yahoo Finance</span><div class="pager"><button disabled><i data-lucide="chevron-left"></i></button><button class="page-current">1</button><button>2</button><button>3</button><span>...</span><button>36</button><button><i data-lucide="chevron-right"></i></button></div></div>
         </section>
       </section>
     </main>
@@ -164,10 +210,68 @@
         <div>
           <p class="eyebrow">SAVED ON THIS DEVICE</p>
           <h1>Watchlists</h1>
-          <p class="subtitle">Star a company in the screener to keep it here. Stored only in this browser.</p>
+          <p class="subtitle">Your lists, thesis notes and alerts. Stored only in this browser.</p>
         </div>
       </section>
-      <section class="view-shell"><div class="data-panel"><div class="data-table-wrap"><table id="watchlistTable"></table></div><p class="view-empty" id="watchlistEmpty">No starred companies yet. Use the star next to any company in the screener.</p></div></section>
+      <section class="view-shell">
+        <div class="data-panel wl-panel">
+          <div class="wl-tabs" id="wlTabs" role="tablist" aria-label="Watchlists"></div>
+          <div class="wl-controls">
+            <form class="wl-inline-form" id="wlCreateForm">
+              <input id="wlNewListName" placeholder="New list name" maxlength="60" autocomplete="off" aria-label="New list name" />
+              <button class="button button-quiet" type="submit">Create list</button>
+            </form>
+            <form class="wl-inline-form" id="wlRenameForm">
+              <input id="wlRenameName" placeholder="Rename active list" maxlength="60" autocomplete="off" aria-label="Rename active list" />
+              <button class="button button-quiet" type="submit">Rename</button>
+            </form>
+            <button class="button button-danger" id="wlDeleteList" type="button">Delete active list</button>
+          </div>
+          <form class="wl-inline-form wl-add-form" id="wlAddForm">
+            <input id="wlAddTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" aria-label="Ticker to add" />
+            <button class="button button-dark" type="submit">Add to list</button>
+          </form>
+          <p class="portfolio-message" id="wlMessage" role="status" aria-live="polite"></p>
+          <div class="wl-columns-wrap"><span class="wl-columns-label">Columns</span><div class="wl-columns" id="wlColumns"></div></div>
+          <div class="data-table-wrap"><table id="watchlistTable"></table></div>
+          <p class="view-empty" id="watchlistEmpty">No companies in this list yet. Add a ticker above, or star a company in the screener to put it in Starred.</p>
+          <p class="wl-note" id="wlTableNote"></p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">List performance</h2>
+          <div class="range-switch wl-perf-switch" id="wlPerfSwitch" role="group" aria-label="Performance window">
+            <button type="button" data-wl-years="1">1Y</button><button type="button" data-wl-years="3">3Y</button><button type="button" data-wl-years="5" class="selected">5Y</button>
+          </div>
+          <p class="wl-note" id="wlPerformance">Price performance loads with the list.</p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">Alerts</h2>
+          <p class="wl-note">In-app alerts, checked when the app loads and on refresh while open. Not real-time monitoring; no email/push.</p>
+          <h3 class="wl-sub-title">Price alerts</h3>
+          <div id="wlPriceAlerts"></div>
+          <h3 class="wl-sub-title">Fundamental alerts</h3>
+          <form class="wl-inline-form wl-alert-form" id="fundAlertForm">
+            <input id="fundAlertTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" aria-label="Alert ticker" />
+            <select id="fundAlertMetric" aria-label="Alert metric"></select>
+            <select id="fundAlertSide" aria-label="Alert condition"><option value="above">at or above</option><option value="below">at or below</option></select>
+            <input id="fundAlertValue" inputmode="decimal" placeholder="Value" aria-label="Alert value" />
+            <span class="wl-unit" id="fundAlertUnit"></span>
+            <button class="button button-dark" type="submit">Create alert</button>
+          </form>
+          <p class="portfolio-message" id="fundAlertMessage" role="status" aria-live="polite"></p>
+          <div id="wlFundAlerts"></div>
+          <p class="wl-note">Earnings calendar: not available — Northstar has no approved earnings-date source, so no dates are shown rather than guessed.</p>
+        </div>
+        <div class="data-panel wl-panel">
+          <h2 class="wl-panel-title">Export / import</h2>
+          <p class="wl-note">One JSON file with your watchlists (including thesis notes), portfolio holdings and fundamental alerts. Importing replaces what is saved in this browser.</p>
+          <div class="portfolio-actions wl-io-actions">
+            <button class="button button-quiet" id="wlExport" type="button">Export JSON</button>
+            <label class="button button-quiet" for="wlImport">Import JSON<input type="file" id="wlImport" accept=".json,application/json" hidden /></label>
+          </div>
+          <p class="portfolio-message" id="wlIoMessage" role="status" aria-live="polite"></p>
+        </div>
+      </section>
     </main>
     <main id="portfolioView" hidden>
       <section class="workspace-heading">
@@ -179,20 +283,31 @@
       </section>
       <section class="view-shell"><div class="data-panel">
         <form class="portfolio-form" id="portfolioForm">
-          <input id="portfolioTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" />
-          <input id="portfolioShares" type="number" min="0" step="any" placeholder="Shares" />
-          <input id="portfolioCost" type="number" min="0" step="any" placeholder="Cost per share ($)" />
-          <button class="button button-dark" type="submit">Add holding</button>
+          <input id="portfolioTicker" placeholder="Ticker, e.g. NVDA" maxlength="12" autocomplete="off" aria-label="Ticker" />
+          <input id="portfolioShares" type="number" min="0" step="any" placeholder="Shares" aria-label="Shares" />
+          <input id="portfolioCost" type="number" min="0" step="any" placeholder="Cost per share ($)" aria-label="Cost per share in dollars" />
+          <input id="portfolioDate" type="date" aria-label="Purchase date (optional)" title="Purchase date (optional)" />
+          <button class="button button-dark" type="submit">Add / update holding</button>
         </form>
+        <p class="wl-note">Adding a ticker you already hold replaces that holding, which is how you edit it. The purchase date is optional and is only stored and shown; CSV import/export stays ticker,shares,cost.</p>
+        <p class="wl-note" id="portfolioAsOf"></p>
         <p class="portfolio-message" id="portfolioMessage"></p>
         <div class="data-table-wrap"><table id="portfolioTable"></table></div>
         <p class="portfolio-totals" id="portfolioTotals"></p>
         <p class="portfolio-totals" id="portfolioRisk"></p>
+        <div class="wl-perf-block">
+          <h2 class="wl-panel-title">Price performance</h2>
+          <div class="range-switch wl-perf-switch" id="portfolioPerfSwitch" role="group" aria-label="Portfolio performance window">
+            <button type="button" data-pf-years="1">1Y</button><button type="button" data-pf-years="3">3Y</button><button type="button" data-pf-years="5" class="selected">5Y</button>
+          </div>
+          <p class="wl-note" id="portfolioPerformance">Add holdings to see value-weighted price performance.</p>
+        </div>
+        <p class="wl-note">Local tracker stored in this browser only. Not a brokerage record or investment advice.</p>
         <p class="view-empty" id="portfolioEmpty">No holdings yet. Add one above, or import a CSV with one holding per line: ticker,shares,cost per share.</p>
         <div class="portfolio-actions">
           <label class="button button-quiet" for="portfolioCsv">Import CSV<input type="file" id="portfolioCsv" accept=".csv,text/csv" hidden /></label>
           <button class="button button-quiet" id="portfolioDownload" type="button">Download CSV</button>
-          <button class="button button-quiet" id="portfolioClear" type="button">Delete all holdings</button>
+          <button class="button button-danger" id="portfolioClear" type="button">Delete all holdings</button>
         </div>
       </div></section>
     </main>
@@ -201,7 +316,7 @@
         <div>
           <p class="eyebrow">FROM TODAY'S DATA</p>
           <h1>Discover</h1>
-          <p class="subtitle">Biggest movers, strongest profitability and fastest growth across the 517-company universe.</p>
+          <p class="subtitle" id="discoverSubtitle">Biggest movers, strongest profitability and fastest growth across the 5,530-company universe.</p>
         </div>
       </section>
       <section class="view-shell"><div class="discover-grid" id="discoverGrid"></div></section>
@@ -209,45 +324,54 @@
     <main id="profileView" hidden>
       <section class="profile-head">
         <button class="back-button" id="backToScreener"><i data-lucide="arrow-left"></i> Screener</button>
-        <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">V</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">Vistra Corp.</h1><p id="profileTicker">VST · NYSE · Utilities</p></div></div>
-        <div class="profile-quote"><strong id="profilePrice">$149.63</strong><span id="profileChange" class="negative">-1.38%</span><small id="profileUpdated">Last updated just now</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
+        <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">—</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">—</h1><p id="profileTicker">—</p></div></div>
+        <div class="profile-quote"><strong id="profilePrice">—</strong><span id="profileChange">—</span><small id="profileUpdated">Loading…</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
       </section>
-      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#shareholding">Shareholding</a><a href="#documents">Documents</a><a href="#insights">Insights</a></nav>
+      <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#valmultiples">Valuation multiples</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a><a href="#research">Research answers</a></nav>
       <div class="profile-body">
         <div id="dataNotes" class="data-notes" hidden><h3><i data-lucide="info"></i> Data notes</h3><ul id="dataNotesList"></ul></div>
         <section class="profile-section" id="overview">
           <div class="chart-panel"><div class="section-top"><div><p class="eyebrow">PRICE PERFORMANCE</p><h2 id="chartTitle">VST share price</h2></div><div class="range-switch" id="rangeSwitch"><button data-range="1d">1D</button><button data-range="1mo">1M</button><button data-range="6mo">6M</button><button class="selected" data-range="1y">1Y</button><button data-range="3y">3Y</button><button data-range="5y">5Y</button><button data-range="10y">10Y</button><button data-range="max">MAX</button></div></div><p class="chart-summary" id="chartSummary">Loading…</p><div class="price-chart"><svg id="priceChart" viewBox="0 0 1000 300" preserveAspectRatio="none"></svg><div class="chart-loading" id="chartLoading">Loading price history...</div><div class="chart-crosshair" id="chartCrosshair" hidden></div><div class="chart-crosshair-dot" id="chartCrosshairDot" hidden></div><div class="chart-tooltip" id="chartTooltip" hidden><strong id="chartTooltipDate"></strong><span id="chartTooltipPrice"></span></div></div><div class="chart-axis-dates" id="chartAxisDates"></div><div class="chart-legend" id="chartLegend" hidden><span class="legend-price">— Price</span><span class="legend-ma50" hidden>— 50-day avg</span><span class="legend-ma200" hidden>— 200-day avg</span></div></div>
+          <div class="price-history" id="priceHistory" hidden><div class="section-top"><div><p class="eyebrow">PRICE HISTORY</p><h2>Recent prices</h2></div></div><div class="price-history-grid" id="priceHistoryBody"></div><p class="val-note" id="priceHistoryNote"></p><div class="data-table-wrap"><table id="priceHistoryTable"></table></div></div>
+          <div class="company-description" id="companyDescription" hidden><p class="eyebrow">ABOUT THE COMPANY</p><p id="companyDescriptionText"></p><p class="desc-source" id="companyDescriptionSource"></p></div>
+          <div class="research-card thesis-notes" id="thesisNotes" hidden><p class="eyebrow">YOUR WATCHLISTS</p><h2>Your thesis notes</h2><div id="thesisNotesBody"></div></div>
           <div class="overview-grid"><div class="research-card"><p class="eyebrow">RESEARCH SNAPSHOT</p><h2>Pros &amp; cons</h2><div class="thesis"><div><h3><i data-lucide="plus"></i> Strengths</h3><ul id="prosList"></ul></div><div><h3><i data-lucide="minus"></i> Watchouts</h3><ul id="consList"></ul></div></div></div><div class="research-card"><p class="eyebrow">KEY NUMBERS</p><h2>At a glance</h2><div class="key-metrics" id="keyMetrics"></div></div></div>
         </section>
-        <section class="profile-section" id="comparison"><div class="section-heading"><p class="eyebrow">PEER ANALYSIS</p><h2>Pure comparison</h2><p>Compare valuation, profitability, growth, and scale against the closest listed peers.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Peer set</span><button class="button button-quiet" id="peerSetBtn">Closest peers <i data-lucide="chevron-down"></i></button></div><div class="data-table-wrap"><table id="comparisonTable"></table></div></div></section>
-        <section class="profile-section" id="valuation"><div class="section-heading"><p class="eyebrow">VALUATION</p><h2>Intrinsic value</h2><p>Discounted cash flow from reported free cash flow, with editable assumptions. A model is not investment advice, and a high value is not a buy signal.</p></div><div class="data-panel"><div class="val-inputs"><label>Base growth <input type="number" id="valGrowth" min="-20" max="30" step="0.5"> %</label><label>Discount rate <input type="number" id="valDiscount" min="1" max="30" step="0.5"> %</label><label>Terminal growth <input type="number" id="valTerminal" min="0" max="10" step="0.5"> %</label><button class="button button-quiet" id="valReset">Reset assumptions</button></div><div class="insights-grid" id="valScenarios"></div><p class="val-note" id="valNote"></p><p class="val-note" id="valImplied"></p><p class="val-note" id="valComps"></p></div></section>
-        <section class="profile-section" id="quarterly"><div class="section-heading"><p class="eyebrow">LAST 12 QUARTERS</p><h2>Quarterly results</h2><p>Quarter-by-quarter operating performance.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="quarterlyTable"></table></div></div></section>
+        <section class="profile-section" id="comparison"><div class="section-heading"><p class="eyebrow">PEER ANALYSIS</p><h2>Pure comparison</h2><p>Compare valuation, profitability, growth, and scale against the closest listed peers.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Peer set</span><button class="button button-quiet" id="peerSetBtn">Closest peers <i data-lucide="chevron-down"></i></button></div><div class="data-table-wrap"><table id="comparisonTable"></table></div></div><div class="data-panel peer-cmp-panel" id="peerCmpPanel"><div class="peer-cmp-head"><h3>Advanced peer comparison</h3><span class="peer-cmp-badge">Up to 10 peers</span></div><p class="peer-cmp-intro">Build your own peer set and compare growth, margins, returns, leverage, valuation and price performance. Figures come from the stored filings for each company; a dash means the figure is not reported, never an estimate.</p><div class="peer-cmp-controls"><div class="peer-cmp-chips" id="peerCmpChips"></div><button type="button" class="button button-quiet" id="peerCmpReset">Reset to closest peers</button></div><div class="peer-cmp-search-row"><label class="peer-cmp-search-label">Add a peer<input type="search" id="peerCmpSearch" placeholder="Search ticker or company" autocomplete="off"></label><div class="peer-cmp-results" id="peerCmpSearchResults" hidden></div></div><p class="peer-cmp-message" id="peerCmpMessage" role="status" aria-live="polite"></p><div class="peer-cmp-columns-wrap"><span class="peer-cmp-columns-label">Columns</span><div class="peer-cmp-columns" id="peerCmpColumns"></div></div><p class="peer-cmp-status" id="peerCmpStatus"></p><div class="data-table-wrap"><table id="peerCompareTable"></table></div><p class="peer-cmp-note" id="peerCompareNote"></p><div class="peer-cmp-chart-head"><h4>Price performance, rebased to 100</h4><div class="range-switch" id="peerCmpRangeSwitch"><button type="button" data-peer-range="1">1Y</button><button type="button" data-peer-range="3">3Y</button><button type="button" data-peer-range="5" class="selected">5Y</button></div></div><div class="peer-cmp-chart" id="peerCmpChart"></div><div class="peer-cmp-legend" id="peerCmpLegend"></div><p class="peer-cmp-chart-note" id="peerCmpChartNote"></p><div class="peer-cmp-actions"><button type="button" class="button button-quiet" id="peerCmpExportCsv">Export CSV</button><button type="button" class="button button-quiet" id="peerCmpExportXlsx">Export Excel</button></div><div class="peer-cmp-save-row"><label class="peer-cmp-save-label">Save this peer group<input type="text" id="peerCmpGroupName" placeholder="Group name" autocomplete="off"></label><button type="button" class="button button-quiet" id="peerCmpSaveGroup">Save group</button></div><div class="peer-cmp-saved" id="peerCmpSavedGroups"></div></div></section>
+        <section class="profile-section" id="valuation"><div class="section-heading"><p class="eyebrow">VALUATION</p><h2>Intrinsic value</h2><p>Discounted cash flow from reported free cash flow, with editable assumptions. A model is not investment advice, and a high value is not a buy signal.</p></div><div class="data-panel"><div class="val-inputs"><label>Base growth <input type="number" id="valGrowth" min="-20" max="30" step="0.5"> %</label><label>Discount rate <input type="number" id="valDiscount" min="1" max="30" step="0.5"> %</label><label>Terminal growth <input type="number" id="valTerminal" min="0" max="10" step="0.5"> %</label><button class="button button-quiet" id="valReset">Reset assumptions</button></div><div class="insights-grid" id="valScenarios"></div><p class="val-note" id="valNote"></p><p class="val-note" id="valImplied"></p><p class="val-note" id="valComps"></p></div><div class="data-panel dcf-panel"><div class="dcf-head"><h3>Customizable DCF calculator</h3><span class="dcf-badge">Assumptions, not reported data</span></div><p class="dcf-banner">Every input below is an assumption. Where a reported figure exists the default starts from it and the label under the input says which figure; editing a value makes it your own assumption. An input marked not reported has no default and needs your own figure before the model can run. Five-year projection, then a terminal value.</p><div class="dcf-inputs"><div class="dcf-field" id="field-dcfGrowth"><label>Revenue growth <span class="dcf-input-wrap"><input type="number" id="dcfGrowth" min="-50" max="60" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfGrowth"></small></div><div class="dcf-field" id="field-dcfMargin"><label>Operating margin <span class="dcf-input-wrap"><input type="number" id="dcfMargin" min="-100" max="100" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfMargin"></small></div><div class="dcf-field" id="field-dcfTax"><label>Tax rate <span class="dcf-input-wrap"><input type="number" id="dcfTax" min="0" max="60" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfTax"></small></div><div class="dcf-field" id="field-dcfCapex"><label>Capital expenditure (% of revenue) <span class="dcf-input-wrap"><input type="number" id="dcfCapex" min="0" max="100" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfCapex"></small></div><div class="dcf-field" id="field-dcfDep"><label>Depreciation (% of revenue) <span class="dcf-input-wrap"><input type="number" id="dcfDep" min="0" max="100" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfDep"></small></div><div class="dcf-field" id="field-dcfWc"><label>Working capital (% of revenue) <span class="dcf-input-wrap"><input type="number" id="dcfWc" min="-100" max="200" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfWc"></small></div><div class="dcf-field" id="field-dcfWacc"><label>WACC (discount rate) <span class="dcf-input-wrap"><input type="number" id="dcfWacc" min="0.5" max="30" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfWacc"></small></div><div class="dcf-field" id="field-dcfTerminal"><label>Terminal growth <span class="dcf-input-wrap"><input type="number" id="dcfTerminal" min="-5" max="10" step="0.5"> %</span></label><small class="dcf-source" id="src-dcfTerminal"></small></div></div><div class="dcf-actions"><button class="button button-quiet" id="dcfReset">Reset to reported defaults</button></div><div id="dcfOutputs"></div><p class="val-note" id="dcfNote"></p><div class="dcf-sens-grid"><div class="dcf-sens" id="dcfSensWacc"></div><div class="dcf-sens" id="dcfSensGrowth"></div></div></div></section>
+        <section class="profile-section" id="histval"><div class="section-heading"><p class="eyebrow">HISTORICAL VALUATION</p><h2>Historical valuation</h2><p id="histValNote">Year-end P/E, P/S and P/B per fiscal year.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="histValTable"></table></div></div></section>
+        <section class="profile-section" id="valmultiples"><div class="section-heading"><p class="eyebrow">VALUATION MULTIPLES</p><h2>Valuation multiples</h2><p>Today's P/E, EV/EBITDA, price/FCF and price/sales against the company's own history, and against its closest peers.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="valPctTable"></table></div><p class="val-note" id="valPctMethod"></p></div><div class="data-panel"><div class="data-table-wrap"><table id="peerValTable"></table></div><p class="val-note" id="peerValNote"></p></div></section>
+        <section class="profile-section" id="quarterly"><div class="section-heading"><p class="eyebrow">LAST 12 QUARTERS</p><h2>Quarterly results</h2><p>Quarter-by-quarter operating performance.</p></div><div class="data-panel"><div class="compare-toolbar"><input class="stmt-search" type="search" data-table="quarterlyTable" placeholder="Filter metrics" aria-label="Filter quarterly results rows"><button type="button" class="button button-quiet stmt-collapse" data-table="quarterlyTable">Collapse</button></div><div class="data-table-wrap"><table id="quarterlyTable"></table></div></div></section>
+        <section class="profile-section" id="earnings"><div class="section-heading"><p class="eyebrow">EARNINGS HISTORY</p><h2>Earnings history</h2><p id="earningsNote">EPS is net income divided by shares, newest first.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="earningsHistoryTable"></table></div></div></section>
         <section class="profile-section" id="growth"><div class="section-heading"><p class="eyebrow">GROWTH</p><h2>Growth</h2><p>Latest reported quarter vs the same quarter a year ago and vs the prior quarter, plus compound growth over 10, 5 and 3 years and the trailing twelve months, from reported figures.</p></div><div class="insights-grid" id="growthGrid"></div></section>
-        <section class="profile-section" id="profit"><div class="section-heading"><p class="eyebrow" id="profitEyebrow">ANNUAL HISTORY</p><h2>Profit &amp; loss</h2><p id="profitSubtitle">Last ten reported financial years, in USD millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="profitPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button></div></div><div class="data-table-wrap"><table id="profitTable"></table></div></div></section>
-        <section class="profile-section" id="balance"><div class="section-heading"><p class="eyebrow" id="balanceEyebrow">ANNUAL HISTORY</p><h2>Balance sheet</h2><p id="balanceSubtitle">Last ten reported financial years, in USD millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="balancePeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button></div></div><div class="data-table-wrap"><table id="balanceTable"></table></div></div></section>
-        <section class="profile-section" id="cashflow"><div class="section-heading"><p class="eyebrow" id="cashflowEyebrow">ANNUAL HISTORY</p><h2>Cash flow</h2><p id="cashflowSubtitle">Last ten reported financial years, in USD millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="cashflowPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button></div></div><div class="data-table-wrap"><table id="cashflowTable"></table></div></div></section>
-        <section class="profile-section" id="earnings-quality"><div class="section-heading"><p class="eyebrow">EARNINGS QUALITY</p><h2>Earnings quality</h2><p>Whether reported profit is backed by cash. Cash conversion is operating cash flow divided by net income; the accruals ratio is (net income minus operating cash flow) divided by average assets. Lower accruals mean earnings are backed by cash.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="earningsTable"></table></div><p class="val-note" id="earningsNote"></p></div></section>
+        <section class="profile-section" id="profit"><div class="section-heading"><p class="eyebrow" id="profitEyebrow">ANNUAL HISTORY</p><h2>Profit &amp; loss</h2><p id="profitSubtitle">Last fifteen reported financial years, in millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="profitPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button><button data-period="ttm">TTM</button></div><input class="stmt-search" type="search" data-table="profitTable" placeholder="Filter metrics" aria-label="Filter profit and loss rows"><button type="button" class="button button-quiet stmt-collapse" data-table="profitTable">Collapse</button></div><div class="data-table-wrap"><table id="profitTable"></table></div></div></section>
+        <section class="profile-section" id="segments"><div class="section-heading"><p class="eyebrow">REVENUE SEGMENTS</p><h2>Revenue segments</h2><p>Revenue by segment is disclosed in the company's 10-K document, but the SEC's machine-readable company facts publish no segment breakdown for this company, so segments cannot be shown here. See the Documents section for the 10-K.</p></div></section>
+        <section class="profile-section" id="balance"><div class="section-heading"><p class="eyebrow" id="balanceEyebrow">ANNUAL HISTORY</p><h2>Balance sheet</h2><p id="balanceSubtitle">Last fifteen reported financial years, in millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="balancePeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button><button data-period="ttm">TTM</button></div><input class="stmt-search" type="search" data-table="balanceTable" placeholder="Filter metrics" aria-label="Filter balance sheet rows"><button type="button" class="button button-quiet stmt-collapse" data-table="balanceTable">Collapse</button></div><div class="data-table-wrap"><table id="balanceTable"></table></div></div></section>
+        <section class="profile-section" id="cashflow"><div class="section-heading"><p class="eyebrow" id="cashflowEyebrow">ANNUAL HISTORY</p><h2>Cash flow</h2><p id="cashflowSubtitle">Last fifteen reported financial years, in millions.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="cashflowPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button><button data-period="ttm">TTM</button></div><input class="stmt-search" type="search" data-table="cashflowTable" placeholder="Filter metrics" aria-label="Filter cash flow rows"><button type="button" class="button button-quiet stmt-collapse" data-table="cashflowTable">Collapse</button></div><div class="data-table-wrap"><table id="cashflowTable"></table></div></div></section>
+        <section class="profile-section" id="earnings-quality"><div class="section-heading"><p class="eyebrow">EARNINGS QUALITY</p><h2>Earnings quality</h2><p>Whether reported profit is backed by cash. Cash conversion is operating cash flow divided by net income; the accruals ratio is (net income minus operating cash flow) divided by average assets. Lower accruals mean earnings are backed by cash.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="earningsTable"></table></div><p class="val-note" id="earningsQualityNote"></p></div></section>
         <section class="profile-section" id="dividends"><div class="section-heading"><p class="eyebrow">CASH RETURNED</p><h2>Dividends</h2><p>Dividends paid each year and what share of profit and free cash flow they took. A year with a missing input leaves that cell blank rather than guessed.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="dividendsTable"></table></div><p class="val-note" id="dividendsNote"></p></div></section>
-        <section class="profile-section" id="ratios"><div class="section-heading"><p class="eyebrow" id="ratiosEyebrow">ANNUAL HISTORY</p><h2>Ratios</h2><p id="ratiosSubtitle">Efficiency, leverage, and returns across the last ten years.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="ratiosPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button></div></div><div class="data-table-wrap"><table id="ratiosTable"></table></div></div></section>
+        <section class="profile-section" id="ratios"><div class="section-heading"><p class="eyebrow" id="ratiosEyebrow">ANNUAL HISTORY</p><h2>Ratios</h2><p id="ratiosSubtitle">Efficiency, leverage, and returns across the last fifteen years.</p></div><div class="data-panel"><div class="compare-toolbar"><span>Period</span><div class="range-switch" id="ratiosPeriodSwitch"><button data-period="yearly" class="selected">Yearly</button><button data-period="half">Half-yearly</button><button data-period="quarter">Quarterly</button><button data-period="ttm">TTM</button></div><input class="stmt-search" type="search" data-table="ratiosTable" placeholder="Filter metrics" aria-label="Filter ratios rows"><button type="button" class="button button-quiet stmt-collapse" data-table="ratiosTable">Collapse</button></div><div class="data-table-wrap"><table id="ratiosTable"></table></div></div></section>
+        <section class="profile-section" id="working-capital"><div class="section-heading"><p class="eyebrow">WORKING CAPITAL</p><h2>Working capital trends</h2><p>How much cash day-to-day operations tie up, over the last five reported years. The cash conversion cycle counts the days from paying suppliers to collecting cash from customers; fewer days means cash comes back faster.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="workingCapitalTable"></table></div><p class="val-note" id="workingCapitalNote"></p></div></section>
         <section class="profile-section" id="risks"><div class="section-heading"><p class="eyebrow">RISKS</p><h2>Risk measures</h2><p>Leverage, interest cover and debt burden from the latest reported year. Each line states what the number means; a missing input leaves it blank rather than guessed.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="risksTable"></table></div><p class="val-note" id="risksNote"></p></div></section>
         <section class="profile-section" id="technicals"><div class="section-heading"><p class="eyebrow">TECHNICALS</p><h2>Technical indicators</h2><p>Momentum readings computed from the last year of daily closes. They describe price movement, not value, and are not recommendations.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="technicalsTable"></table></div><p class="val-note" id="technicalsNote"></p></div></section>
-        <section class="profile-section" id="shareholding"><div class="section-heading"><p class="eyebrow">OWNERSHIP</p><h2>Shareholding</h2><p id="shareholdingNote">Who holds the shares, from SEC Form 13F filings.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="shareholdingTable"></table></div></div><div class="holder-group" id="holderGroupInstitutions"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyInstitutions"><span>Institutions</span><span class="holder-group-pct" id="holderPctInstitutions">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyInstitutions"><div class="data-table-wrap"><table id="topInstitutionsTable"></table></div></div></div><div class="holder-group" id="holderGroupInsiders"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyInsiders"><span>Insiders</span><span class="holder-group-pct" id="holderPctInsiders">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyInsiders"><div class="data-table-wrap"><table id="topInsidersTable"></table></div></div></div><div class="holder-group" id="holderGroupPublic"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyPublic"><span>Public</span><span class="holder-group-pct" id="holderPctPublic">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyPublic"><p class="holder-group-note">Public is the aggregate remainder — shares not held by reporting institutions or insiders. No named public holders exist in any filing.</p></div></div></section>
+        <section class="profile-section" id="shareholding"><div class="section-heading"><p class="eyebrow">OWNERSHIP</p><h2>Shareholding</h2><p id="shareholdingNote">Who holds the shares, from SEC Form 13F filings.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="shareholdingTable"></table></div></div><div class="holder-group" id="holderGroupInstitutions"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyInstitutions"><span>Institutions</span><span class="holder-group-pct" id="holderPctInstitutions">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyInstitutions"><div class="data-table-wrap"><table id="topInstitutionsTable"></table></div></div></div><div class="holder-group" id="holderGroupInsiders"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyInsiders"><span>Insiders</span><span class="holder-group-pct" id="holderPctInsiders">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyInsiders"><div class="data-table-wrap"><table id="topInsidersTable"></table></div></div></div><div class="holder-group" id="holderGroupPublic"><button type="button" class="holder-group-head" aria-expanded="false" aria-controls="holderBodyPublic"><span>Public</span><span class="holder-group-pct" id="holderPctPublic">—</span><span class="holder-group-chevron">▾</span></button><div class="holder-group-body" id="holderBodyPublic"><p class="holder-group-note">Public is the aggregate remainder — shares not held by reporting institutions or insiders. No named public holders exist in any filing.</p></div></div><div class="data-panel ownership-panel"><div class="compare-toolbar"><span>Quarterly position changes (Form 13F)</span></div><div class="data-table-wrap"><table id="positionChangesTable"></table></div><p class="val-note" id="positionChangesNote"></p></div><div class="data-panel ownership-panel"><div class="compare-toolbar"><span>Institutional ownership trend (Form 13F)</span></div><div class="data-table-wrap"><table id="ownershipTrendTable"></table></div><p class="val-note" id="ownershipTrendNote"></p></div></section>
+        <section class="profile-section" id="insiders"><div class="section-heading"><p class="eyebrow">INSIDER TRANSACTIONS</p><h2>Insider transactions</h2><p id="insiderTxNote">Recent Form 4 transactions by company insiders.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="insiderTxTable"></table></div></div></section>
         <section class="profile-section" id="documents"><div class="section-heading"><p class="eyebrow">SEC FILINGS</p><h2>Documents</h2><p>Company filings on SEC EDGAR.</p></div><div class="data-panel"><div class="data-table-wrap"><table id="documentsTable"></table></div></div></section>
         <section class="profile-section" id="insights"><div class="section-heading"><p class="eyebrow">RESEARCH NOTES</p><h2>Insights</h2><p>Structured observations based on the company profile and financial trend.</p></div><div class="insights-grid" id="insightsGrid"></div></section>
+        <section class="profile-section" id="research"><div class="section-heading"><p class="eyebrow">RESEARCH ANSWERS</p><h2>Research answers, computed from reported data</h2><p>Deterministic answers computed from the stored reported financials. No AI model and no analyst estimates are involved: each answer cites the figures and periods it used, states any rule behind a judgement word, and says plainly when the stored data cannot answer. Nothing here is a recommendation.</p></div><div class="data-panel research-panel" id="researchPanel"></div></section>
       </div>
     </main>
 
-    <aside class="detail-drawer" id="detailDrawer" aria-hidden="true">
-      <button class="drawer-close icon-button" id="closeDrawer" aria-label="Close details"><i data-lucide="x"></i></button>
-      <p class="eyebrow">Company snapshot</p><div class="detail-company"><span class="company-icon detail-icon" id="detailInitial">A</span><div><h2 id="detailName">Apple Inc.</h2><p id="detailTicker">AAPL · Technology</p></div></div>
-      <div class="detail-price"><strong id="detailPrice">$221.27</strong><span class="positive" id="detailChange">+1.14%</span></div>
-      <div class="mini-chart"><svg viewBox="0 0 420 110" preserveAspectRatio="none"><path d="M0,84 C20,75 30,94 48,78 S75,70 92,76 S120,40 138,53 S165,64 182,42 S212,36 226,47 S251,28 267,39 S292,58 307,47 S335,30 351,36 S380,13 420,20" fill="none" stroke="currentColor" stroke-width="3" /></svg><span>1 year</span></div>
-      <div class="metric-grid"><div><span>Market cap</span><strong id="detailCap">$3.39T</strong></div><div><span>P/E ratio</span><strong id="detailPE">34.2</strong></div><div><span>ROE</span><strong id="detailROE">147.9%</strong></div><div><span>Revenue growth</span><strong id="detailGrowth">2.6%</strong></div></div>
-      <button class="button button-dark full" id="openProfileBtn">Open company profile <i data-lucide="arrow-up-right"></i></button>
-    </aside>
+    <nav class="mobile-nav" aria-label="Primary navigation">
+      <button type="button" data-view="home" class="active"><i data-lucide="home"></i><span>Home</span></button><button type="button" data-view="screener"><i data-lucide="layout-grid"></i><span>Screener</span></button><button type="button" data-view="watchlists"><i data-lucide="star"></i><span>Watchlists</span></button><button type="button" data-view="portfolio"><i data-lucide="briefcase"></i><span>Portfolio</span></button><button type="button" data-view="discover"><i data-lucide="compass"></i><span>Discover</span></button>
+    </nav>
     <div class="scrim" id="scrim"></div>
     <div class="popover" id="popover" hidden></div>
     <div class="toast" id="toast" hidden></div>
-    <script src="api-client.js?v=1"></script><script src="app.js?v=5"></script><script src="dcf.js"></script><script src="profile.js?v=16"></script>
+    <!-- Phase 12: defer keeps these off the render path (they still run
+         in order, after the document is parsed, before DOMContentLoaded).
+         dcf/peer-compare/research/profile load lazily on first profile
+         open — see PROFILE_SCRIPTS in app.js. -->
+    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=22" defer></script>
   </body>
 </html>

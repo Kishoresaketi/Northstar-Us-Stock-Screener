@@ -1,10 +1,16 @@
-// The screener list is the full S&P 500 + Nasdaq-100 universe (517
+// The screener list is the full listed US common-stock universe (5,530
 // companies), loaded from the pre-built search index — the same file the
 // search box uses. It is a static snapshot (names/sectors change rarely);
 // prices and fundamentals are fetched live per page, below.
 let stocks = [];
 let stocksLoaded = false;
 const PAGE_SIZE = 15;
+// The count in user-facing strings comes from the loaded universe, so it
+// can never go stale when the universe grows. Before the list loads, the
+// current full-universe size is the honest fallback.
+function universeCountLabel() {
+  return (stocks.length || 5530).toLocaleString('en-US');
+}
 let currentPage = 1;
 const tbody = document.querySelector('#stockRows');
 let activeSector = 'all';
@@ -12,19 +18,55 @@ let companyQuery = '';
 // --- Local persistence (Phase 2): everything saved here stays on this
 // device only; nothing is sent anywhere. Favorites, screens, alerts and
 // column choices all use these helpers.
-const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio' };
+const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', watchlists: 'northstar.v2.watchlists', fundAlerts: 'northstar.v1.fundAlerts', formulas: 'northstar.v1.formulas', columnOrder: 'northstar.v1.columnOrder', peerGroups: 'northstar.v1.peerGroups' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
 function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
-let favorites = new Set(lsGet(LS_KEYS.favorites, []));
+let favorites = new Set(wlCleanTickers(lsGet(LS_KEYS.favorites, [])));
 function saveFavorites() { lsSet(LS_KEYS.favorites, [...favorites]); }
+// Phase 9: named watchlists (watchlist.js holds the pure logic).
+// Stored state is validated/repaired on load; with no stored state
+// the old starred favorites migrate into the 'starred' list, which
+// always exists and mirrors the screener stars both ways.
+let watchlistState = normalizeWatchlists(lsGet(LS_KEYS.watchlists, null), [...favorites]);
+function loadWatchlists() {
+  watchlistState = normalizeWatchlists(lsGet(LS_KEYS.watchlists, null), [...favorites]);
+  return watchlistState;
+}
+function saveWatchlists() { lsSet(LS_KEYS.watchlists, watchlistState); }
+// Star toggled in the screener or on a profile: mirror it into the
+// starred list, keeping list order and dropping notes of unstarred
+// tickers.
+function syncStarredFromFavorites() {
+  const starred = watchlistState.lists.find(list => list.id === WL_STARRED_ID);
+  if (!starred) return;
+  starred.tickers = [
+    ...starred.tickers.filter(t => favorites.has(t)),
+    ...[...favorites].filter(t => !starred.tickers.includes(t)),
+  ];
+  for (const ticker of Object.keys(starred.notes)) {
+    if (!favorites.has(ticker)) delete starred.notes[ticker];
+  }
+  saveWatchlists();
+}
+// Starred list changed in the watchlists view (or by import): the
+// favorites set follows it exactly.
+function syncFavoritesFromStarred() {
+  const starred = watchlistState.lists.find(list => list.id === WL_STARRED_ID);
+  favorites = new Set(starred ? starred.tickers : []);
+  saveFavorites();
+}
 
 // Escape text before interpolating it into innerHTML. Company names,
 // tickers and sectors come from SEC-sourced JSON, not direct user input,
 // but escaping keeps a poisoned or odd name from breaking out of markup
 // or out of an attribute.
 function escapeHtml(value) {
+  // Missing/non-finite renders as a dash, never 'null'/'undefined'/'NaN'.
+  if (value == null || (typeof value === 'number' && !Number.isFinite(value))) return '—';
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// Phase 11: the one finite-number guard for financial display paths.
+function fin(value) { return (typeof value === 'number' && Number.isFinite(value)) ? value : null; }
 
 function sectorSlug(gics) {
   const map = {
@@ -40,29 +82,72 @@ function sectorSlug(gics) {
 
 // Numeric fundamentals for the whole universe, from the pre-built summary
 // (data/fundamentals-summary.json, rebuilt with the static data). Filtering
-// and sorting need numbers for all 517 rows, and the per-page live fetch
+// and sorting need numbers for all 5,530 rows, and the per-page live fetch
 // only covers 15 — so the summary is the source for filter/sort AND for the
 // displayed fundamentals. One snapshot, no mixing: live refresh updates
 // only price and daily change (market data), never the fundamental numbers.
 let summaryLoaded = false;
-let summaryAsOf = '';
+// The summary file's Last-Modified date. It is a FILE date, not a
+// filing date or a data-build timestamp, and every label says so.
+let summaryFileDate = '';
+// Newest per-entry generatedAt in the summary (the fundamentals
+// build stamp). Preferred over the file date: it is the data
+// vintage. Stored summaries without stamps fall back to the file
+// date, labelled as such.
+let summaryDataDate = '';
+function summaryVintageLabel() {
+  if (summaryDataDate) return `Summary data built ${summaryDataDate}`;
+  if (summaryFileDate) return `Summary file dated ${summaryFileDate} (file date, not a filing date)`;
+  return 'Summary date unknown';
+}
 async function loadSummary() {
   try {
-    const response = await fetch('data/fundamentals-summary.json', { cache: 'no-store' });
+    const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
     if (!response.ok) return;
     const lastModified = response.headers.get('last-modified');
-    if (lastModified) summaryAsOf = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    if (lastModified) summaryFileDate = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     const data = await response.json();
+    const stamps = Object.values(data)
+      .map(v => v && (v.generatedAt || v.asOf))
+      .filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
+    if (stamps.length) {
+      summaryDataDate = new Date(Math.max(...stamps) * 1000)
+        .toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    }
     let divYieldCount = 0;
     stocks.forEach(stock => {
-      const v = data[stock.ticker];
-      if (!v) return;
+      const raw = data[stock.ticker];
+      if (!raw) return;
+      // Non-finite stored values become unknown (null -> dash), never
+      // NaN arithmetic or a toFixed crash downstream.
+      const v = {};
+      for (const [key, value] of Object.entries(raw)) {
+        v[key] = (typeof value === 'number' && !Number.isFinite(value)) ? null : value;
+      }
       stock.capNum = v.cap ?? null; stock.peNum = v.pe ?? null;
       stock.roeNum = v.roe ?? null; stock.growthNum = v.growth ?? null;
       stock.priceNum = v.price ?? null; stock.changeNum = v.change ?? null;
       stock.divYieldNum = v.divYield ?? null;
       stock.roceNum = v.roce ?? null; stock.debtNum = v.debtEquity ?? null;
       stock.epsNum = v.epsTtm ?? null; stock.bvNum = v.bookValue ?? null;
+      // Phase 2 batch 2a metrics: valuation, margins, health, CAGRs.
+      stock.evNum = v.ev ?? null; stock.psNum = v.ps ?? null;
+      stock.pfcfNum = v.pfcf ?? null; stock.fcfYieldNum = v.fcfYield ?? null;
+      stock.pegNum = v.peg ?? null; stock.roaNum = v.roa ?? null;
+      stock.grossMarginNum = v.grossMargin ?? null; stock.opMarginNum = v.opMargin ?? null;
+      stock.netMarginNum = v.netMargin ?? null; stock.quickRatioNum = v.quickRatio ?? null;
+      stock.currentRatioNum = v.currentRatio ?? null; stock.interestCoverageNum = v.interestCoverage ?? null;
+      stock.revCagr3yNum = v.revCagr3y ?? null; stock.revCagr5yNum = v.revCagr5y ?? null;
+      stock.epsCagr3yNum = v.epsCagr3y ?? null; stock.epsCagr5yNum = v.epsCagr5y ?? null;
+      stock.fcfGrowthNum = v.fcfGrowth ?? null; stock.fcfTtmNum = v.fcfTtm ?? null; stock.netDebtNum = v.netDebt ?? null;
+      // Phase 4 financial-intelligence columns (Dec 2026).
+      stock.fcfMarginNum = v.fcfMargin ?? null; stock.roicNum = v.roic ?? null;
+      stock.cashConversionNum = v.cashConversion ?? null; stock.netDebtEbitdaNum = v.netDebtEbitda ?? null;
+      stock.evEbitdaNum = v.evEbitda ?? null; stock.sharesCagr3yNum = v.sharesCagr3y ?? null;
+      stock.sbcPctNum = v.sbcPctRevenue ?? null;
+      // Formula-only fields (batch 2j): trailing revenue and the share
+      // count, so "Revenue / Shares" works. Not filter columns.
+      stock.revenueTtmNum = v.revenueTtm ?? null; stock.sharesNum = v.shares ?? null;
       if (stock.divYieldNum != null) divYieldCount += 1;
       // Show the summary values at once; the live refresh corrects price/change.
       if (stock.cap === '—') stock.cap = fmtCap(v.cap);
@@ -71,26 +156,56 @@ async function loadSummary() {
       if (stock.growth === '—') stock.growth = v.growth != null ? `${v.growth >= 0 ? '+' : ''}${(v.growth * 100).toFixed(1)}%` : '—';
       if (stock.roce === '—') stock.roce = v.roce != null ? `${(v.roce * 100).toFixed(1)}%` : '—';
       if (stock.debt === '—') stock.debt = v.debtEquity != null ? v.debtEquity.toFixed(2) : '—';
+      if (stock.ev === '—') stock.ev = fmtCap(v.ev);
+      if (stock.ps === '—') stock.ps = v.ps != null ? v.ps.toFixed(1) : '—';
+      if (stock.pfcf === '—') stock.pfcf = v.pfcf != null ? v.pfcf.toFixed(1) : '—';
+      if (stock.fcfYield === '—') stock.fcfYield = v.fcfYield != null ? `${(v.fcfYield * 100).toFixed(1)}%` : '—';
+      if (stock.peg === '—') stock.peg = v.peg != null ? v.peg.toFixed(2) : '—';
+      if (stock.roa === '—') stock.roa = v.roa != null ? `${(v.roa * 100).toFixed(1)}%` : '—';
+      if (stock.grossMargin === '—') stock.grossMargin = v.grossMargin != null ? `${(v.grossMargin * 100).toFixed(1)}%` : '—';
+      if (stock.opMargin === '—') stock.opMargin = v.opMargin != null ? `${(v.opMargin * 100).toFixed(1)}%` : '—';
+      if (stock.netMargin === '—') stock.netMargin = v.netMargin != null ? `${(v.netMargin * 100).toFixed(1)}%` : '—';
+      if (stock.quickRatio === '—') stock.quickRatio = v.quickRatio != null ? v.quickRatio.toFixed(2) : '—';
+      if (stock.currentRatio === '—') stock.currentRatio = v.currentRatio != null ? v.currentRatio.toFixed(2) : '—';
+      if (stock.interestCoverage === '—') stock.interestCoverage = v.interestCoverage != null ? v.interestCoverage.toFixed(1) : '—';
+      const pctSigned = x => x != null ? `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%` : '—';
+      if (stock.revCagr3y === '—') stock.revCagr3y = pctSigned(v.revCagr3y);
+      if (stock.revCagr5y === '—') stock.revCagr5y = pctSigned(v.revCagr5y);
+      if (stock.epsCagr3y === '—') stock.epsCagr3y = pctSigned(v.epsCagr3y);
+      if (stock.epsCagr5y === '—') stock.epsCagr5y = pctSigned(v.epsCagr5y);
+      if (stock.fcfGrowth === '—') stock.fcfGrowth = pctSigned(v.fcfGrowth);
+      if (stock.fcfTtm === '—') stock.fcfTtm = fmtCap(v.fcfTtm);
+      if (stock.netDebt === '—') stock.netDebt = fmtCap(v.netDebt);
+      if (stock.fcfMargin === '—') stock.fcfMargin = v.fcfMargin != null ? `${(v.fcfMargin * 100).toFixed(1)}%` : '—';
+      if (stock.roic === '—') stock.roic = v.roic != null ? `${(v.roic * 100).toFixed(1)}%` : '—';
+      if (stock.cashConversion === '—') stock.cashConversion = v.cashConversion != null ? `${v.cashConversion.toFixed(2)}x` : '—';
+      if (stock.netDebtEbitda === '—') stock.netDebtEbitda = v.netDebtEbitda != null ? `${v.netDebtEbitda.toFixed(1)}x` : '—';
+      if (stock.evEbitda === '—') stock.evEbitda = v.evEbitda != null ? `${v.evEbitda.toFixed(1)}x` : '—';
+      if (stock.sharesCagr3y === '—') stock.sharesCagr3y = pctSigned(v.sharesCagr3y);
+      if (stock.sbcPct === '—') stock.sbcPct = v.sbcPctRevenue != null ? `${(v.sbcPctRevenue * 100).toFixed(1)}%` : '—';
       if (stock.price === '—' && v.price != null) stock.price = `$${Number(v.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
     });
     summaryLoaded = true;
+    computeFormulaValues();
+    renderFormulaList();
     // Five-factor scores (Phase 6): computed from this summary snapshot,
     // sector-relative, with confidence shown in the Score column.
     computeScores(stocks, scoreWeights);
     const scoreSelect = document.querySelector('#score');
     if (scoreSelect && stocks.some(s => s.scoreNum != null)) scoreSelect.disabled = false;
-    // Coverage (Phase 5): show, per field, how many of the 517 have a
+    // Coverage (Phase 5): show, per field, how many of the 5,530 have a
     // value, so a filter's reach is visible before it is used.
     const coverage = computeCoverage(stocks);
     const total = stocks.length;
     const cov = (field) => `${coverage[field] ?? 0} of ${total}`;
     const fundCov = document.querySelector('#fundamentalsCoverage');
-    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · ROE ${cov('roeNum')} · revenue growth ${cov('growthNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')}. Companies missing a value are excluded by that filter, never guessed.`;
+    if (fundCov) fundCov.textContent = `Coverage: market cap ${cov('capNum')} · P/E ${cov('peNum')} · PEG ${cov('pegNum')} · P/S ${cov('psNum')} · P/FCF ${cov('pfcfNum')} · FCF yield ${cov('fcfYieldNum')} · ROE ${cov('roeNum')} · ROA ${cov('roaNum')} · revenue growth ${cov('growthNum')} · revenue CAGR 3Y ${cov('revCagr3yNum')} · EPS CAGR 3Y ${cov('epsCagr3yNum')} · ROCE ${cov('roceNum')} · debt/equity ${cov('debtNum')} · gross margin ${cov('grossMarginNum')} · operating margin ${cov('opMarginNum')} · net margin ${cov('netMarginNum')} · quick ratio ${cov('quickRatioNum')} · current ratio ${cov('currentRatioNum')} · interest coverage ${cov('interestCoverageNum')} · FCF margin ${cov('fcfMarginNum')} · ROIC ${cov('roicNum')} · cash conversion ${cov('cashConversionNum')} · net debt/EBITDA ${cov('netDebtEbitdaNum')} · EV/EBITDA ${cov('evEbitdaNum')} · share dilution 3Y ${cov('sharesCagr3yNum')} · SBC / revenue ${cov('sbcPctNum')}. Companies missing a value are excluded by that filter, never guessed.`;
     const coverageNote = document.querySelector('#coverageNote');
-    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, ROE ${cov('roeNum')}, revenue growth ${cov('growthNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E, PEG and EV/EBITDA (no analyst estimates or enterprise-value data in the pipeline), RSI and moving averages (not computed as screener filters; RSI and MACD are shown on company profiles), dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
+    if (coverageNote) coverageNote.textContent = `What this screener can filter on today: market cap ${cov('capNum')}, P/E ${cov('peNum')}, PEG ${cov('pegNum')}, P/S ${cov('psNum')}, P/FCF ${cov('pfcfNum')}, FCF yield ${cov('fcfYieldNum')}, ROE ${cov('roeNum')}, ROA ${cov('roaNum')}, revenue growth ${cov('growthNum')}, revenue and EPS CAGRs ${cov('revCagr3yNum')}, ROCE ${cov('roceNum')}, debt/equity ${cov('debtNum')}, gross, operating and net margins ${cov('grossMarginNum')}, quick and current ratios ${cov('quickRatioNum')}, interest coverage ${cov('interestCoverageNum')}, dividend yield ${cov('divYieldNum')}, today's price move ${cov('changeNum')}, FCF margin ${cov('fcfMarginNum')}, ROIC ${cov('roicNum')}, cash conversion ${cov('cashConversionNum')}, net debt/EBITDA ${cov('netDebtEbitdaNum')}, EV/EBITDA ${cov('evEbitdaNum')}, share dilution 3Y ${cov('sharesCagr3yNum')}, SBC / revenue ${cov('sbcPctNum')}, institutional and insider ownership from 13F filings (Q2 2026). Not available yet, so there is no filter for them: forward P/E (no analyst estimates), short interest, dividend growth (needs multi-year payout history) and ownership change (needs a second 13F quarter; Q3 2026 arrives with the next rebuild).`;
     // ROCE / debt filters: only usable once the summary carries the data.
-    for (const [id, field, label] of [['#roce', 'roceNum', 'Return on capital'], ['#debt', 'debtNum', 'Debt / equity']]) {
+    // Same rule for every batch-2b filter: disabled until its field has coverage.
+    for (const [id, field] of [['#roce', 'roceNum'], ['#debt', 'debtNum'], ['#peg', 'pegNum'], ['#ps', 'psNum'], ['#pfcf', 'pfcfNum'], ['#fcfYield', 'fcfYieldNum'], ['#roa', 'roaNum'], ['#grossMargin', 'grossMarginNum'], ['#opMargin', 'opMarginNum'], ['#netMargin', 'netMarginNum'], ['#quickRatio', 'quickRatioNum'], ['#currentRatio', 'currentRatioNum'], ['#interestCoverage', 'interestCoverageNum'], ['#revCagr3y', 'revCagr3yNum'], ['#revCagr5y', 'revCagr5yNum'], ['#epsCagr3y', 'epsCagr3yNum'], ['#epsCagr5y', 'epsCagr5yNum'], ['#fcfGrowth', 'fcfGrowthNum']]) {
       const select = document.querySelector(id);
       if (select && coverage[field] > 0) select.disabled = false;
     }
@@ -104,9 +219,20 @@ async function loadSummary() {
       divNote.textContent = 'Dividend yield is not in this data build yet. The screener data builder now records it, so the filter turns on automatically once a rebuild includes it.';
     }
     const state = document.querySelector('#dataState');
-    if (state) state.textContent = `Fundamentals from latest SEC filings (TTM)${summaryAsOf ? ` · Summary ${summaryAsOf}` : ''} · Prices delayed · Yahoo Finance`;
+    if (state) state.textContent = `Fundamentals from SEC filings (TTM, per-company reporting periods vary)${summaryFileDate ? ` · Summary file dated ${summaryFileDate} (file date, not a filing date)` : ''} · Prices delayed · Yahoo Finance`;
     renderBreadth();
     renderRows();
+    // Phase 9: fundamental alerts check the stored summary snapshot
+    // as soon as it lands; a visible watchlist/portfolio re-renders
+    // so its numbers stop being dashes.
+    evaluateFundamentalAlertsNow();
+    if (!document.querySelector('#watchlistsView').hidden) renderWatchlist(false);
+    if (!document.querySelector('#portfolioView').hidden) renderPortfolio();
+    // Load ownership eagerly once the summary is in (batch 2j): the
+    // note promises "Loading ownership data…" but loadOwnership only
+    // ran when an ownership filter changed or a saved screen applied
+    // one, so on a plain profile visit it never started.
+    loadOwnership();
   } catch (error) {
     /* without the summary, filters/sort use only the loaded page's values */
   }
@@ -116,7 +242,10 @@ async function loadSummary() {
 const DEFAULT_SORT = 'cap-desc';
 let sortKey = 'cap';
 let sortDir = 'desc';
-const SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum' };
+const BASE_SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'growthNum', price: 'priceNum', change: 'changeNum', roce: 'roceNum', debt: 'debtNum', score: 'scoreNum', ev: 'evNum', ps: 'psNum', pfcf: 'pfcfNum', fcfYield: 'fcfYieldNum', peg: 'pegNum', roa: 'roaNum', grossMargin: 'grossMarginNum', opMargin: 'opMarginNum', netMargin: 'netMarginNum', quickRatio: 'quickRatioNum', currentRatio: 'currentRatioNum', interestCoverage: 'interestCoverageNum', revCagr3y: 'revCagr3yNum', revCagr5y: 'revCagr5yNum', epsCagr3y: 'epsCagr3yNum', epsCagr5y: 'epsCagr5yNum', fcfGrowth: 'fcfGrowthNum', fcfTtm: 'fcfTtmNum', netDebt: 'netDebtNum', fcfMargin: 'fcfMarginNum', roic: 'roicNum', cashConversion: 'cashConversionNum', netDebtEbitda: 'netDebtEbitdaNum', evEbitda: 'evEbitdaNum', sharesCagr3y: 'sharesCagr3yNum', sbcPct: 'sbcPctNum' };
+// Custom formulas add sort keys of the form 'formula:<id>'; SORT_NUM is
+// rebuilt with them by refreshFormulas() (batch 2d).
+let SORT_NUM = { ...BASE_SORT_NUM };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -134,13 +263,30 @@ function activeFilters() {
     roce: document.querySelector('#roce').value,
     debt: document.querySelector('#debt').value,
     score: document.querySelector('#score').value,
+    peg: document.querySelector('#peg').value,
+    ps: document.querySelector('#ps').value,
+    pfcf: document.querySelector('#pfcf').value,
+    fcfYield: document.querySelector('#fcfYield').value,
+    roa: document.querySelector('#roa').value,
+    grossMargin: document.querySelector('#grossMargin').value,
+    opMargin: document.querySelector('#opMargin').value,
+    netMargin: document.querySelector('#netMargin').value,
+    quickRatio: document.querySelector('#quickRatio').value,
+    currentRatio: document.querySelector('#currentRatio').value,
+    interestCoverage: document.querySelector('#interestCoverage').value,
+    revCagr3y: document.querySelector('#revCagr3y').value,
+    revCagr5y: document.querySelector('#revCagr5y').value,
+    epsCagr3y: document.querySelector('#epsCagr3y').value,
+    epsCagr5y: document.querySelector('#epsCagr5y').value,
+    fcfGrowth: document.querySelector('#fcfGrowth').value,
+    advanced: advancedRoot,
   };
 }
 
 // --- Data coverage and missing-data indicators (Phase 5) ---
 // Coverage is honest: a field with no value in the summary is counted,
 // never estimated, and its filter stays off until a rebuild carries it.
-// Phase 9: market breadth — how many of the 517 moved up, down or flat
+// Phase 9: market breadth — how many of the 5,530 moved up, down or flat
 // today, from the summary snapshot's daily change. Pure: no DOM.
 function marketBreadth(stocks) {
   let up = 0, down = 0, flat = 0, missing = 0;
@@ -162,12 +308,20 @@ function renderBreadth() {
   const counted = b.up + b.down + b.flat;
   const pct = n => counted ? (n / counted * 100).toFixed(1) : 0;
   el.innerHTML = `<span class="breadth-label">Breadth today</span>`
-    + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up" style="width:${pct(b.up)}%"></i><i class="breadth-flat" style="width:${pct(b.flat)}%"></i><i class="breadth-down" style="width:${pct(b.down)}%"></i></span>`
+    + `<span class="breadth-bar" aria-hidden="true"><i class="breadth-up"></i><i class="breadth-flat"></i><i class="breadth-down"></i></span>`
     + `<span><b class="positive">${b.up} advancing</b> · <b class="negative">${b.down} declining</b> · ${b.flat} unchanged</span>`
-    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}Snapshot ${summaryAsOf || 'today'} · ${b.total} companies</span>`;
+    + `<span class="breadth-asof">${b.missing ? `${b.missing} without a price · ` : ''}${escapeHtml(summaryVintageLabel())} · ${b.total} companies</span>`;
+  // Widths via CSSOM, not generated inline style attributes (Phase 11):
+  // the CSP needs no 'unsafe-inline' for styles.
+  const bar = el.querySelector('.breadth-bar');
+  if (bar) {
+    bar.children[0].style.width = `${pct(b.up)}%`;
+    bar.children[1].style.width = `${pct(b.flat)}%`;
+    bar.children[2].style.width = `${pct(b.down)}%`;
+  }
 }
 function computeCoverage(stocks) {
-  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum'];
+  const fields = ['capNum', 'peNum', 'roeNum', 'growthNum', 'priceNum', 'changeNum', 'divYieldNum', 'instPct', 'insiderPct', 'roceNum', 'debtNum', 'evNum', 'psNum', 'pfcfNum', 'fcfYieldNum', 'pegNum', 'roaNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'quickRatioNum', 'currentRatioNum', 'interestCoverageNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfTtmNum', 'netDebtNum', 'fcfMarginNum', 'roicNum', 'cashConversionNum', 'netDebtEbitdaNum', 'evEbitdaNum', 'sharesCagr3yNum', 'sbcPctNum'];
   const out = {};
   for (const field of fields) out[field] = stocks.reduce((n, s) => n + (s[field] != null ? 1 : 0), 0);
   return out;
@@ -184,6 +338,22 @@ const MISSING_GROUPS = [
   { key: 'insiderOwn', field: 'insiderPct', active: f => f.insiderOwn !== 'any', reset: { insiderOwn: 'any' }, needsOwnership: true },
   { key: 'roce', field: 'roceNum', active: f => f.roce !== 'any', reset: { roce: 'any' } },
   { key: 'debt', field: 'debtNum', active: f => f.debt !== 'any', reset: { debt: 'any' } },
+  { key: 'peg', field: 'pegNum', active: f => f.peg !== 'any', reset: { peg: 'any' } },
+  { key: 'ps', field: 'psNum', active: f => f.ps !== 'any', reset: { ps: 'any' } },
+  { key: 'pfcf', field: 'pfcfNum', active: f => f.pfcf !== 'any', reset: { pfcf: 'any' } },
+  { key: 'fcfYield', field: 'fcfYieldNum', active: f => f.fcfYield !== 'any', reset: { fcfYield: 'any' } },
+  { key: 'roa', field: 'roaNum', active: f => f.roa !== 'any', reset: { roa: 'any' } },
+  { key: 'grossMargin', field: 'grossMarginNum', active: f => f.grossMargin !== 'any', reset: { grossMargin: 'any' } },
+  { key: 'opMargin', field: 'opMarginNum', active: f => f.opMargin !== 'any', reset: { opMargin: 'any' } },
+  { key: 'netMargin', field: 'netMarginNum', active: f => f.netMargin !== 'any', reset: { netMargin: 'any' } },
+  { key: 'quickRatio', field: 'quickRatioNum', active: f => f.quickRatio !== 'any', reset: { quickRatio: 'any' } },
+  { key: 'currentRatio', field: 'currentRatioNum', active: f => f.currentRatio !== 'any', reset: { currentRatio: 'any' } },
+  { key: 'interestCoverage', field: 'interestCoverageNum', active: f => f.interestCoverage !== 'any', reset: { interestCoverage: 'any' } },
+  { key: 'revCagr3y', field: 'revCagr3yNum', active: f => f.revCagr3y !== 'any', reset: { revCagr3y: 'any' } },
+  { key: 'revCagr5y', field: 'revCagr5yNum', active: f => f.revCagr5y !== 'any', reset: { revCagr5y: 'any' } },
+  { key: 'epsCagr3y', field: 'epsCagr3yNum', active: f => f.epsCagr3y !== 'any', reset: { epsCagr3y: 'any' } },
+  { key: 'epsCagr5y', field: 'epsCagr5yNum', active: f => f.epsCagr5y !== 'any', reset: { epsCagr5y: 'any' } },
+  { key: 'fcfGrowth', field: 'fcfGrowthNum', active: f => f.fcfGrowth !== 'any', reset: { fcfGrowth: 'any' } },
 ];
 
 function missingFilterCounts(stocks, filters) {
@@ -242,6 +412,22 @@ function percentileRank(values, value) {
   }
   return ((below + equal / 2) / values.length) * 100;
 }
+// Same rank as percentileRank, for a list sorted ascending (Phase 12):
+// binary search for the below/equal bounds instead of a full scan.
+// computeScores ranks every stock against its sector list, so the scan
+// was quadratic — 248 ms at 5,530 rows. Ties keep the exact
+// (below + equal / 2) / length semantics.
+function percentileRankSorted(sortedValues, value) {
+  if (!sortedValues.length || value == null || !Number.isFinite(value)) return null;
+  let lo = 0;
+  let hi = sortedValues.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sortedValues[mid] < value) lo = mid + 1; else hi = mid; }
+  const below = lo;
+  hi = sortedValues.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sortedValues[mid] <= value) lo = mid + 1; else hi = mid; }
+  const equal = lo - below;
+  return ((below + equal / 2) / sortedValues.length) * 100;
+}
 
 function normalizeWeights(raw) {
   const out = {};
@@ -256,49 +442,63 @@ let scoreWeights = normalizeWeights(lsGet(LS_KEYS.scoreWeights, null));
 function computeScores(stocks, weights) {
   const w = normalizeWeights(weights);
   const totalWeight = Object.values(w).reduce((a, b) => a + b, 0);
-  // Value lists per input, universe-wide and per sector, built once.
-  const inputLists = {};
-  for (const inputs of Object.values(SCORE_INPUTS)) {
-    for (const input of inputs) {
-      const entry = { universe: [], sectors: {} };
+  // Value lists per input, per sector, built once and sorted once so
+  // each rank below is a binary search (Phase 12: the old full scan
+  // per stock was quadratic, 248 ms at 5,530 rows). The universe list
+  // is only built when some sector is too small to rank within —
+  // at full-universe scale every sector clears the bar, so building
+  // and sorting it was pure waste. The plan is flattened once so the
+  // per-stock loop does no Object.entries or key lookups.
+  let totalInputs = 0;
+  const plan = Object.entries(SCORE_INPUTS).map(([factor, inputs]) => ({
+    factor,
+    weight: w[factor] || 0,
+    inputs: inputs.map(input => {
+      totalInputs++;
+      const sectors = {};
       for (const stock of stocks) {
         const v = input.get(stock);
         if (v == null || !Number.isFinite(v)) continue;
-        entry.universe.push(v);
         const sec = stock.sector || 'all';
-        (entry.sectors[sec] = entry.sectors[sec] || []).push(v);
+        (sectors[sec] = sectors[sec] || []).push(v);
       }
-      inputLists[input.key] = entry;
-    }
-  }
+      let universe = null;
+      for (const list of Object.values(sectors)) {
+        list.sort((a, b) => a - b);
+        if (list.length < 5 && !universe) universe = [];
+      }
+      if (universe) {
+        for (const list of Object.values(sectors)) universe.push(...list);
+        universe.sort((a, b) => a - b);
+      }
+      return { get: input.get, dir: input.dir, sectors, universe };
+    }),
+  }));
   for (const stock of stocks) {
     const factorScores = {};
-    let totalInputs = 0;
     let presentInputs = 0;
-    for (const [factor, inputs] of Object.entries(SCORE_INPUTS)) {
+    let weighted = 0;
+    let weightSum = 0;
+    for (const { factor, weight, inputs } of plan) {
       let sum = 0;
       let n = 0;
       for (const input of inputs) {
-        totalInputs++;
         const value = input.get(stock);
         if (value == null || !Number.isFinite(value)) continue;
-        const entry = inputLists[input.key];
-        const sectorList = entry.sectors[stock.sector || 'all'] || [];
-        const list = sectorList.length >= 5 ? sectorList : entry.universe;
-        const rank = percentileRank(list, value);
+        const sectorList = input.sectors[stock.sector || 'all'] || [];
+        const list = sectorList.length >= 5 ? sectorList : input.universe;
+        const rank = percentileRankSorted(list, value);
         if (rank == null) continue;
         sum += input.dir === 'low' ? 100 - rank : rank;
         n++;
         presentInputs++;
       }
-      factorScores[factor] = n ? sum / n : null;
-    }
-    let weighted = 0;
-    let weightSum = 0;
-    for (const [factor, score] of Object.entries(factorScores)) {
-      if (score == null) continue;
-      weighted += score * (w[factor] || 0);
-      weightSum += w[factor] || 0;
+      const score = n ? sum / n : null;
+      factorScores[factor] = score;
+      if (score != null) {
+        weighted += score * weight;
+        weightSum += weight;
+      }
     }
     stock.factorScores = factorScores;
     stock.scoreNum = weightSum > 0 ? weighted / weightSum : null;
@@ -308,7 +508,6 @@ function computeScores(stocks, weights) {
   }
   return stocks;
 }
-
 function scoreBreakdown(stock) {
   if (!stock.factorScores) return '';
   const parts = Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => {
@@ -322,6 +521,7 @@ function passesFilters(stock, filters) {
   // A row missing the value a filter needs is excluded, never guessed.
   if (filters.cap === 'large' && !(stock.capNum != null && stock.capNum >= 10e9)) return false;
   if (filters.cap === 'mid' && !(stock.capNum != null && stock.capNum >= 2e9 && stock.capNum < 10e9)) return false;
+  if (filters.cap === 'small' && !(stock.capNum != null && stock.capNum < 2e9)) return false;
   if (filters.roe === '15' && !(stock.roeNum != null && stock.roeNum > 0.15)) return false;
   if (filters.roe === '25' && !(stock.roeNum != null && stock.roeNum > 0.25)) return false;
   if (filters.growth === '10' && !(stock.growthNum != null && stock.growthNum > 0.10)) return false;
@@ -342,6 +542,45 @@ function passesFilters(stock, filters) {
   if (filters.score === '70' && !(stock.scoreNum != null && stock.scoreNum >= 70)) return false;
   if (filters.score === '80' && !(stock.scoreNum != null && stock.scoreNum >= 80)) return false;
   if (filters.score === '90' && !(stock.scoreNum != null && stock.scoreNum >= 90)) return false;
+  // Phase 2 batch 2b: valuation, profitability, health and growth filters.
+  // Same rule as every other filter: a missing value excludes, never guesses.
+  if (filters.peg === '1' && !(stock.pegNum != null && stock.pegNum < 1)) return false;
+  if (filters.peg === '2' && !(stock.pegNum != null && stock.pegNum < 2)) return false;
+  if (filters.peg === '5' && !(stock.pegNum != null && stock.pegNum < 5)) return false;
+  if (filters.peg === '10' && !(stock.pegNum != null && stock.pegNum < 10)) return false;
+  if (filters.peg === '20' && !(stock.pegNum != null && stock.pegNum < 20)) return false;
+  if (filters.ps === '2' && !(stock.psNum != null && stock.psNum < 2)) return false;
+  if (filters.ps === '5' && !(stock.psNum != null && stock.psNum < 5)) return false;
+  if (filters.pfcf === '15' && !(stock.pfcfNum != null && stock.pfcfNum < 15)) return false;
+  if (filters.pfcf === '25' && !(stock.pfcfNum != null && stock.pfcfNum < 25)) return false;
+  if (filters.fcfYield === '3' && !(stock.fcfYieldNum != null && stock.fcfYieldNum > 0.03)) return false;
+  if (filters.fcfYield === '5' && !(stock.fcfYieldNum != null && stock.fcfYieldNum > 0.05)) return false;
+  if (filters.roa === '10' && !(stock.roaNum != null && stock.roaNum > 0.10)) return false;
+  if (filters.roa === '15' && !(stock.roaNum != null && stock.roaNum > 0.15)) return false;
+  if (filters.grossMargin === '40' && !(stock.grossMarginNum != null && stock.grossMarginNum > 0.40)) return false;
+  if (filters.grossMargin === '60' && !(stock.grossMarginNum != null && stock.grossMarginNum > 0.60)) return false;
+  if (filters.opMargin === '15' && !(stock.opMarginNum != null && stock.opMarginNum > 0.15)) return false;
+  if (filters.opMargin === '25' && !(stock.opMarginNum != null && stock.opMarginNum > 0.25)) return false;
+  if (filters.netMargin === '10' && !(stock.netMarginNum != null && stock.netMarginNum > 0.10)) return false;
+  if (filters.netMargin === '20' && !(stock.netMarginNum != null && stock.netMarginNum > 0.20)) return false;
+  if (filters.quickRatio === '1' && !(stock.quickRatioNum != null && stock.quickRatioNum > 1)) return false;
+  if (filters.quickRatio === '1.5' && !(stock.quickRatioNum != null && stock.quickRatioNum > 1.5)) return false;
+  if (filters.currentRatio === '1.5' && !(stock.currentRatioNum != null && stock.currentRatioNum > 1.5)) return false;
+  if (filters.currentRatio === '2' && !(stock.currentRatioNum != null && stock.currentRatioNum > 2)) return false;
+  if (filters.interestCoverage === '3' && !(stock.interestCoverageNum != null && stock.interestCoverageNum > 3)) return false;
+  if (filters.interestCoverage === '5' && !(stock.interestCoverageNum != null && stock.interestCoverageNum > 5)) return false;
+  if (filters.revCagr3y === '10' && !(stock.revCagr3yNum != null && stock.revCagr3yNum > 0.10)) return false;
+  if (filters.revCagr3y === '20' && !(stock.revCagr3yNum != null && stock.revCagr3yNum > 0.20)) return false;
+  if (filters.revCagr5y === '10' && !(stock.revCagr5yNum != null && stock.revCagr5yNum > 0.10)) return false;
+  if (filters.revCagr5y === '15' && !(stock.revCagr5yNum != null && stock.revCagr5yNum > 0.15)) return false;
+  if (filters.epsCagr3y === '10' && !(stock.epsCagr3yNum != null && stock.epsCagr3yNum > 0.10)) return false;
+  if (filters.epsCagr3y === '20' && !(stock.epsCagr3yNum != null && stock.epsCagr3yNum > 0.20)) return false;
+  if (filters.epsCagr5y === '10' && !(stock.epsCagr5yNum != null && stock.epsCagr5yNum > 0.10)) return false;
+  if (filters.epsCagr5y === '15' && !(stock.epsCagr5yNum != null && stock.epsCagr5yNum > 0.15)) return false;
+  if (filters.fcfGrowth === '10' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.10)) return false;
+  if (filters.fcfGrowth === '20' && !(stock.fcfGrowthNum != null && stock.fcfGrowthNum > 0.20)) return false;
+  // Advanced rules AND with the dropdown filters above.
+  if (filters.advanced && !evalFilterGroup(stock, filters.advanced)) return false;
   if (ownershipLoaded) {
     if (filters.instOwn === '50' && !(stock.instPct != null && stock.instPct >= 0.5)) return false;
     if (filters.instOwn === '70' && !(stock.instPct != null && stock.instPct >= 0.7)) return false;
@@ -381,6 +620,7 @@ function renderPills(filters) {
   const pills = [];
   if (filters.cap === 'large') pills.push(['cap', 'Market cap: Large']);
   if (filters.cap === 'mid') pills.push(['cap', 'Market cap: Mid']);
+  if (filters.cap === 'small') pills.push(['cap', 'Market cap: Small']);
   if (filters.roe === '15') pills.push(['roe', 'ROE: > 15%']);
   if (filters.roe === '25') pills.push(['roe', 'ROE: > 25%']);
   if (filters.growth === '10') pills.push(['growth', 'Revenue growth: > 10%']);
@@ -406,6 +646,43 @@ function renderPills(filters) {
   if (filters.score === '70') pills.push(['score', 'Score: 70+']);
   if (filters.score === '80') pills.push(['score', 'Score: 80+']);
   if (filters.score === '90') pills.push(['score', 'Score: 90+']);
+  if (filters.peg === '1') pills.push(['peg', 'PEG: < 1']);
+  if (filters.peg === '2') pills.push(['peg', 'PEG: < 2']);
+  if (filters.peg === '5') pills.push(['peg', 'PEG: < 5']);
+  if (filters.peg === '10') pills.push(['peg', 'PEG: < 10']);
+  if (filters.peg === '20') pills.push(['peg', 'PEG: < 20']);
+  if (filters.ps === '2') pills.push(['ps', 'P/S: < 2']);
+  if (filters.ps === '5') pills.push(['ps', 'P/S: < 5']);
+  if (filters.pfcf === '15') pills.push(['pfcf', 'P/FCF: < 15']);
+  if (filters.pfcf === '25') pills.push(['pfcf', 'P/FCF: < 25']);
+  if (filters.fcfYield === '3') pills.push(['fcfYield', 'FCF yield: > 3%']);
+  if (filters.fcfYield === '5') pills.push(['fcfYield', 'FCF yield: > 5%']);
+  if (filters.roa === '10') pills.push(['roa', 'ROA: > 10%']);
+  if (filters.roa === '15') pills.push(['roa', 'ROA: > 15%']);
+  if (filters.grossMargin === '40') pills.push(['grossMargin', 'Gross margin: > 40%']);
+  if (filters.grossMargin === '60') pills.push(['grossMargin', 'Gross margin: > 60%']);
+  if (filters.opMargin === '15') pills.push(['opMargin', 'Operating margin: > 15%']);
+  if (filters.opMargin === '25') pills.push(['opMargin', 'Operating margin: > 25%']);
+  if (filters.netMargin === '10') pills.push(['netMargin', 'Net margin: > 10%']);
+  if (filters.netMargin === '20') pills.push(['netMargin', 'Net margin: > 20%']);
+  if (filters.quickRatio === '1') pills.push(['quickRatio', 'Quick ratio: > 1']);
+  if (filters.quickRatio === '1.5') pills.push(['quickRatio', 'Quick ratio: > 1.5']);
+  if (filters.currentRatio === '1.5') pills.push(['currentRatio', 'Current ratio: > 1.5']);
+  if (filters.currentRatio === '2') pills.push(['currentRatio', 'Current ratio: > 2']);
+  if (filters.interestCoverage === '3') pills.push(['interestCoverage', 'Interest coverage: > 3x']);
+  if (filters.interestCoverage === '5') pills.push(['interestCoverage', 'Interest coverage: > 5x']);
+  if (filters.revCagr3y === '10') pills.push(['revCagr3y', 'Revenue CAGR 3Y: > 10%']);
+  if (filters.revCagr3y === '20') pills.push(['revCagr3y', 'Revenue CAGR 3Y: > 20%']);
+  if (filters.revCagr5y === '10') pills.push(['revCagr5y', 'Revenue CAGR 5Y: > 10%']);
+  if (filters.revCagr5y === '15') pills.push(['revCagr5y', 'Revenue CAGR 5Y: > 15%']);
+  if (filters.epsCagr3y === '10') pills.push(['epsCagr3y', 'EPS CAGR 3Y: > 10%']);
+  if (filters.epsCagr3y === '20') pills.push(['epsCagr3y', 'EPS CAGR 3Y: > 20%']);
+  if (filters.epsCagr5y === '10') pills.push(['epsCagr5y', 'EPS CAGR 5Y: > 10%']);
+  if (filters.epsCagr5y === '15') pills.push(['epsCagr5y', 'EPS CAGR 5Y: > 15%']);
+  if (filters.fcfGrowth === '10') pills.push(['fcfGrowth', 'FCF growth: > 10%']);
+  if (filters.fcfGrowth === '20') pills.push(['fcfGrowth', 'FCF growth: > 20%']);
+  const advCount = countAdvancedRules(filters.advanced);
+  if (advCount > 0) pills.push(['advanced', `Advanced: ${advCount} ${advCount === 1 ? 'rule' : 'rules'}`]);
   list.innerHTML = pills.map(([key, label]) =>
     `<button class="active-filter" data-clear-filter="${key}">${label} <i data-lucide="x"></i></button>`).join('');
   lucide.createIcons();
@@ -413,7 +690,7 @@ function renderPills(filters) {
 
 async function loadUniverse() {
   try {
-    const response = await fetch('data/search-index.json', { cache: 'no-store' });
+    const response = await fetch('data/search-index.json', { cache: 'default' });
     if (!response.ok) throw new Error(`Universe list unavailable: ${response.status}`);
     const index = await response.json();
     stocks = index.map(entry => ({
@@ -422,9 +699,26 @@ async function loadUniverse() {
       capNum: null, peNum: null, roeNum: null, growthNum: null, priceNum: null, changeNum: null,
       divYieldNum: null, roceNum: null, debtNum: null, epsNum: null, bvNum: null, instPct: null, insiderPct: null,
       scoreNum: null, scoreConfidence: null, factorScores: null, scoreInputs: '',
+      evNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roaNum: null,
+      grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null,
+      interestCoverageNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null,
+      fcfGrowthNum: null, fcfTtmNum: null, netDebtNum: null, revenueTtmNum: null, sharesNum: null,
+      fcfMarginNum: null, roicNum: null, cashConversionNum: null, netDebtEbitdaNum: null,
+      evEbitdaNum: null, sharesCagr3yNum: null, sbcPctNum: null,
+      ev: '—', ps: '—', pfcf: '—', fcfYield: '—', peg: '—', roa: '—', grossMargin: '—', opMargin: '—',
+      netMargin: '—', quickRatio: '—', currentRatio: '—', interestCoverage: '—', revCagr3y: '—', revCagr5y: '—',
+      epsCagr3y: '—', epsCagr5y: '—', fcfGrowth: '—', fcfTtm: '—', netDebt: '—',
+      fcfMargin: '—', roic: '—', cashConversion: '—', netDebtEbitda: '—', evEbitda: '—',
+      sharesCagr3y: '—', sbcPct: '—',
     }));
     stocksLoaded = true;
     currentPage = 1;
+    // Counts in user-facing strings come from the loaded universe, so
+    // they can never go stale when the universe grows.
+    const techNote = document.querySelector('#techMoveNote');
+    if (techNote) techNote.textContent = `Uses today's price change for all ${universeCountLabel()} companies. RSI and moving averages are not computed in this build, so there is no filter for them.`;
+    const discoverSubtitle = document.querySelector('#discoverSubtitle');
+    if (discoverSubtitle) discoverSubtitle.textContent = `Biggest movers, strongest profitability and fastest growth across the ${universeCountLabel()}-company universe.`;
     renderRows();
     loadSummary();
     loadPageData();
@@ -441,6 +735,442 @@ function filteredSortedStocks() {
 
 function visibleStocks() {
   return filteredSortedStocks();
+}
+
+// --- Advanced filters (Phase 2 batch 2c): AND/OR rules with nested
+// groups. The tree is plain JSON, so saved screens can store it.
+// A rule is { type: 'rule', field, op, value, value2 }; a group is
+// { type: 'group', op: 'and'|'or', children: [...] }. A rule with no
+// value entered is inert (no constraint yet); a company missing the
+// value a rule needs is excluded by that rule, same as every filter.
+function emptyAdvancedGroup() { return { type: 'group', op: 'and', children: [] }; }
+let advancedRoot = emptyAdvancedGroup();
+function evalRule(stock, rule) {
+  if (!rule || rule.type !== 'rule') return false;
+  // A rule with no value entered is inert (no constraint yet). This
+  // check comes first: the old order tested the stock's value first,
+  // so an empty P/E rule excluded every company missing P/E and the
+  // count dropped to the P/E coverage (batch 2j).
+  if (rule.value == null) return true;
+  if (rule.op === 'between' && rule.value2 == null) return true;
+  const v = stock[rule.field];
+  if (v == null) return false;
+  switch (rule.op) {
+    case '>': return v > rule.value;
+    case '>=': return v >= rule.value;
+    case '<': return v < rule.value;
+    case '<=': return v <= rule.value;
+    case '=': return Math.abs(v - rule.value) <= 1e-9;
+    case 'between': return v >= Math.min(rule.value, rule.value2) && v <= Math.max(rule.value, rule.value2);
+    default: return false;
+  }
+}
+function evalFilterGroup(stock, group) {
+  if (!group || group.type !== 'group' || !Array.isArray(group.children)) return false;
+  if (group.children.length === 0) return true;
+  if (group.op === 'and') return group.children.every(child => child.type === 'group' ? evalFilterGroup(stock, child) : evalRule(stock, child));
+  if (group.op === 'or') return group.children.some(child => child.type === 'group' ? evalFilterGroup(stock, child) : evalRule(stock, child));
+  return false;
+}
+function countAdvancedRules(node) {
+  if (!node) return 0;
+  if (node.type === 'rule') return 1;
+  if (node.type === 'group') return node.children.reduce((n, c) => n + countAdvancedRules(c), 0);
+  return 0;
+}
+// --- Advanced-rule missing counts + rule reordering (Phase 2 batch 2h) ---
+// Paths are dotted child indexes from the root ('' = root, '0' = first
+// child). All three helpers are pure, so the Node tests can cover them.
+function advancedRulePaths(node, prefix) {
+  const out = [];
+  if (!node) return out;
+  if (node.type === 'rule') { out.push([prefix, node]); return out; }
+  if (node.type === 'group' && Array.isArray(node.children)) {
+    node.children.forEach((child, i) => {
+      out.push(...advancedRulePaths(child, prefix ? `${prefix}.${i}` : `${i}`));
+    });
+  }
+  return out;
+}
+function replaceFieldRules(node, field) {
+  if (!node) return node;
+  if (node.type === 'rule') return node.field === field ? emptyAdvancedGroup() : node;
+  if (node.type === 'group') return { ...node, children: node.children.map(child => replaceFieldRules(child, field)) };
+  return node;
+}
+function missingAdvancedCounts(stocks, filters, root) {
+  // For each field an active advanced rule needs, how many companies are
+  // excluded only because that value is missing: they pass with every
+  // rule on the field replaced by an always-true group, and fail the
+  // full filter set. The dropdown filter on the same field is reset too,
+  // so a stock lacking a value needed by both is attributed to the
+  // advanced bucket, not hidden from both counts. Replacing all rules
+  // on the field at once also covers two rules on one field, and the
+  // fail-the-full-set check keeps OR branches honest (a stock passing
+  // via another branch is never blamed on the missing value).
+  const fields = [...new Set(advancedRulePaths(root, '').filter(([, rule]) => rule.value != null).map(([, rule]) => rule.field))];
+  const counts = {};
+  for (const field of fields) {
+    const rest = { ...filters, advanced: replaceFieldRules(root, field) };
+    for (const group of MISSING_GROUPS) {
+      if (group.field === field) Object.assign(rest, group.reset);
+    }
+    let n = 0;
+    for (const stock of stocks) {
+      if (stock[field] == null && passesFilters(stock, rest) && !passesFilters(stock, filters)) n++;
+    }
+    if (n > 0) counts[field] = n;
+  }
+  return counts;
+}
+// Move one child within a group, before the child at toIdx (an unknown
+// target moves it to the end; dropping on itself changes nothing).
+function moveChildInGroup(children, fromIdx, toIdx) {
+  const next = [...children];
+  if (fromIdx < 0 || fromIdx >= next.length) return next;
+  const [item] = next.splice(fromIdx, 1);
+  let at = toIdx;
+  if (fromIdx < toIdx) at = toIdx - 1;
+  if (at < 0 || at >= next.length) next.push(item);
+  else next.splice(at, 0, item);
+  return next;
+}
+
+// --- Custom formulas (Phase 2 batch 2d): arithmetic over the numeric
+// fields, e.g. pegNum / growthNum. Pure: tokenizer + recursive descent
+// parser, then an evaluator. A missing value or division by zero gives
+// null, never a guess and never Infinity. Unknown fields are rejected
+// at parse time, so a formula can only name a real summary field.
+// Friendly field names for formulas (batch 2j): the parser accepts
+// the display names as well as the internal keys, so "Revenue /
+// Shares" works. Longest first — "Revenue CAGR 3Y" must win over
+// "Revenue", "FCF yield" over "FCF". Matched case-insensitively on
+// word boundaries, so an internal key like pegNum is never rewritten
+// (there is no word boundary inside it).
+const FORMULA_FIELD_ALIASES = [
+  ['Institutional ownership', 'instPct'], ['Insider ownership', 'insiderPct'],
+  ['Interest coverage', 'interestCoverageNum'], ['Revenue CAGR 3Y', 'revCagr3yNum'],
+  ['Revenue CAGR 5Y', 'revCagr5yNum'], ['Revenue growth', 'growthNum'],
+  ['EPS CAGR 3Y', 'epsCagr3yNum'], ['EPS CAGR 5Y', 'epsCagr5yNum'],
+  ['Gross margin', 'grossMarginNum'], ['Operating margin', 'opMarginNum'],
+  ['Net margin', 'netMarginNum'], ['Quick ratio', 'quickRatioNum'],
+  ['Current ratio', 'currentRatioNum'], ['Dividend yield', 'divYieldNum'],
+  ['Debt / equity', 'debtNum'], ['Enterprise value', 'evNum'],
+  ['FCF yield', 'fcfYieldNum'], ['FCF growth', 'fcfGrowthNum'],
+  ['Market cap', 'capNum'], ['1D change', 'changeNum'],
+  ['Revenue', 'revenueTtmNum'], ['Shares', 'sharesNum'],
+  ['Price', 'priceNum'], ['P/E', 'peNum'], ['P/S', 'psNum'],
+  ['P/FCF', 'pfcfNum'], ['FCF', 'fcfTtmNum'], ['PEG', 'pegNum'],
+  ['ROE', 'roeNum'], ['ROA', 'roaNum'], ['ROCE', 'roceNum'],
+  ['FCF margin', 'fcfMarginNum'], ['ROIC', 'roicNum'],
+  ['Cash conversion', 'cashConversionNum'], ['Net debt / EBITDA', 'netDebtEbitdaNum'],
+  ['EV / EBITDA', 'evEbitdaNum'], ['Share dilution 3Y', 'sharesCagr3yNum'],
+  ['SBC / revenue', 'sbcPctNum'],
+  ['Score', 'scoreNum'], ['EPS', 'epsNum'], ['Book value', 'bvNum'],
+];
+function normalizeFormulaExpr(expr) {
+  let out = String(expr || '');
+  const byLength = [...FORMULA_FIELD_ALIASES].sort((a, b) => b[0].length - a[0].length);
+  for (const [alias, internal] of byLength) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), internal);
+  }
+  return out;
+}
+function parseFormula(expr, validFields) {
+  const tokens = [];
+  const re = /\s*([A-Za-z][A-Za-z0-9]*|\d+(?:\.\d+)?|\.\d+|[+\-*/()])/y;
+  let pos = 0;
+  const text = normalizeFormulaExpr(expr);
+  while (pos < text.length) {
+    re.lastIndex = pos;
+    const m = re.exec(text);
+    if (!m) return { ok: false, error: `Unexpected character "${text[pos]}"` };
+    pos = re.lastIndex;
+    const raw = m[1];
+    if (/^\d/.test(raw) || raw.startsWith('.')) tokens.push({ t: 'num', v: parseFloat(raw) });
+    else if (/^[+\-*/()]$/.test(raw)) tokens.push({ t: 'op', v: raw });
+    else tokens.push({ t: 'field', name: raw });
+  }
+  if (!tokens.length) return { ok: false, error: 'Formula is empty' };
+  let i = 0;
+  const peek = () => tokens[i] && tokens[i].t === 'op' ? tokens[i].v : null;
+  const next = () => tokens[i++];
+  function parseExpr() {
+    let node = parseTerm();
+    while (peek() === '+' || peek() === '-') { const op = next().v; node = { t: 'bin', op, l: node, r: parseTerm() }; }
+    return node;
+  }
+  function parseTerm() {
+    let node = parseFactor();
+    while (peek() === '*' || peek() === '/') { const op = next().v; node = { t: 'bin', op, l: node, r: parseFactor() }; }
+    return node;
+  }
+  function parseFactor() {
+    const tok = next();
+    if (!tok) throw new Error('Unexpected end of formula');
+    if (tok.t === 'num') return { t: 'num', v: tok.v };
+    if (tok.t === 'field') {
+      if (!validFields.has(tok.name)) throw new Error(`Unknown field "${tok.name}"`);
+      return { t: 'field', name: tok.name };
+    }
+    if (tok.t === 'op' && tok.v === '(') {
+      const node = parseExpr();
+      const close = next();
+      if (!close || close.t !== 'op' || close.v !== ')') throw new Error('Missing closing parenthesis');
+      return node;
+    }
+    if (tok.t === 'op' && tok.v === '-') return { t: 'neg', x: parseFactor() };
+    throw new Error(`Unexpected "${tok.v}"`);
+  }
+  try {
+    const ast = parseExpr();
+    if (i < tokens.length) return { ok: false, error: `Unexpected "${tokens[i].v || tokens[i].name}"` };
+    return { ok: true, ast };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+function evalFormulaAst(ast, stock) {
+  if (!ast) return null;
+  switch (ast.t) {
+    case 'num': return ast.v;
+    case 'field': { const v = stock[ast.name]; return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+    case 'neg': { const v = evalFormulaAst(ast.x, stock); return v == null ? null : -v; }
+    case 'bin': {
+      const l = evalFormulaAst(ast.l, stock);
+      const r = evalFormulaAst(ast.r, stock);
+      if (l == null || r == null) return null;
+      if (ast.op === '+') return l + r;
+      if (ast.op === '-') return l - r;
+      if (ast.op === '*') return l * r;
+      if (ast.op === '/') return r === 0 ? null : l / r;
+      return null;
+    }
+    default: return null;
+  }
+}
+
+// --- CSV export (Phase 2): the full filtered result set, not just the
+// visible page, as raw numbers (empty where a value is missing). Pure.
+const CSV_COLUMNS = [
+  ['ticker', 'Ticker'], ['name', 'Name'], ['sector', 'Sector'],
+  ['priceNum', 'Price'], ['changeNum', '1D change %'], ['capNum', 'Market cap'],
+  ['evNum', 'Enterprise value'], ['peNum', 'P/E'], ['psNum', 'P/S'], ['pfcfNum', 'P/FCF'],
+  ['fcfYieldNum', 'FCF yield'], ['pegNum', 'PEG'], ['roeNum', 'ROE'], ['roaNum', 'ROA'],
+  ['growthNum', 'Revenue growth'], ['revCagr3yNum', 'Revenue CAGR 3Y'], ['revCagr5yNum', 'Revenue CAGR 5Y'],
+  ['epsCagr3yNum', 'EPS CAGR 3Y'], ['epsCagr5yNum', 'EPS CAGR 5Y'], ['fcfGrowthNum', 'FCF growth'],
+  ['fcfTtmNum', 'FCF (TTM)'], ['netDebtNum', 'Net debt'], ['roceNum', 'ROCE'], ['debtNum', 'Debt / equity'],
+  ['grossMarginNum', 'Gross margin'], ['opMarginNum', 'Operating margin'], ['netMarginNum', 'Net margin'],
+  ['quickRatioNum', 'Quick ratio'], ['currentRatioNum', 'Current ratio'],
+  ['interestCoverageNum', 'Interest coverage'], ['divYieldNum', 'Dividend yield'],
+  ['fcfMarginNum', 'FCF margin'], ['roicNum', 'ROIC'], ['cashConversionNum', 'Cash conversion'],
+  ['netDebtEbitdaNum', 'Net debt / EBITDA'], ['evEbitdaNum', 'EV / EBITDA'],
+  ['sharesCagr3yNum', 'Share dilution 3Y'], ['sbcPctNum', 'SBC / revenue'],
+  ['instPct', 'Institutional ownership'], ['insiderPct', 'Insider ownership'], ['scoreNum', 'Score'],
+];
+// Advanced-filter field picker: every numeric CSV column (all of them are
+// real summary fields), in CSV order.
+const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
+// Advanced-filter field picker (batch 2g): the 38 numeric summary fields
+// plus one entry per valid custom formula, so a formula can be filtered
+// on like any other field. Pure: the caller passes formulaColumns().
+function advancedFieldOptions(formulaCols) {
+  return [...ADVANCED_FIELDS, ...(formulaCols || [])];
+}
+function csvCell(value) {
+  if (value == null) return '';
+  // Numeric cells stay numeric (a negative number is not a formula).
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  let text = String(value);
+  // Phase 11: neutralize spreadsheet formula injection -- a text cell
+  // starting with =, +, -, @ (or tab/CR before one) would execute as a
+  // formula when the CSV is opened; a leading apostrophe forces text.
+  if (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+// Export columns: the CSV set plus one column per valid custom formula
+// (batch 2g). Pure: the caller passes formulaColumns(); the default is
+// the CSV set alone, so a screen with no formulas exports exactly the
+// CSV columns.
+function exportColumns(formulaCols) {
+  return [...CSV_COLUMNS, ...(formulaCols || [])];
+}
+function rowsToCsv(rows, columns) {
+  const cols = columns || CSV_COLUMNS;
+  const header = cols.map(([, label]) => csvCell(label)).join(',');
+  const lines = rows.map(row => cols.map(([key]) => csvCell(row[key])).join(','));
+  return [header, ...lines].join('\n');
+}
+function exportResultsCsv() {
+  const rows = filteredSortedStocks();
+  const blob = new Blob([rowsToCsv(rows, exportColumns(formulaColumns()))], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `northstar-screen-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to CSV.`);
+}
+
+// --- Excel export (Phase 2 batch 2f): a real .xlsx of the full filtered
+// result set, built by a dependency-free writer (ZIP with stored entries
+// plus the minimal SpreadsheetML parts). Same columns and values as the
+// CSV export; numbers are real Excel numbers, a missing value is a blank
+// cell, and the header row is bold. Pure: rowsToXlsx returns a
+// Uint8Array, so the Node tests can check the ZIP structure.
+function xlsxEscapeXml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function xlsxCrc32(bytes) {
+  let table = xlsxCrc32.table;
+  if (!table) {
+    table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    xlsxCrc32.table = table;
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) crc = table[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function xlsxColumnLetter(n) {
+  let letters = '';
+  while (n > 0) { const r = (n - 1) % 26; letters = String.fromCharCode(65 + r) + letters; n = Math.floor((n - 1) / 26); }
+  return letters;
+}
+function xlsxZip(entries) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBytes = enc.encode(entry.name);
+    const data = entry.data;
+    const crc = xlsxCrc32(data);
+    const header = new DataView(new ArrayBuffer(30));
+    header.setUint32(0, 0x04034b50, true);
+    header.setUint16(4, 20, true);
+    header.setUint16(6, 0x0800, true);
+    header.setUint16(8, 0, true);
+    header.setUint16(10, 0, true);
+    header.setUint16(12, 0x21, true);
+    header.setUint32(14, crc, true);
+    header.setUint32(18, data.length, true);
+    header.setUint32(22, data.length, true);
+    header.setUint16(26, nameBytes.length, true);
+    header.setUint16(28, 0, true);
+    parts.push(new Uint8Array(header.buffer), nameBytes, data);
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(10, 0, true);
+    dir.setUint16(12, 0, true);
+    dir.setUint16(14, 0x21, true);
+    dir.setUint32(16, crc, true);
+    dir.setUint32(20, data.length, true);
+    dir.setUint32(24, data.length, true);
+    dir.setUint16(28, nameBytes.length, true);
+    dir.setUint32(42, offset, true);
+    central.push(new Uint8Array(dir.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralStart = offset;
+  let centralSize = 0;
+  for (const chunk of central) centralSize += chunk.length;
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, centralStart, true);
+  const out = new Uint8Array(offset + centralSize + 22);
+  let pos = 0;
+  for (const chunk of [...parts, ...central, new Uint8Array(end.buffer)]) { out.set(chunk, pos); pos += chunk.length; }
+  return out;
+}
+function rowsToXlsx(rows, columns) {
+  const cols = columns || CSV_COLUMNS;
+  const enc = new TextEncoder();
+  const strings = new Map();
+  const shared = (text) => {
+    const key = String(text);
+    if (!strings.has(key)) strings.set(key, strings.size);
+    return strings.get(key);
+  };
+  const headerCells = cols.map(([, label], i) => `<c r="${xlsxColumnLetter(i + 1)}1" s="1" t="s"><v>${shared(label)}</v></c>`).join('');
+  const bodyRows = rows.map((row, ri) => {
+    const cells = [];
+    cols.forEach(([key], i) => {
+      const v = row[key];
+      const ref = xlsxColumnLetter(i + 1) + (ri + 2);
+      if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}"><v>${v}</v></c>`);
+      else if (typeof v === 'string' && v !== '') cells.push(`<c r="${ref}" t="s"><v>${shared(v)}</v></c>`);
+    });
+    return `<row r="${ri + 2}">${cells.join('')}</row>`;
+  }).join('');
+  const lastCol = xlsxColumnLetter(cols.length);
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${lastCol}${rows.length + 1}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetData><row r="1">${headerCells}</row>${bodyRows}</sheetData></worksheet>`;
+  const sharedXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.size}" uniqueCount="${strings.size}">${[...strings.keys()].map(s => `<si><t xml:space="preserve">${xlsxEscapeXml(s)}</t></si>`).join('')}</sst>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Screen" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return xlsxZip([
+    { name: '[Content_Types].xml', data: enc.encode(contentTypes) },
+    { name: '_rels/.rels', data: enc.encode(rels) },
+    { name: 'xl/workbook.xml', data: enc.encode(workbook) },
+    { name: 'xl/_rels/workbook.xml.rels', data: enc.encode(workbookRels) },
+    { name: 'xl/worksheets/sheet1.xml', data: enc.encode(sheet) },
+    { name: 'xl/sharedStrings.xml', data: enc.encode(sharedXml) },
+    { name: 'xl/styles.xml', data: enc.encode(styles) },
+  ]);
+}
+function exportResultsXlsx() {
+  const rows = filteredSortedStocks();
+  const bytes = rowsToXlsx(rows, exportColumns(formulaColumns()));
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `northstar-screen-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${rows.length} ${rows.length === 1 ? 'company' : 'companies'} to Excel.`);
+}
+
+// --- Predefined screens (Phase 2): only combinations the summary data
+// supports honestly. Three more were considered and left out on purpose:
+// improving margins (no prior-period margins in the summary), insider
+// buying (holdings only, no transaction feed) and institutional
+// accumulation (needs a second 13F quarter; Q3 2026 is still pending).
+// A preset resets every other filter to its neutral value, so applying
+// one always means exactly what its description says.
+const PRESET_SCREENS = [
+  { id: 'high-growth', name: 'High growth', description: 'Revenue growth over 20%, revenue CAGR 3Y over 20%, EPS CAGR 3Y over 10%.', filters: { growth: '20', revCagr3y: '20', epsCagr3y: '10' } },
+  { id: 'undervalued-growth', name: 'Undervalued growth', description: 'PEG under 1, revenue growth over 10%, ROE over 15%.', filters: { peg: '1', growth: '10', roe: '15' } },
+  { id: 'quality-compounders', name: 'High-quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' } },
+  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' } },
+  { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' } },
+  { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' } },
+];
+const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: { type: 'group', op: 'and', children: [] } };
+function applyPreset(preset) {
+  // Preserve the current sort (batch 2j): a preset changes the
+  // filters, not the sort. The old code took sort from the preset and
+  // reset the table to Market cap down on every apply.
+  applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: `${sortKey}-${sortDir}`, sector: 'all', query: '' });
 }
 
 function currentPageStocks() {
@@ -473,6 +1203,72 @@ function renderPager(totalPages) {
   pager.innerHTML = `<button data-page="prev" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Previous page"><i data-lucide="chevron-left"></i></button>${buttons}<button data-page="next" ${currentPage >= totalPages ? 'disabled' : ''} aria-label="Next page"><i data-lucide="chevron-right"></i></button>`;
 }
 
+function fmtFormulaValue(v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const abs = Math.abs(v);
+  if (abs >= 1000) return v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  if (abs >= 100) return v.toFixed(1);
+  return v.toFixed(2);
+}
+// Recompute every custom formula for every stock (5,530 x a few formulas
+// is trivial). Called after the summary loads, after live quotes refresh
+// (price/change feed formula inputs), and whenever formulas change.
+function computeFormulaValues() {
+  const formulas = validCustomFormulas();
+  for (const stock of stocks) {
+    for (const formula of formulas) stock[`formula:${formula.id}`] = evalFormulaAst(formula.ast, stock);
+  }
+}
+
+// --- Column ordering (Phase 2 batch 2e): drag-and-drop in Configure
+// columns. Pure: applyColumnOrder sorts a [key, label] list by a stored
+// order (unknown keys last, in their original order; stale keys dropped),
+// and moveColumn moves one key to another key's position.
+function applyColumnOrder(cols, order) {
+  const rank = new Map(order.map((k, i) => [k, i]));
+  return [...cols].sort((a, b) => {
+    const ra = rank.has(a[0]) ? rank.get(a[0]) : Infinity;
+    const rb = rank.has(b[0]) ? rank.get(b[0]) : Infinity;
+    return ra - rb;
+  });
+}
+function moveColumn(order, draggedKey, targetKey) {
+  if (draggedKey === targetKey) return [...order];
+  const next = order.filter(k => k !== draggedKey);
+  const idx = next.indexOf(targetKey);
+  if (idx < 0) next.push(draggedKey);
+  else next.splice(idx, 0, draggedKey);
+  return next;
+}
+let columnOrder = lsGet(LS_KEYS.columnOrder, null);
+function currentColumnOrder() {
+  const keys = COLS.map(([k]) => k);
+  const stored = Array.isArray(columnOrder) ? columnOrder.filter(k => keys.includes(k)) : [];
+  return [...stored, ...keys.filter(k => !stored.includes(k))];
+}
+function orderedColumns() { return applyColumnOrder(COLS, currentColumnOrder()); }
+let lastHeadOrder = '';
+function applyColumnOrderToHead() {
+  const headRow = document.querySelector('thead tr');
+  if (!headRow) return;
+  const orderKey = orderedColumns().map(([k]) => k).join(',');
+  if (orderKey === lastHeadOrder) return;
+  lastHeadOrder = orderKey;
+  const lastTh = headRow.querySelector('th:last-child');
+  const byKey = new Map([...headRow.querySelectorAll('th[data-col]')].map(th => [th.dataset.col, th]));
+  for (const [key] of orderedColumns()) {
+    const th = byKey.get(key);
+    if (th) headRow.insertBefore(th, lastTh);
+  }
+}
+function columnCell(key, s) {
+  if (key === 'change') return `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`;
+  if (key === 'growth') return `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`;
+  if (key === 'score') return s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—';
+  if (key.startsWith('formula:')) return fmtFormulaValue(s[key]);
+  return escapeHtml(s[key]);
+}
+
 function renderRows() {
   const filters = activeFilters();
   const visible = filteredSortedStocks();
@@ -481,17 +1277,23 @@ function renderRows() {
   const start = (currentPage - 1) * PAGE_SIZE;
   const page = visible.slice(start, start + PAGE_SIZE);
   document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
+  applyColumnOrderToHead();
+  const cols = orderedColumns();
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cell('price', escapeHtml(s.price))}${cell('change', `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`) }${cell('cap', escapeHtml(s.cap))}${cell('pe', escapeHtml(s.pe))}${cell('roe', escapeHtml(s.roe))}${cell('growth', `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`) }${cell('roce', escapeHtml(s.roce))}${cell('debt', escapeHtml(s.debt))}${cell('score', s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cols.map(([key]) => cell(key, columnCell(key, s))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = String(visible.length);
   const missingNote = document.querySelector('#missingDataNote');
   if (missingNote) {
     if (summaryLoaded) {
       const counts = missingFilterCounts(stocks, filters);
-      const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity' };
+      const labels = { cap: 'market cap', roe: 'ROE', growth: 'revenue growth', pe: 'P/E', tech: 'today\u2019s price move', divYield: 'dividend yield', instOwn: 'institutional ownership', insiderOwn: 'insider ownership', roce: 'ROCE', debt: 'debt/equity', peg: 'PEG', ps: 'P/S', pfcf: 'P/FCF', fcfYield: 'FCF yield', roa: 'ROA', grossMargin: 'gross margin', opMargin: 'operating margin', netMargin: 'net margin', quickRatio: 'quick ratio', currentRatio: 'current ratio', interestCoverage: 'interest coverage', revCagr3y: 'revenue CAGR 3Y', revCagr5y: 'revenue CAGR 5Y', epsCagr3y: 'EPS CAGR 3Y', epsCagr5y: 'EPS CAGR 5Y', fcfGrowth: 'FCF growth' };
       const parts = Object.entries(counts).map(([key, n]) => `${n} lack ${labels[key]}`);
+      const advCounts = missingAdvancedCounts(stocks, filters, advancedRoot);
+      const advLabels = {};
+      for (const [key, label] of advancedFieldOptions(formulaColumns())) advLabels[key] = label;
+      for (const [field, n] of Object.entries(advCounts)) parts.push(`${n} lack ${advLabels[field] || (field.startsWith('formula:') ? 'a deleted formula' : field)} (advanced filter)`);
       if (parts.length) {
         missingNote.hidden = false;
         missingNote.textContent = `Hidden because a needed value is missing, not because they failed the filter: ${parts.join(', ')}.`;
@@ -569,23 +1371,20 @@ async function refreshQuotes() {
     quotes.forEach(quote => {
       const stock = stocks.find(item => item.ticker === quote.symbol);
       if (!stock) return;
-      stock.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      stock.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-      stock.priceNum = quote.price;
-      stock.changeNum = quote.changePercent;
+      stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+      stock.priceNum = fin(quote.price);
+      stock.changeNum = fin(quote.changePercent);
     });
-    lastQuotesAt = new Date(updatedAt * 1000);
+    lastQuotesAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
+    computeFormulaValues();
     renderRows();
-    setMarketStatus('Delayed · Yahoo Finance', `Updated ${marketTime(lastQuotesAt)} ET`);
+    setMarketStatus('Delayed · Yahoo Finance', lastQuotesAt ? `Quotes as of ${lastQuotesAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${marketTime(lastQuotesAt)} ET` : 'Quote time unknown');
     evaluateAlerts(quotes);
+    evaluateFundamentalAlertsNow();
   } catch (error) {
     setMarketStatus('Quote feed unavailable', lastQuotesAt ? `Showing last values from ${marketTime(lastQuotesAt)} ET` : 'No quotes yet');
   }
-}
-function openDrawer(ticker) {
-  const s = stocks.find(stock => stock.ticker === ticker); if (!s) return;
-  drawerTicker = ticker;
-  detailName.textContent = s.name; detailTicker.textContent = `${s.ticker} · ${s.sector[0].toUpperCase() + s.sector.slice(1)}`; detailInitial.textContent = s.icon; detailPrice.textContent = s.price; detailChange.textContent = s.change; detailChange.className = s.change.startsWith('-') ? 'negative' : 'positive'; detailCap.textContent = s.cap; detailPE.textContent = s.pe; detailROE.textContent = s.roe; detailGrowth.textContent = s.growth; detailDrawer.classList.add('open'); scrim.classList.add('open'); detailDrawer.setAttribute('aria-hidden','false');
 }
 document.querySelector('#quickFilters').addEventListener('click', e => { const button = e.target.closest('[data-filter]'); if (!button) return; activeSector = button.dataset.filter; currentPage = 1; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c === button)); renderRows(); loadPageData(); });
 document.querySelector('.pager').addEventListener('click', e => {
@@ -622,44 +1421,67 @@ document.querySelector('thead').addEventListener('click', event => {
   setSort(key, sortKey === key && sortDir === 'desc' ? 'asc' : 'desc');
   refilter();
 });
+// Every dropdown filter's control and neutral value, in one place, so a
+// pill clear and Reset all can never drift out of sync with the filters.
+// (Batch 2b added pills for the new filters without these branches, so
+// clicking one did nothing; this table fixes that.)
+const FILTER_RESETS = {
+  cap: ['#marketCap', 'all'], roe: ['#roe', 'all'], growth: ['#growth', 'any'],
+  peMin: ['#peMin', ''], peMax: ['#peMax', ''], tech: ['#techMove', 'any'],
+  divYield: ['#divYield', 'any'], instOwn: ['#instOwn', 'any'], insiderOwn: ['#insiderOwn', 'any'],
+  roce: ['#roce', 'any'], debt: ['#debt', 'any'], score: ['#score', 'any'],
+  peg: ['#peg', 'any'], ps: ['#ps', 'any'], pfcf: ['#pfcf', 'any'], fcfYield: ['#fcfYield', 'any'],
+  roa: ['#roa', 'any'], grossMargin: ['#grossMargin', 'any'], opMargin: ['#opMargin', 'any'],
+  netMargin: ['#netMargin', 'any'], quickRatio: ['#quickRatio', 'any'], currentRatio: ['#currentRatio', 'any'],
+  interestCoverage: ['#interestCoverage', 'any'], revCagr3y: ['#revCagr3y', 'any'],
+  revCagr5y: ['#revCagr5y', 'any'], epsCagr3y: ['#epsCagr3y', 'any'], epsCagr5y: ['#epsCagr5y', 'any'],
+  fcfGrowth: ['#fcfGrowth', 'any'],
+};
 document.querySelector('#activeFilterList').addEventListener('click', event => {
   const pill = event.target.closest('[data-clear-filter]');
   if (!pill) return;
   const key = pill.dataset.clearFilter;
-  if (key === 'cap') document.querySelector('#marketCap').value = 'all';
-  if (key === 'roe') document.querySelector('#roe').value = 'all';
-  if (key === 'growth') document.querySelector('#growth').value = 'any';
-  if (key === 'peMin') document.querySelector('#peMin').value = '';
-  if (key === 'peMax') document.querySelector('#peMax').value = '';
-  if (key === 'tech') document.querySelector('#techMove').value = 'any';
-  if (key === 'divYield') document.querySelector('#divYield').value = 'any';
-  if (key === 'instOwn') document.querySelector('#instOwn').value = 'any';
-  if (key === 'insiderOwn') document.querySelector('#insiderOwn').value = 'any';
-  if (key === 'roce') document.querySelector('#roce').value = 'any';
-  if (key === 'debt') document.querySelector('#debt').value = 'any';
-  if (key === 'score') document.querySelector('#score').value = 'any';
+  const reset = FILTER_RESETS[key];
+  if (reset) { const el = document.querySelector(reset[0]); if (el) el.value = reset[1]; }
+  if (key === 'advanced') { advancedRoot = emptyAdvancedGroup(); renderAdvancedFilters();
+
+}
+  resetPresetSelect();
   refilter();
 });
 document.querySelector('#resetFilters').addEventListener('click', () => {
-  document.querySelector('#marketCap').value = 'all';
-  document.querySelector('#roe').value = 'all';
-  document.querySelector('#growth').value = 'any';
-  document.querySelector('#peMin').value = '';
-  document.querySelector('#peMax').value = '';
-  document.querySelector('#techMove').value = 'any';
-  document.querySelector('#divYield').value = 'any';
-  document.querySelector('#instOwn').value = 'any';
-  document.querySelector('#insiderOwn').value = 'any';
-  document.querySelector('#roce').value = 'any';
-  document.querySelector('#debt').value = 'any';
-  document.querySelector('#score').value = 'any';
+  for (const [selector, value] of Object.values(FILTER_RESETS)) { const el = document.querySelector(selector); if (el) el.value = value; }
+  advancedRoot = emptyAdvancedGroup();
+  renderAdvancedFilters();
+  resetPresetSelect();
   activeSector = 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === 'all'));
   setSort('cap', 'desc');
   refilter();
 });
-tbody.addEventListener('click', e => { const star = e.target.closest('[data-star]'); if (star) { const t = star.dataset.star; favorites.has(t) ? favorites.delete(t) : favorites.add(t); saveFavorites(); renderRows(); return; } const row = e.target.closest('[data-stock]'); if (row) window.openProfile?.(row.dataset.stock); });
-document.querySelector('#closeDrawer').addEventListener('click', closeDrawer); scrim.addEventListener('click', closeDrawer); function closeDrawer(){detailDrawer.classList.remove('open');scrim.classList.remove('open');detailDrawer.setAttribute('aria-hidden','true')}
+tbody.addEventListener('click', e => { const star = e.target.closest('[data-star]'); if (star) { const t = star.dataset.star; favorites.has(t) ? favorites.delete(t) : favorites.add(t); saveFavorites(); syncStarredFromFavorites(); renderRows(); return; } const row = e.target.closest('[data-stock]'); if (row) window.openProfile?.(row.dataset.stock); });
+// --- Mobile filters drawer: on a phone the filters panel is an
+// off-canvas drawer (see styles.css). The scrim closes it, as does
+// Escape, applying the filters, or switching views.
+const filtersPanel = document.querySelector('#filtersPanel');
+const mobileFiltersBtn = document.querySelector('#mobileFiltersBtn');
+const scrim = document.querySelector('#scrim');
+function closeMobileFilters() {
+  if (!filtersPanel) return;
+  filtersPanel.classList.remove('open');
+  if (scrim) scrim.classList.remove('open');
+  if (mobileFiltersBtn) mobileFiltersBtn.setAttribute('aria-expanded', 'false');
+}
+if (mobileFiltersBtn && filtersPanel) {
+  mobileFiltersBtn.addEventListener('click', () => {
+    const open = !filtersPanel.classList.contains('open');
+    filtersPanel.classList.toggle('open', open);
+    if (scrim) scrim.classList.toggle('open', open);
+    mobileFiltersBtn.setAttribute('aria-expanded', String(open));
+  });
+}
+if (scrim) scrim.addEventListener('click', closeMobileFilters);
+window.addEventListener('resize', () => { if (window.innerWidth > 800) closeMobileFilters(); });
 document.querySelectorAll('.filter-toggle').forEach(button => button.addEventListener('click', () => { const content = button.nextElementSibling; if (!content || !content.classList.contains('filter-content')) return; const open = button.getAttribute('aria-expanded') === 'true'; button.setAttribute('aria-expanded', !open); content.hidden = open; button.querySelector('svg')?.setAttribute('data-lucide', open ? 'chevron-down' : 'chevron-up'); lucide.createIcons(); }));
 const stockSearch = document.querySelector('#stockSearch');
 const searchInput = document.querySelector('#stockSearchInput');
@@ -667,7 +1489,7 @@ const searchMessage = document.querySelector('#searchMessage');
 const searchResults = document.querySelector('#searchResults');
 document.querySelector('#openSearch').addEventListener('click', () => { stockSearch.hidden = false; searchInput.focus(); });
 document.querySelector('#closeSearch').addEventListener('click', () => { stockSearch.hidden = true; searchResults.hidden = true; });
-// Visible company finder above the results table: filters the 517 by
+// Visible company finder above the results table: filters the 5,530 by
 // ticker or name as you type, so nobody has to page through the list.
 const companySearchInput = document.querySelector('#companySearch');
 const clearCompanySearch = document.querySelector('#clearCompanySearch');
@@ -729,8 +1551,8 @@ async function openSearchedTicker(ticker, fallbackName) {
       document.querySelectorAll('.chip').forEach(chip => chip.classList.toggle('selected', chip.dataset.filter === 'all'));
       currentPage = Math.floor(index / PAGE_SIZE) + 1;
       const entry = stocks[index];
-      entry.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      entry.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+      entry.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      entry.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
     }
     // Outside the universe (live mode only): the profile still opens from
     // the API; the ticker is not added to the universe table.
@@ -819,14 +1641,14 @@ async function refreshStrip(attempt = 0) {
       if (!item || !quote) return;
       const value = item.querySelector('strong');
       const change = item.querySelector('em');
-      if (value) value.textContent = Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (value) value.textContent = fin(quote.price) == null ? '—' : quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (change) {
-        change.textContent = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-        change.className = quote.changePercent >= 0 ? 'positive' : 'negative';
+        change.textContent = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+        change.className = fin(quote.changePercent) != null && quote.changePercent < 0 ? 'negative' : 'positive';
       }
     });
-    lastStripAt = new Date(updatedAt * 1000);
-    setMarketStatus('Delayed · Yahoo Finance', `Updated ${marketTime(lastStripAt)} ET`);
+    lastStripAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
+    setMarketStatus('Delayed · Yahoo Finance', lastStripAt ? `Quotes as of ${lastStripAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${marketTime(lastStripAt)} ET` : 'Quote time unknown');
   } catch (error) {
     // Bounded exponential backoff: 3 tries (1s, 2s, 4s), then stop until
     // the next scheduled refresh. A failed endpoint is not hammered, and
@@ -838,9 +1660,9 @@ async function refreshStrip(attempt = 0) {
     setMarketStatus('Data unavailable', lastStripAt ? `Last good values from ${marketTime(lastStripAt)} ET` : 'Index values not loaded yet');
   }
 }
-function fmtCap(value) { if (value == null) return '—'; if (value >= 1e12) return `$${(value / 1e12).toFixed(2)}T`; if (value >= 1e9) return `$${(value / 1e9).toFixed(1)}B`; return `$${(value / 1e6).toFixed(0)}M`; }
+function fmtCap(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; if (v == null) return '—'; if (Math.abs(v) >= 1e12) return `$${(v / 1e12).toFixed(2)}T`; if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`; return `$${(v / 1e6).toFixed(0)}M`; }
 function loadPageData() {
-  // Quotes for the visible page only — never all 517 at once. Fundamentals
+  // Quotes for the visible page only — never all 5,530 at once. Fundamentals
   // stay on the daily summary snapshot (see loadSummary); refreshing them
   // per page would mix two snapshots in one table.
   refreshQuotes();
@@ -856,31 +1678,110 @@ function showToast(message) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3000);
 }
 function closePopover() { popoverEl.hidden = true; popoverEl.innerHTML = ''; }
+// The click that opens a popover is still bubbling when the document
+// handler below runs. lucide.createIcons() replaces the icon inside
+// the opener button, detaching the click target, so the handler would
+// see no opener and close the popover in the same click (batch 2j:
+// Configure columns never opened). Skip exactly that one click; the
+// timer clears the flag right after, so a later click still closes.
+let popoverSuppressClose = false;
 function openPopover(html) {
   popoverEl.innerHTML = html;
   popoverEl.hidden = false;
+  popoverSuppressClose = true;
+  setTimeout(() => { popoverSuppressClose = false; }, 0);
   lucide.createIcons();
 }
 document.addEventListener('click', event => {
+  if (popoverSuppressClose) { popoverSuppressClose = false; return; }
   if (!popoverEl.hidden && !popoverEl.contains(event.target) && !event.target.closest('[data-popover-opener]')) closePopover();
 });
-document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopover(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score']];
-let visibleCols = new Set(lsGet(LS_KEYS.columns, COLS.map(([key]) => key)));
+const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
+// Custom formulas (batch 2d): stored on this device, each a [key, name]
+// column pair. A formula whose expression no longer parses is kept in
+// the list with its error but gets no column, so bad data never breaks
+// the table. Columns are rebuilt by refreshFormulas().
+let customFormulas = (Array.isArray(lsGet(LS_KEYS.formulas, []))
+  ? lsGet(LS_KEYS.formulas, []) : [])
+  .filter(f => f && typeof f === 'object' && /^[A-Za-z0-9_-]{1,64}$/.test(f.id || '')
+    && typeof f.name === 'string' && typeof f.expr === 'string')
+  .slice(0, 50);
+function validFormulaFields() {
+  // The 38 advanced fields plus the formula-only fields (batch 2j):
+  // trailing revenue, the share count, EPS (TTM) and book value per
+  // share. epsNum/bvNum are real stock fields (populated from the
+  // summary, used by the P/B predefined screen) but not columns.
+  // The formula-only fields stay out of CSV_COLUMNS on purpose —
+  // adding them there would grow the sort menu and the column list,
+  // which the sort/column contract in
+  // docs/phase2-screener-notes.md forbids.
+  return new Set([...ADVANCED_FIELDS.map(([key]) => key), 'revenueTtmNum', 'sharesNum', 'epsNum', 'bvNum']);
+}
+function parseCustomFormula(formula) {
+  const parsed = parseFormula(formula.expr, validFormulaFields());
+  return parsed.ok ? { ...formula, ast: parsed.ast, error: null } : { ...formula, ast: null, error: parsed.error };
+}
+function validCustomFormulas() { return customFormulas.map(parseCustomFormula).filter(f => f.ast); }
+function formulaColumns() { return validCustomFormulas().map(f => [`formula:${f.id}`, f.name]); }
+let COLS = [...BASE_COLS, ...formulaColumns()];
+// Batch-2b metric columns are opt-in: they stay hidden until the user
+// turns them on in Configure columns, so the table does not widen for
+// everyone the day the metrics land.
+const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']);
+const storedCols = lsGet(LS_KEYS.columns, null);
+let visibleCols = new Set(Array.isArray(storedCols)
+  ? storedCols.filter(k => typeof k === 'string')
+  : COLS.filter(([key]) => !OPT_IN_COLS.has(key) && !key.startsWith('formula:')).map(([key]) => key));
 // A new column shows by default; a column the user hides stays hidden.
 // The seen set tells the two apart, so a hidden column is never re-added.
-const seenCols = new Set(lsGet(LS_KEYS.columnsSeen, []));
+const storedSeenCols = lsGet(LS_KEYS.columnsSeen, []);
+const seenCols = new Set(Array.isArray(storedSeenCols)
+  ? storedSeenCols.filter(k => typeof k === 'string') : []);
 let seenUpdated = false;
 for (const [key] of COLS) {
-  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; visibleCols.add(key); }
+  if (!seenCols.has(key)) { seenCols.add(key); seenUpdated = true; if (!OPT_IN_COLS.has(key) && !key.startsWith('formula:')) visibleCols.add(key); }
 }
 if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
+function openConfigureColumns() {
+  openPopover(`<h3>Configure columns</h3><p class="popover-note">Choose which columns the results table shows. Drag a row to reorder the columns. Saved on this device.</p>${orderedColumns().map(([key, label]) => `<label class="popover-check" draggable="true" data-col-order="${key}"><input type="checkbox" data-col-toggle="${key}" ${visibleCols.has(key) ? 'checked' : ''} /> ${label}</label>`).join('')}<button class="button button-dark full" data-close-popover>Done</button>`);
+}
 document.querySelector('#configureColumnsBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
-  openPopover(`<h3>Configure columns</h3><p class="popover-note">Choose which columns the results table shows. Saved on this device.</p>${COLS.map(([key, label]) => `<label class="popover-check"><input type="checkbox" data-col-toggle="${key}" ${visibleCols.has(key) ? 'checked' : ''} /> ${label}</label>`).join('')}<button class="button button-dark full" data-close-popover>Done</button>`);
+  openConfigureColumns();
+});
+let draggedColKey = null;
+popoverEl.addEventListener('dragstart', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row) return;
+  draggedColKey = row.dataset.colOrder;
+  event.dataTransfer.effectAllowed = 'move';
+  try { event.dataTransfer.setData('text/plain', draggedColKey); } catch (error) { /* drag still works without payload */ }
+});
+popoverEl.addEventListener('dragover', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row || !draggedColKey) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  popoverEl.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  row.classList.add('drop-target');
+});
+popoverEl.addEventListener('drop', event => {
+  const row = event.target.closest('[data-col-order]');
+  if (!row || !draggedColKey) return;
+  event.preventDefault();
+  columnOrder = moveColumn(currentColumnOrder(), draggedColKey, row.dataset.colOrder);
+  lsSet(LS_KEYS.columnOrder, columnOrder);
+  draggedColKey = null;
+  openConfigureColumns();
+  renderRows();
+});
+popoverEl.addEventListener('dragend', () => {
+  draggedColKey = null;
+  popoverEl.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
 });
 popoverEl.addEventListener('change', event => {
   const toggle = event.target.closest('[data-col-toggle]');
@@ -922,18 +1823,316 @@ popoverEl.addEventListener('click', event => {
 let peTimer = null;
 ['#peMin', '#peMax'].forEach(selector => {
   document.querySelector(selector).addEventListener('input', () => { clearTimeout(peTimer); peTimer = setTimeout(refilter, 300); });
-  document.querySelector(selector).addEventListener('change', refilter);
+  // No immediate refilter on change: it fires on blur, and a click on
+  // a filter pill lands between mousedown and click — an immediate
+  // refilter re-renders the pills in that gap and swallows the click
+  // (batch 2j, same race as the advanced value inputs). The input
+  // debounce above still refilters 300 ms after the last keystroke.
+  document.querySelector(selector).addEventListener('change', () => { resetPresetSelect(); });
 });
-['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn'].forEach(selector => {
+['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn', '#roce', '#debt', '#score', '#peg', '#ps', '#pfcf', '#fcfYield', '#roa', '#grossMargin', '#opMargin', '#netMargin', '#quickRatio', '#currentRatio', '#interestCoverage', '#revCagr3y', '#revCagr5y', '#epsCagr3y', '#epsCagr5y', '#fcfGrowth'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', () => {
     if ((selector === '#instOwn' || selector === '#insiderOwn') && document.querySelector(selector).value !== 'any') loadOwnership();
+    resetPresetSelect();
     refilter();
   });
 });
+
+// --- CSV export + predefined screens (Phase 2 batch 2b) ---
+document.querySelector('#exportCsvBtn').addEventListener('click', exportResultsCsv);
+document.querySelector('#exportXlsxBtn').addEventListener('click', exportResultsXlsx);
+const presetSelect = document.querySelector('#presetScreen');
+function resetPresetSelect() { if (presetSelect) presetSelect.value = 'custom'; }
+if (presetSelect) {
+  presetSelect.addEventListener('change', () => {
+    const preset = PRESET_SCREENS.find(p => p.id === presetSelect.value);
+    if (!preset) return;
+    applyPreset(preset);
+    showToast(`Applied screen "${preset.name}".`);
+  });
+}
+
+// --- Advanced filter builder UI (Phase 2 batch 2c) ---
+// Renders the filter tree into #advancedFilters; paths are dotted child
+// indexes from the root ('' = root, '0' = first child, '1.2' = third child
+// of the second child). Groups nest at most two deep below the root.
+function advancedNodeAtPath(path) {
+  if (!path) return advancedRoot;
+  let node = advancedRoot;
+  for (const part of path.split('.')) {
+    node = node && node.children ? node.children[Number(part)] : null;
+    if (!node) return null;
+  }
+  return node;
+}
+function renderAdvancedGroup(group, path, depth) {
+  const opOptions = ['and', 'or'].map(op => `<option value="${op}" ${group.op === op ? 'selected' : ''}>${op === 'and' ? 'ALL of these (AND)' : 'ANY of these (OR)'}</option>`).join('');
+  const children = group.children.map((child, i) => {
+    const childPath = path ? `${path}.${i}` : `${i}`;
+    return child.type === 'group' ? renderAdvancedGroup(child, childPath, depth + 1) : renderAdvancedRule(child, childPath);
+  }).join('');
+  const removeBtn = path ? `<button class="button button-quiet" type="button" data-adv-remove-group="${path}">Remove group</button>` : '';
+  const addGroupBtn = depth < 2 ? `<button class="button button-quiet" type="button" data-adv-add-group="${path}">+ Group</button>` : '';
+  return `<div class="adv-group"><div class="adv-group-head"><label>Match <select data-adv-group-op="${path}" aria-label="Match all or any">${opOptions}</select></label>${removeBtn}</div>${children}<div class="adv-actions"><button class="button button-quiet" type="button" data-adv-add-rule="${path}">+ Rule</button>${addGroupBtn}</div></div>`;
+}
+// Percentage fields in the Advanced builder (batch 2j): the stored
+// value is a fraction (0.5 = 50%) but the user types a percentage
+// (50). These helpers are the only place the conversion happens, so
+// the stored tree, saved screens and evaluation all stay in fractions
+// while the input and the display show percent. A field that is not
+// listed here takes the number as typed.
+const PERCENT_FIELD_KEYS = ['changeNum', 'roeNum', 'roaNum', 'roceNum', 'growthNum', 'fcfYieldNum', 'divYieldNum', 'grossMarginNum', 'opMarginNum', 'netMarginNum', 'revCagr3yNum', 'revCagr5yNum', 'epsCagr3yNum', 'epsCagr5yNum', 'fcfGrowthNum', 'fcfMarginNum', 'roicNum', 'sharesCagr3yNum', 'sbcPctNum', 'instPct', 'insiderPct'];
+function isPercentField(field) { return PERCENT_FIELD_KEYS.includes(field); }
+function ruleValueForDisplay(field, value) {
+  if (value == null) return '';
+  if (!isPercentField(field)) return String(value);
+  return String(Math.round(value * 100 * 10000) / 10000);
+}
+function ruleValueFromInput(field, raw) {
+  const parsed = parseFloat(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return isPercentField(field) ? parsed / 100 : parsed;
+}
+function convertRuleValueForField(value, fromField, toField) {
+  if (value == null) return null;
+  if (isPercentField(fromField) && !isPercentField(toField)) return value * 100;
+  if (!isPercentField(fromField) && isPercentField(toField)) return value / 100;
+  return value;
+}
+function renderAdvancedRule(rule, path) {
+  const options = advancedFieldOptions(formulaColumns());
+  const known = options.some(([key]) => key === rule.field);
+  const fieldOptions = options.map(([key, label]) => `<option value="${key}" ${rule.field === key ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')
+    + (known ? '' : `<option value="${escapeHtml(rule.field)}" selected disabled>${rule.field.startsWith('formula:') ? 'Deleted formula' : escapeHtml(rule.field)}</option>`);
+  const ops = [['>', 'is more than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'], ['=', 'equals'], ['between', 'is between']];
+  const opOptions = ops.map(([op, label]) => `<option value="${op}" ${rule.op === op ? 'selected' : ''}>${label}</option>`).join('');
+  const pct = isPercentField(rule.field);
+  const value2 = rule.op === 'between' ? `<span>and</span><input data-adv-value2="${path}" inputmode="decimal" placeholder="${pct ? 'Max %' : 'Max'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value2))}" aria-label="${pct ? 'Maximum value, in percent' : 'Maximum value'}" /><span class="adv-pct-suffix" data-adv-pct="value2"${pct ? '' : ' hidden'}>%</span>` : '';
+  return `<div class="adv-rule" data-adv-rule="${path}"><span class="adv-drag-handle" draggable="true" data-adv-drag="${path}" title="Drag to reorder"><i data-lucide="grip-vertical"></i></span><select data-adv-field="${path}" aria-label="Field">${fieldOptions}</select><select data-adv-op-rule="${path}" aria-label="Operator">${opOptions}</select><input data-adv-value="${path}" inputmode="decimal" placeholder="${pct ? 'e.g. 50%' : 'Value'}" value="${escapeHtml(ruleValueForDisplay(rule.field, rule.value))}" aria-label="${pct ? 'Value, in percent' : 'Value'}" /><span class="adv-pct-suffix" data-adv-pct="value"${pct ? '' : ' hidden'}>%</span>${value2}<button class="icon-button" type="button" data-adv-remove-rule="${path}" aria-label="Remove rule">×</button></div>`;
+}
+// Batch 2l: keep the % indicator in sync when a rule's field changes.
+// renderAdvancedRule sets the placeholder, aria-label and % suffix for
+// the field the rule starts on, but a field switch only patched the
+// input values, so the % vanished (live check, Dec 6). A placeholder
+// alone is not enough — it disappears once the user types — so the
+// suffix span stays visible next to the input for percent fields.
+function syncAdvancedRulePctUI(row, rule) {
+  const pct = isPercentField(rule.field);
+  const vInput = row.querySelector('[data-adv-value]');
+  if (vInput) {
+    vInput.placeholder = pct ? 'e.g. 50%' : 'Value';
+    vInput.setAttribute('aria-label', pct ? 'Value, in percent' : 'Value');
+  }
+  const v2Input = row.querySelector('[data-adv-value2]');
+  if (v2Input) {
+    v2Input.placeholder = pct ? 'Max %' : 'Max';
+    v2Input.setAttribute('aria-label', pct ? 'Maximum value, in percent' : 'Maximum value');
+  }
+  row.querySelectorAll('[data-adv-pct]').forEach(el => { el.hidden = !pct; });
+}
+function renderAdvancedFilters() {
+  const container = document.querySelector('#advancedFilters');
+  if (!container) return;
+  container.innerHTML = renderAdvancedGroup(advancedRoot, '', 0);
+  lucide.createIcons();
+}
+function removeAdvancedNode(path) {
+  const parts = path.split('.');
+  const index = Number(parts.pop());
+  const parent = advancedNodeAtPath(parts.join('.'));
+  if (parent && parent.children) { parent.children.splice(index, 1); renderAdvancedFilters(); resetPresetSelect(); refilter(); }
+}
+let advTimer = null;
+function setAdvancedValue(path, key, raw, debounce) {
+  const rule = advancedNodeAtPath(path);
+  if (!rule) return;
+  rule[key] = ruleValueFromInput(rule.field, raw);
+  resetPresetSelect();
+  if (debounce) { clearTimeout(advTimer); advTimer = setTimeout(refilter, 300); }
+  else refilter();
+}
+const advContainer = document.querySelector('#advancedFilters');
+if (advContainer) {
+  advContainer.addEventListener('click', event => {
+    const addRule = event.target.closest('[data-adv-add-rule]');
+    if (addRule) { const group = advancedNodeAtPath(addRule.dataset.advAddRule); if (group) { group.children.push({ type: 'rule', field: 'peNum', op: '>', value: null, value2: null }); renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const addGroup = event.target.closest('[data-adv-add-group]');
+    if (addGroup) { const group = advancedNodeAtPath(addGroup.dataset.advAddGroup); if (group) { group.children.push(emptyAdvancedGroup()); renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const removeRule = event.target.closest('[data-adv-remove-rule]');
+    if (removeRule) { removeAdvancedNode(removeRule.dataset.advRemoveRule); return; }
+    const removeGroup = event.target.closest('[data-adv-remove-group]');
+    if (removeGroup) { removeAdvancedNode(removeGroup.dataset.advRemoveGroup); }
+  });
+  advContainer.addEventListener('change', event => {
+    const groupOp = event.target.closest('[data-adv-group-op]');
+    if (groupOp) { const group = advancedNodeAtPath(groupOp.dataset.advGroupOp); if (group) { group.op = groupOp.value; resetPresetSelect(); refilter(); } return; }
+    const field = event.target.closest('[data-adv-field]');
+    if (field) { const rule = advancedNodeAtPath(field.dataset.advField); if (rule) { const fromField = rule.field; rule.field = field.value; rule.value = convertRuleValueForField(rule.value, fromField, rule.field); rule.value2 = convertRuleValueForField(rule.value2, fromField, rule.field); const row = field.closest('[data-adv-rule]'); if (row) { const vInput = row.querySelector('[data-adv-value]'); if (vInput) vInput.value = ruleValueForDisplay(rule.field, rule.value); const v2Input = row.querySelector('[data-adv-value2]'); if (v2Input) v2Input.value = ruleValueForDisplay(rule.field, rule.value2); syncAdvancedRulePctUI(row, rule); } resetPresetSelect(); refilter(); } return; }
+    const opRule = event.target.closest('[data-adv-op-rule]');
+    if (opRule) { const rule = advancedNodeAtPath(opRule.dataset.advOpRule); if (rule) { rule.op = opRule.value; renderAdvancedFilters(); resetPresetSelect(); refilter(); } return; }
+    const value = event.target.closest('[data-adv-value]');
+    // Debounced, not immediate: the change fires on blur, and a click
+    // on a filter pill lands between mousedown and click. An immediate
+    // refilter here re-renders the pills in that gap, detaching the
+    // button under the mouse, so the first click on the pill did
+    // nothing (batch 2j). The input handler already debounces, so the
+    // refilter still lands 300 ms after the last keystroke.
+    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, true); return; }
+    const value2 = event.target.closest('[data-adv-value2]');
+    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, true); }
+  });
+  advContainer.addEventListener('input', event => {
+    const value = event.target.closest('[data-adv-value]');
+    if (value) { setAdvancedValue(value.dataset.advValue, 'value', value.value, true); return; }
+    const value2 = event.target.closest('[data-adv-value2]');
+    if (value2) { setAdvancedValue(value2.dataset.advValue2, 'value2', value2.value, true); }
+  });
+  // Drag-and-drop rule reordering (batch 2h): within one group only.
+  // A drop on a rule in another group is ignored; the tree, the preset
+  // select and the results all refresh after a move.
+  let draggedRulePath = null;
+  advContainer.addEventListener('dragstart', event => {
+    const grip = event.target.closest('[data-adv-drag]');
+    if (!grip) return;
+    draggedRulePath = grip.dataset.advDrag;
+    event.dataTransfer.effectAllowed = 'move';
+    try { event.dataTransfer.setData('text/plain', draggedRulePath); } catch (error) { /* drag still works without payload */ }
+  });
+  advContainer.addEventListener('dragover', event => {
+    const row = event.target.closest('[data-adv-rule]');
+    if (!row || !draggedRulePath) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    advContainer.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    row.classList.add('drop-target');
+  });
+  advContainer.addEventListener('drop', event => {
+    const row = event.target.closest('[data-adv-rule]');
+    if (!row || !draggedRulePath) return;
+    event.preventDefault();
+    const fromParts = draggedRulePath.split('.');
+    const toParts = row.dataset.advRule.split('.');
+    if (fromParts.slice(0, -1).join('.') !== toParts.slice(0, -1).join('.')) { draggedRulePath = null; return; }
+    const parent = advancedNodeAtPath(fromParts.slice(0, -1).join('.'));
+    if (parent && parent.children) {
+      parent.children = moveChildInGroup(parent.children, Number(fromParts[fromParts.length - 1]), Number(toParts[toParts.length - 1]));
+      renderAdvancedFilters();
+      resetPresetSelect();
+      refilter();
+    }
+    draggedRulePath = null;
+  });
+  advContainer.addEventListener('dragend', () => {
+    draggedRulePath = null;
+    advContainer.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  });
+}
+renderAdvancedFilters();
+
+// --- Custom formulas UI (Phase 2 batch 2d) ---
+function renderFormulaList() {
+  const list = document.querySelector('#formulaList');
+  if (!list) return;
+  const parsed = customFormulas.map(parseCustomFormula);
+  if (!parsed.length) { list.innerHTML = '<p class="filter-note">No custom formulas yet.</p>'; return; }
+  list.innerHTML = parsed.map(f => {
+    const count = f.ast ? stocks.filter(s => s[`formula:${f.id}`] != null).length : 0;
+    return `<div class="formula-item"><div><b>${escapeHtml(f.name)}</b><span>${escapeHtml(f.expr)}</span>${f.error ? `<span class="formula-error">${escapeHtml(f.error)}</span>` : `<span>${count} of ${stocks.length || 5530} have a value</span>`}</div><button class="icon-button" type="button" data-delete-formula="${escapeHtml(f.id)}" aria-label="Delete ${escapeHtml(f.name)}">×</button></div>`;
+  }).join('');
+}
+function refreshFormulas() {
+  const cols = formulaColumns();
+  COLS = [...BASE_COLS, ...cols];
+  SORT_NUM = { ...BASE_SORT_NUM };
+  for (const [key] of cols) SORT_NUM[key] = key;
+  const headRow = document.querySelector('thead tr');
+  if (headRow) {
+    headRow.querySelectorAll('th[data-formula-col]').forEach(th => th.remove());
+    const lastTh = headRow.querySelector('th:last-child');
+    for (const [key, label] of cols) {
+      const th = document.createElement('th');
+      th.dataset.col = key;
+      th.dataset.sort = key;
+      th.setAttribute('data-formula-col', '');
+      th.innerHTML = `${escapeHtml(label)} <span class="sort-ind"></span>`;
+      headRow.insertBefore(th, lastTh);
+    }
+  }
+  const sortSelect = document.querySelector('#sortSelect');
+  if (sortSelect) {
+    sortSelect.querySelectorAll('option[data-formula-sort]').forEach(o => o.remove());
+    for (const [key, label] of cols) {
+      for (const dir of ['desc', 'asc']) {
+        const opt = document.createElement('option');
+        opt.value = `${key}-${dir}`;
+        opt.textContent = `${label} ${dir === 'desc' ? '↓' : '↑'}`;
+        opt.setAttribute('data-formula-sort', '');
+        sortSelect.appendChild(opt);
+      }
+    }
+    sortSelect.value = `${sortKey}-${sortDir}`;
+  }
+  computeFormulaValues();
+  renderFormulaList();
+  renderRows();
+  renderAdvancedFilters();
+}
+document.querySelector('#addFormulaBtn').addEventListener('click', () => {
+  const nameInput = document.querySelector('#formulaNameInput');
+  const exprInput = document.querySelector('#formulaExprInput');
+  const errorEl = document.querySelector('#formulaError');
+  const name = (nameInput.value || '').trim();
+  const expr = (exprInput.value || '').trim();
+  const fail = msg => { if (errorEl) { errorEl.hidden = false; errorEl.textContent = msg; } };
+  if (!expr) { fail('Enter a formula first.'); return; }
+  const parsed = parseFormula(expr, validFormulaFields());
+  if (!parsed.ok) { fail(parsed.error); return; }
+  const finalName = name || `Formula ${customFormulas.length + 1}`;
+  if (customFormulas.some(f => f.name === finalName)) { fail(`A formula named "${finalName}" already exists.`); return; }
+  customFormulas = [...customFormulas, { id: `f${Date.now().toString(36)}`, name: finalName, expr }];
+  lsSet(LS_KEYS.formulas, customFormulas);
+  nameInput.value = '';
+  exprInput.value = '';
+  if (errorEl) errorEl.hidden = true;
+  refreshFormulas();
+  showToast(`Formula "${finalName}" added. Turn it on in Configure columns to see it.`);
+});
+// Formula field picker (batch 2j): every friendly name, so a formula
+// can be built without guessing internal keys. The picker inserts the
+// friendly name, which normalizeFormulaExpr maps to the field key.
+(function initFormulaFieldPicker() {
+  const picker = document.querySelector('#formulaFieldPicker');
+  if (!picker) return;
+  picker.innerHTML = FORMULA_FIELD_ALIASES.map(([alias]) => `<option value="${escapeHtml(alias)}">${escapeHtml(alias)}</option>`).join('');
+})();
+document.querySelector('#insertFormulaField').addEventListener('click', () => {
+  const picker = document.querySelector('#formulaFieldPicker');
+  const exprInput = document.querySelector('#formulaExprInput');
+  if (!picker || !exprInput) return;
+  const alias = picker.value;
+  const cur = exprInput.value;
+  exprInput.value = cur + (cur && !/[\s(+\-*/]$/.test(cur) ? ' ' : '') + alias + ' ';
+  exprInput.focus();
+});
+document.querySelector('#formulaList').addEventListener('click', event => {
+  const del = event.target.closest('[data-delete-formula]');
+  if (!del) return;
+  const id = del.dataset.deleteFormula;
+  const removed = customFormulas.find(f => f.id === id);
+  customFormulas = customFormulas.filter(f => f.id !== id);
+  lsSet(LS_KEYS.formulas, customFormulas);
+  visibleCols.delete(`formula:${id}`);
+  saveColumns();
+  if (sortKey === `formula:${id}`) setSort('cap', 'desc');
+  refreshFormulas();
+  if (removed) showToast(`Formula "${removed.name}" deleted.`);
+});
+refreshFormulas();
 document.querySelector('#applyFiltersBtn').addEventListener('click', () => {
   refilter();
   const count = filteredSortedStocks().length;
   showToast(`Filters applied — ${count} ${count === 1 ? 'company' : 'companies'}`);
+  closeMobileFilters();
   document.querySelector('.results-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 const filterSearchInput = document.querySelector('#filterSearch');
@@ -947,8 +2146,8 @@ if (filterSearchInput) {
 }
 
 // --- Ownership data (13F): lazy-loaded once, only when an ownership
-// filter is used. 0.81 MB for all 517 tickers; values are the reported
-// institutional / insider percentages for the 13F quarter in the file.
+// filter is used. Values are the reported institutional / insider
+// percentages for the 13F quarter in the file.
 let ownershipLoaded = false;
 let ownershipLoading = false;
 let ownershipQuarter = '';
@@ -956,7 +2155,17 @@ async function loadOwnership() {
   if (ownershipLoaded || ownershipLoading) return;
   ownershipLoading = true;
   try {
-    const response = await fetch('data/top-holders.json', { cache: 'no-store' });
+    // A hung fetch left the note on "Loading ownership data…" with no
+    // error and no retry (batch 2j): 15 s, then the catch below shows
+    // the error state instead.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch('data/top-holders.json', { cache: 'default', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     if (!response.ok) throw new Error(`Ownership data unavailable: ${response.status}`);
     const data = await response.json();
     ownershipQuarter = data.label || data.quarter || '';
@@ -983,18 +2192,41 @@ async function loadOwnership() {
 // --- Saved screens: store the current filter/sort/sector/search state ---
 function currentScreenState() {
   const f = activeFilters();
-  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
+  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, advanced: JSON.parse(JSON.stringify(advancedRoot)), sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
 }
 function applyScreenState(state) {
-  document.querySelector('#marketCap').value = state.cap || 'all';
-  document.querySelector('#roe').value = state.roe || 'all';
-  document.querySelector('#growth').value = state.growth || 'any';
+  state = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
+  const set = (selector, value, fallback) => { const el = document.querySelector(selector); if (el) el.value = value != null && value !== '' ? value : fallback; };
+  set('#marketCap', state.cap, 'all');
+  set('#roe', state.roe, 'all');
+  set('#growth', state.growth, 'any');
   document.querySelector('#peMin').value = state.peMin != null ? state.peMin : '';
   document.querySelector('#peMax').value = state.peMax != null ? state.peMax : '';
-  document.querySelector('#techMove').value = state.tech || 'any';
-  document.querySelector('#divYield').value = state.divYield || 'any';
-  document.querySelector('#instOwn').value = state.instOwn || 'any';
-  document.querySelector('#insiderOwn').value = state.insiderOwn || 'any';
+  set('#techMove', state.tech, 'any');
+  set('#divYield', state.divYield, 'any');
+  set('#instOwn', state.instOwn, 'any');
+  set('#insiderOwn', state.insiderOwn, 'any');
+  set('#roce', state.roce, 'any');
+  set('#debt', state.debt, 'any');
+  set('#score', state.score, 'any');
+  set('#peg', state.peg, 'any');
+  set('#ps', state.ps, 'any');
+  set('#pfcf', state.pfcf, 'any');
+  set('#fcfYield', state.fcfYield, 'any');
+  set('#roa', state.roa, 'any');
+  set('#grossMargin', state.grossMargin, 'any');
+  set('#opMargin', state.opMargin, 'any');
+  set('#netMargin', state.netMargin, 'any');
+  set('#quickRatio', state.quickRatio, 'any');
+  set('#currentRatio', state.currentRatio, 'any');
+  set('#interestCoverage', state.interestCoverage, 'any');
+  set('#revCagr3y', state.revCagr3y, 'any');
+  set('#revCagr5y', state.revCagr5y, 'any');
+  set('#epsCagr3y', state.epsCagr3y, 'any');
+  set('#epsCagr5y', state.epsCagr5y, 'any');
+  set('#fcfGrowth', state.fcfGrowth, 'any');
+  advancedRoot = state.advanced ? JSON.parse(JSON.stringify(state.advanced)) : emptyAdvancedGroup();
+  renderAdvancedFilters();
   if (state.instOwn && state.instOwn !== 'any') loadOwnership();
   activeSector = state.sector || 'all';
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.filter === activeSector));
@@ -1005,11 +2237,11 @@ function applyScreenState(state) {
   setSort(key, dir);
   refilter();
 }
-function savedScreens() { return lsGet(LS_KEYS.screens, []); }
+function savedScreens() { return normalizeScreens(lsGet(LS_KEYS.screens, [])); }
 document.querySelector('#saveScreenBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
   const screens = savedScreens();
-  openPopover(`<h3>Save screen</h3><p class="popover-note">Saves the current filters, sort, sector and search on this device.</p><div class="popover-row"><input id="screenNameInput" placeholder="Screen name" autocomplete="off" /><button class="button button-dark" id="saveScreenConfirm">Save</button></div>${screens.length ? `<div class="popover-list">${screens.map((s, i) => `<div class="popover-item"><button class="popover-apply" data-apply-screen="${i}">${escapeHtml(s.name)}</button><button class="popover-delete" data-delete-screen="${i}" aria-label="Delete ${escapeHtml(s.name)}">×</button></div>`).join('')}</div>` : '<p class="popover-note">No saved screens yet.</p>'}<button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Save screen</h3><p class="popover-note">Saves the current filters, sort, sector and search on this device.</p><div class="popover-row"><input id="screenNameInput" placeholder="Screen name" autocomplete="off" /><button class="button button-dark" id="saveScreenConfirm">Save</button></div>${screens.length ? `<div class="popover-list">${screens.map((s, i) => `<div class="popover-item"><button class="popover-apply" data-apply-screen="${i}">${escapeHtml(s.name)}</button><button class="popover-duplicate" data-duplicate-screen="${i}" aria-label="Duplicate ${escapeHtml(s.name)}" title="Duplicate"><i data-lucide="copy"></i></button><button class="popover-delete" data-delete-screen="${i}" aria-label="Delete ${escapeHtml(s.name)}">×</button></div>`).join('')}</div>` : '<p class="popover-note">No saved screens yet.</p>'}<button class="button button-quiet full" data-close-popover>Close</button>`);
   document.querySelector('#saveScreenConfirm').addEventListener('click', () => {
     const name = (document.querySelector('#screenNameInput').value || '').trim() || `Screen ${screens.length + 1}`;
     const next = [...screens, { name, state: currentScreenState(), savedAt: Date.now() }];
@@ -1023,19 +2255,23 @@ popoverEl.addEventListener('click', event => {
   if (apply) { const screen = savedScreens()[Number(apply.dataset.applyScreen)]; if (screen) { applyScreenState(screen.state); showToast(`Applied screen "${screen.name}".`); } closePopover(); return; }
   const del = event.target.closest('[data-delete-screen]');
   if (del) { const next = savedScreens().filter((_, i) => i !== Number(del.dataset.deleteScreen)); lsSet(LS_KEYS.screens, next); showToast('Screen deleted.'); closePopover(); return; }
+  const dup = event.target.closest('[data-duplicate-screen]');
+  if (dup) { const list = savedScreens(); const source = list[Number(dup.dataset.duplicateScreen)]; if (source) { const copy = { name: `${source.name} copy`, state: { ...source.state }, savedAt: Date.now() }; list.splice(Number(dup.dataset.duplicateScreen) + 1, 0, copy); lsSet(LS_KEYS.screens, list); showToast(`Duplicated as "${copy.name}".`); } closePopover(); return; }
   if (event.target.closest('[data-close-popover]')) closePopover();
   const delAlert = event.target.closest('[data-delete-alert]');
   if (delAlert) { const next = loadAlerts().filter(a => a.id !== delAlert.dataset.deleteAlert); lsSet(LS_KEYS.alerts, next); updateNotificationsBadge(); showToast('Alert deleted.'); closePopover(); return; }
+  const delFundAlert = event.target.closest('[data-delete-fund-alert]');
+  if (delFundAlert) { saveFundAlerts(loadFundAlerts().filter(a => a.id !== delFundAlert.dataset.deleteFundAlert)); updateNotificationsBadge(); showToast('Fundamental alert deleted.'); closePopover(); return; }
   const clearNotes = event.target.closest('[data-clear-notifications]');
   if (clearNotes) { lsSet(LS_KEYS.notifications, []); updateNotificationsBadge(); showToast('Notifications cleared.'); closePopover(); }
 });
 
 // --- Price alerts: evaluated against live quotes on every refresh. ---
-function loadAlerts() { return lsGet(LS_KEYS.alerts, []); }
-function loadNotifications() { return lsGet(LS_KEYS.notifications, []); }
+function loadAlerts() { return normalizePriceAlerts(lsGet(LS_KEYS.alerts, [])); }
+function loadNotifications() { return normalizeNotifications(lsGet(LS_KEYS.notifications, [])); }
 function updateNotificationsBadge() {
   const badge = document.querySelector('#notificationsBadge');
-  const unread = loadNotifications().filter(n => !n.read).length + loadAlerts().filter(a => !a.triggered).length;
+  const unread = loadNotifications().filter(n => !n.read).length + loadAlerts().filter(a => !a.triggered).length + loadFundAlerts().filter(a => !a.triggered).length;
   badge.hidden = unread === 0;
   badge.textContent = String(unread);
 }
@@ -1046,11 +2282,12 @@ function evaluateAlerts(quotes) {
   quotes.forEach(quote => {
     alerts.forEach(alert => {
       if (alert.triggered || alert.ticker !== quote.symbol) return;
+      if (fin(quote.price) == null) return;
       const hit = alert.side === 'above' ? quote.price >= alert.price : quote.price <= alert.price;
       if (!hit) return;
       alert.triggered = true;
       changed = true;
-      notes.unshift({ id: `n${Date.now()}${alert.id}`, text: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)} (now $${Number(quote.price).toFixed(2)})`, at: Date.now(), read: false });
+      notes.unshift({ id: `n${Date.now()}${alert.id}`, text: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)} (now $${quote.price.toFixed(2)})`, at: Date.now(), read: false });
       if ('Notification' in window && Notification.permission === 'granted') {
         try { new Notification('Northstar alert', { body: `${alert.ticker} is ${alert.side === 'above' ? 'above' : 'below'} $${alert.price.toFixed(2)}` }); } catch (error) { /* in-page notification still stands */ }
       }
@@ -1084,21 +2321,26 @@ document.querySelector('#createAlertBtn').addEventListener('click', event => {
 document.querySelector('#notificationsBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
   const alerts = loadAlerts();
+  const fundAlerts = loadFundAlerts();
   const notes = loadNotifications();
-  openPopover(`<h3>Alerts and notifications</h3>${alerts.length ? `<div class="popover-list">${alerts.map(a => `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${a.side} $${a.price.toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-alert="${a.id}" aria-label="Delete alert">×</button></div>`).join('')}</div>` : '<p class="popover-note">No price alerts yet. Create one to be notified when a ticker crosses a price.</p>'}${notes.length ? `<h3>Notifications</h3><div class="popover-list">${notes.slice(0, 10).map(n => `<div class="popover-item"><span>${escapeHtml(n.text)}</span></div>`).join('')}</div><button class="button button-quiet full" data-clear-notifications>Clear notifications</button>` : ''}<button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Alerts and notifications</h3>${alerts.length ? `<div class="popover-list">${alerts.map(a => `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(a.side)} $${Number(a.price).toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-alert="${escapeHtml(a.id)}" aria-label="Delete alert">×</button></div>`).join('')}</div>` : '<p class="popover-note">No price alerts yet. Create one to be notified when a ticker crosses a price.</p>'}${fundAlerts.length ? `<h3>Fundamental alerts</h3><div class="popover-list">${fundAlerts.map(a => { const metric = wlMetricByKey(a.metric); return `<div class="popover-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(metric ? metric.label : a.metric)} ${a.side === 'above' ? 'at or above' : 'at or below'} ${escapeHtml(wlFormatDisplayValue(metric, a.value))}${a.triggered ? ' · triggered' : ''}</span><button class="popover-delete" data-delete-fund-alert="${escapeHtml(a.id)}" aria-label="Delete fundamental alert">×</button></div>`; }).join('')}</div><p class="popover-note">Checked in-app on load and refresh. Not real-time monitoring; no email/push.</p>` : ''}${notes.length ? `<h3>Notifications</h3><div class="popover-list">${notes.slice(0, 10).map(n => `<div class="popover-item"><span>${escapeHtml(n.text)}</span></div>`).join('')}</div><button class="button button-quiet full" data-clear-notifications>Clear notifications</button>` : ''}<button class="button button-quiet full" data-close-popover>Close</button>`);
   lsSet(LS_KEYS.notifications, notes.map(n => ({ ...n, read: true })));
   updateNotificationsBadge();
 });
 document.querySelector('#accountBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
-  openPopover(`<h3>Guest — local only</h3><p class="popover-note">There is no Northstar account. Everything you save — ${favorites.size} starred ${favorites.size === 1 ? 'company' : 'companies'}, ${savedScreens().length} saved screens, ${loadAlerts().length} alerts — lives only in this browser and is never sent anywhere.</p><button class="button button-quiet full" id="clearSavedData">Clear all saved data</button><button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Guest — local only</h3><p class="popover-note">There is no Northstar account. Everything you save — ${favorites.size} starred ${favorites.size === 1 ? 'company' : 'companies'}, ${watchlistState.lists.length} watchlists, ${savedScreens().length} saved screens, ${loadAlerts().length} price alerts, ${loadFundAlerts().length} fundamental alerts, ${loadPortfolio().length} portfolio holdings — lives only in this browser and is never sent anywhere.</p><button class="button button-quiet full" id="clearSavedData">Clear all saved data</button><button class="button button-quiet full" data-close-popover>Close</button>`);
   document.querySelector('#clearSavedData').addEventListener('click', () => {
-    if (!confirm('Delete all Northstar data saved in this browser (stars, screens, alerts, notifications, column choices)?')) return;
+    if (!confirm('Delete all Northstar data saved in this browser (stars, watchlists and thesis notes, screens, alerts, notifications, portfolio holdings, column choices, saved peer groups)?')) return;
     Object.values(LS_KEYS).forEach(key => { try { localStorage.removeItem(key); } catch (error) { /* ignore */ } });
     favorites.clear();
+    watchlistState = normalizeWatchlists(null, []);
+    wlUnevaluatedIds = new Set();
     visibleCols = new Set(COLS.map(([key]) => key));
     saveColumns();
     renderRows();
+    if (!document.querySelector('#watchlistsView').hidden) renderWatchlist(false);
+    if (!document.querySelector('#portfolioView').hidden) renderPortfolio();
     updateNotificationsBadge();
     showToast('All saved Northstar data was cleared.');
     closePopover();
@@ -1122,7 +2364,7 @@ function portfolioRows(holdings, stocks) {
     const gain = value != null ? value - basis : null;
     totalCost += basis;
     if (value != null) { totalValue += value; valued++; }
-    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), sector: stock ? stock.sector : null, shares: h.shares, cost: h.cost, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
+    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), sector: stock ? stock.sector : null, shares: h.shares, cost: h.cost, date: h.date || null, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
   }
   return { rows, totals: { totalCost, totalValue, totalGain: totalValue - totalCost, totalGainPct: totalCost ? (totalValue - totalCost) / totalCost : null, valued } };
 }
@@ -1133,14 +2375,19 @@ function parsePortfolioCsv(text, knownTickers) {
   const holdings = [];
   const errors = [];
   const known = new Set(knownTickers || []);
-  (text || '').split(/\r?\n/).forEach((raw, i) => {
+  const lines = (text || '').split(/\r?\n/);
+  const cap = typeof WL_MAX_HOLDINGS !== 'undefined' ? WL_MAX_HOLDINGS : 1000;
+  if (lines.length > cap + 100) {
+    errors.push(`File has ${lines.length} lines; only the first ${cap} holdings were considered.`);
+  }
+  lines.slice(0, cap + 100).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
     const parts = line.split(',').map(p => p.trim());
     if (parts.length !== 3) { errors.push(`Line ${i + 1}: expected ticker,shares,cost per share.`); return; }
     const [ticker, sharesRaw, costRaw] = parts;
     const upper = ticker.toUpperCase();
-    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the 517-company universe.`); return; }
+    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the ${(known.size || 5530).toLocaleString('en-US')}-company universe.`); return; }
     const shares = Number(sharesRaw);
     const cost = Number(costRaw);
     if (!Number.isFinite(shares) || shares <= 0) { errors.push(`Line ${i + 1}: shares must be a number above zero.`); return; }
@@ -1166,37 +2413,83 @@ function portfolioRisk(rows, totals) {
     .sort((a, b) => b.value - a.value);
   return { largestTicker: largest.ticker, largestPct: largest.value / totals.totalValue, sectors };
 }
-function loadPortfolio() { return lsGet(LS_KEYS.portfolio, []); }
+function loadPortfolio() { return normalizePortfolio(lsGet(LS_KEYS.portfolio, [])); }
 function savePortfolio(holdings) { lsSet(LS_KEYS.portfolio, holdings); }
-function fmtMoney(n) { return n == null ? '—' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+function fmtMoney(n) { const v = (typeof n === 'number' && Number.isFinite(n)) ? n : null; return v == null ? '—' : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+let pfPerfYears = 5;
+let pfRenderSeq = 0;
+async function renderPortfolioPerformance(holdings, rows, seq) {
+  const el = document.querySelector('#portfolioPerformance');
+  if (!el) return;
+  if (!holdings.length) {
+    el.textContent = 'Add holdings to see value-weighted price performance.';
+    return;
+  }
+  el.textContent = 'Loading price history…';
+  const capped = holdings.slice(0, WL_FETCH_CAP);
+  const settled = await Promise.allSettled(capped.map(h => wlFetchChartPoints(h.ticker)));
+  if (seq !== pfRenderSeq) return; // a newer render owns the panel
+  const series = {};
+  capped.forEach((h, i) => {
+    series[h.ticker] = settled[i].status === 'fulfilled' ? settled[i].value : null;
+  });
+  const perf = portfolioPerformance(capped, rows, series, pfPerfYears, Math.floor(Date.now() / 1000));
+  if (perf.ret == null) {
+    el.textContent = `No usable ${pfPerfYears}Y price history for your valued holdings, so no performance figure is shown.`;
+    return;
+  }
+  const parts = [
+    `Value-weighted price performance, ${pfPerfYears}Y: ${perf.ret >= 0 ? '+' : ''}${(perf.ret * 100).toFixed(1)}% across ${perf.included.length} ${perf.included.length === 1 ? 'holding' : 'holdings'}, weighted by current value. Price only: excludes dividends, fees and taxes. The cost-basis gain above is separate.`,
+  ];
+  if (perf.partialCount) parts.push(`${perf.partialCount} ${perf.partialCount === 1 ? 'holding has' : 'holdings have'} shorter history than ${pfPerfYears}Y, so ${perf.partialCount === 1 ? 'its' : 'their'} return covers less than the full window.`);
+  if (perf.excluded.length) parts.push(`Excluded (no current value or no usable price history): ${perf.excluded.join(', ')}.`);
+  if (holdings.length > WL_FETCH_CAP) parts.push(`Covers the first ${WL_FETCH_CAP} of ${holdings.length} holdings.`);
+  el.textContent = parts.join(' ');
+}
 function renderPortfolio() {
+  const seq = ++pfRenderSeq;
   const table = document.querySelector('#portfolioTable');
   const empty = document.querySelector('#portfolioEmpty');
   const totalsEl = document.querySelector('#portfolioTotals');
-  const { rows, totals } = portfolioRows(loadPortfolio(), stocks);
+  const holdings = loadPortfolio();
+  const { rows, totals } = portfolioRows(holdings, stocks);
+  const allocations = portfolioAllocations(rows);
   empty.hidden = rows.length > 0;
-  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Price</th><th>Market value</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${r.shares}</td><td>${fmtMoney(r.cost)}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
+  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Purchase date</th><th>Price</th><th>Market value</th><th>Allocation</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${escapeHtml(r.shares)}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
   if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
+  const asOfEl = document.querySelector('#portfolioAsOf');
+  if (asOfEl) asOfEl.textContent = `${summaryVintageLabel()} · delayed snapshot prices; may be stale.`;
   const riskEl = document.querySelector('#portfolioRisk');
   if (riskEl) {
     const risk = portfolioRisk(rows, totals);
     riskEl.textContent = risk ? `Largest holding: ${risk.largestTicker}, ${(risk.largestPct * 100).toFixed(1)}% of portfolio value. Sectors: ${risk.sectors.map(s => `${s.sector} ${(s.pct * 100).toFixed(1)}%`).join(' · ')}` : '';
   }
   lucide.createIcons();
+  renderPortfolioPerformance(holdings, rows, seq);
 }
+document.querySelector('#portfolioPerfSwitch').addEventListener('click', event => {
+  const button = event.target.closest('[data-pf-years]');
+  if (!button) return;
+  pfPerfYears = Number(button.dataset.pfYears);
+  document.querySelectorAll('#portfolioPerfSwitch button').forEach(b => b.classList.toggle('selected', b === button));
+  renderPortfolio();
+});
 document.querySelector('#portfolioForm').addEventListener('submit', event => {
   event.preventDefault();
   const message = document.querySelector('#portfolioMessage');
   const ticker = document.querySelector('#portfolioTicker').value.trim().toUpperCase();
   const shares = Number(document.querySelector('#portfolioShares').value);
   const cost = Number(document.querySelector('#portfolioCost').value);
-  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the 517-company universe.`; return; }
+  const date = document.querySelector('#portfolioDate').value;
+  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the ${universeCountLabel()}-company universe.`; return; }
   if (!Number.isFinite(shares) || shares <= 0) { message.textContent = 'Shares must be a number above zero.'; return; }
   if (!Number.isFinite(cost) || cost < 0) { message.textContent = 'Cost per share must be a number of zero or more.'; return; }
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { message.textContent = 'Purchase date must be a valid date (YYYY-MM-DD), or left blank.'; return; }
+  const existed = loadPortfolio().some(h => h.ticker === ticker);
   const holdings = loadPortfolio().filter(h => h.ticker !== ticker);
-  holdings.push({ ticker, shares, cost });
+  holdings.push(date ? { ticker, shares, cost, date } : { ticker, shares, cost });
   savePortfolio(holdings);
-  message.textContent = `${ticker} added.`;
+  message.textContent = existed ? `${ticker} holding updated.` : `${ticker} added.`;
   document.querySelector('#portfolioForm').reset();
   renderPortfolio();
 });
@@ -1210,6 +2503,11 @@ document.querySelector('#portfolioCsv').addEventListener('change', async event =
   const file = event.target.files[0];
   const message = document.querySelector('#portfolioMessage');
   if (!file) return;
+  if (file.size > WL_IMPORT_MAX_BYTES) {
+    message.textContent = 'That file is larger than 2 MB, so nothing was imported.';
+    event.target.value = '';
+    return;
+  }
   const { holdings, errors } = parsePortfolioCsv(await file.text(), stocks.map(s => s.ticker));
   if (!holdings.length && errors.length) { message.textContent = errors.join(' '); return; }
   const merged = loadPortfolio().filter(h => !holdings.some(n => n.ticker === h.ticker));
@@ -1220,7 +2518,7 @@ document.querySelector('#portfolioCsv').addEventListener('change', async event =
 });
 document.querySelector('#portfolioDownload').addEventListener('click', () => {
   const holdings = loadPortfolio();
-  const blob = new Blob([holdings.map(h => `${h.ticker},${h.shares},${h.cost}`).join('\n')], { type: 'text/csv' });
+  const blob = new Blob([holdings.map(h => [csvCell(h.ticker), csvCell(h.shares), csvCell(h.cost)].join(',')).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'northstar-portfolio.csv';
@@ -1228,6 +2526,7 @@ document.querySelector('#portfolioDownload').addEventListener('click', () => {
   URL.revokeObjectURL(a.href);
 });
 document.querySelector('#portfolioClear').addEventListener('click', () => {
+  if (loadPortfolio().length && !confirm('Delete all portfolio holdings saved in this browser?')) return;
   savePortfolio([]);
   document.querySelector('#portfolioMessage').textContent = 'All holdings deleted.';
   renderPortfolio();
@@ -1238,11 +2537,37 @@ function showView(name) {
   document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
   const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover' }[name];
   if (link) document.querySelector(link).classList.add('active');
-  if (name === 'watchlists') renderWatchlist();
+  document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  closeMobileFilters();
+  if (name === 'watchlists') renderWatchlist(true);
   if (name === 'portfolio') renderPortfolio();
   if (name === 'discover') renderDiscover();
+  // Persist the view in the URL so a reload restores it (batch 2j).
+  // replaceState, not location.hash: switching views must not fill the
+  // Back-button history. A profile overwrites this with
+  // #profile-TICKER in openProfile (profile.js).
+  const hash = name === 'home' ? '' : `#${name}`;
+  history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   window.scrollTo(0, 0);
 }
+// Pure: the view a URL hash restores (batch 2j). Returns { view } for a
+// main view, { profile: ticker } for a profile, or null for home or an
+// unknown hash.
+function viewFromHash(hash) {
+  const raw = String(hash || '').replace(/^#/, '');
+  if (!raw) return null;
+  if (['screener', 'watchlists', 'portfolio', 'discover'].includes(raw)) return { view: raw };
+  const m = raw.match(/^profile-([A-Za-z0-9.\-]+)$/);
+  if (m) return { profile: m[1].toUpperCase() };
+  return null;
+}
+function restoreViewFromHash() {
+  const parsed = viewFromHash(location.hash);
+  if (!parsed) return;
+  if (parsed.view) showView(parsed.view);
+  else if (parsed.profile && window.openProfile) window.openProfile(parsed.profile);
+}
+window.addEventListener('hashchange', restoreViewFromHash);
 document.querySelector('#navHome').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#navScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
 document.querySelector('#navWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
@@ -1250,43 +2575,438 @@ document.querySelector('#navPortfolio').addEventListener('click', event => { eve
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
+document.querySelector('#homeFooterPortfolio').addEventListener('click', event => { event.preventDefault(); showView('portfolio'); });
+// Mobile bottom nav (visible at <=800px): the same views as the top bar.
+document.querySelectorAll('.mobile-nav button').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 document.querySelector('#homeCardScreens').addEventListener('click', () => showView('screener'));
 document.querySelector('#homeCardFundamentals').addEventListener('click', () => window.openProfile?.('NVDA'));
-document.querySelector('#homeCardValuation').addEventListener('click', () => showView('screener'));
+document.querySelector('#homeCardValuation').addEventListener('click', () => window.openProfile?.('NVDA', 'valuation'));
 document.querySelector('#homeFooterWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#homeFooterDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
-function renderWatchlist() {
+// --- Phase 9: watchlists -------------------------------------------
+// Multiple named lists with per-list columns and thesis notes, on
+// top of the old starred favorites. The 'starred' list mirrors the
+// screener stars both ways (syncStarredFromFavorites /
+// syncFavoritesFromStarred). Pure logic lives in watchlist.js;
+// this section owns storage, fetching and rendering. Metric
+// changes and performance cover at most the first 25 tickers of a
+// list (one financials / chart fetch each, cached in memory), and
+// the UI says so when a list is longer.
+const WL_FETCH_CAP = 25;
+// Phase 11: live quote refresh covers at most this many tickers per
+// render (4 batch requests of 25); the table note says so when a list
+// is longer, instead of fanning out unbounded requests.
+const WL_QUOTE_REFRESH_CAP = 100;
+const wlFinancialsCache = new Map(); // ticker -> Promise<changes|null>
+const wlChartCache = new Map(); // ticker -> Promise<points|null>
+let wlPerfYears = 5;
+let wlRenderSeq = 0;
+let wlQuoteRefreshInFlight = false;
+let wlUnevaluatedIds = new Set();
+
+function loadFundAlerts() { return normalizeFundAlerts(lsGet(LS_KEYS.fundAlerts, [])); }
+function saveFundAlerts(alerts) { lsSet(LS_KEYS.fundAlerts, alerts); }
+function wlActiveList() {
+  return watchlistState.lists.find(list => list.id === watchlistState.activeId)
+    || watchlistState.lists[0];
+}
+function wlKnownTickers() { return new Set(stocks.map(s => s.ticker)); }
+function wlFormatDisplayValue(metric, value) {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (!metric) return String(value);
+  if (metric.format === 'pct' || metric.format === 'pctPoints') return `${value.toFixed(1)}%`;
+  if (metric.format === 'usd') return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (metric.format === 'money') return fmtCap(value);
+  return `${value.toFixed(2)}x`;
+}
+function wlCell(key, stock) {
+  if (!stock) return '—';
+  // Dividend yield has no formatted string on the stock row (only
+  // divYieldNum), so format it here; every other WL key reuses the
+  // screener's formatted cell.
+  if (key === 'divYield') return stock.divYieldNum != null ? `${(stock.divYieldNum * 100).toFixed(2)}%` : '—';
+  return columnCell(key, stock);
+}
+// Fundamental alerts are checked against the stored summary
+// snapshot when it loads, on the minute refresh, and whenever the
+// watchlists view renders. In-app only: not real-time monitoring,
+// no email/push. An alert with no stored value stays untriggered
+// and is listed as not evaluated, never guessed.
+function evaluateFundamentalAlertsNow() {
+  const alerts = loadFundAlerts();
+  if (!alerts.length) { wlUnevaluatedIds = new Set(); return; }
+  const byTicker = {};
+  for (const alert of alerts) {
+    if (!(alert.ticker in byTicker)) {
+      byTicker[alert.ticker] = stocks.find(s => s.ticker === alert.ticker) || null;
+    }
+  }
+  const periodLabel = summaryVintageLabel().toLowerCase();
+  const result = evaluateFundamentalAlerts(alerts, byTicker, periodLabel);
+  wlUnevaluatedIds = new Set(result.unevaluated);
+  if (!result.newlyTriggered.length) return;
+  saveFundAlerts(result.alerts);
+  const notes = loadNotifications();
+  for (const hit of result.newlyTriggered) {
+    const metric = wlMetricByKey(hit.alert.metric);
+    const text = `${hit.alert.ticker} ${metric ? metric.label : hit.alert.metric} is ${hit.alert.side === 'above' ? 'at or above' : 'at or below'} ${wlFormatDisplayValue(metric, hit.alert.value)} (now ${wlFormatDisplayValue(metric, hit.actual)}, ${hit.periodLabel})`;
+    notes.unshift({ id: `n${Date.now()}${hit.alert.id}`, text, at: Date.now(), read: false });
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('Northstar fundamental alert', { body: text }); } catch (error) { /* in-page notification still stands */ }
+    }
+  }
+  lsSet(LS_KEYS.notifications, notes.slice(0, 50));
+  updateNotificationsBadge();
+  showToast('A fundamental alert was triggered. See the bell for details.');
+}
+function wlFetchMetricChanges(ticker) {
+  if (!wlFinancialsCache.has(ticker)) {
+    wlFinancialsCache.set(ticker, NorthstarAPI.financials(ticker)
+      .then(data => metricChangesFromAnnual(data && data.annual))
+      .catch(() => null));
+  }
+  return wlFinancialsCache.get(ticker);
+}
+function wlFetchChartPoints(ticker) {
+  if (!wlChartCache.has(ticker)) {
+    wlChartCache.set(ticker, NorthstarAPI.chart(ticker, '5y')
+      .then(data => (data && Array.isArray(data.points) ? data.points : null))
+      .catch(() => null));
+  }
+  return wlChartCache.get(ticker);
+}
+function wlMetricChangesText(changes) {
+  if (!changes) return '—';
+  const pp = value => `${value >= 0 ? '+' : ''}${value.toFixed(1)}pp`;
+  const pct = value => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%`;
+  const parts = [];
+  if (changes.opMarginDeltaPp != null) parts.push(`Op margin ${pp(changes.opMarginDeltaPp)} vs FY${changes.priorFy}`);
+  if (changes.netMarginDeltaPp != null) parts.push(`Net margin ${pp(changes.netMarginDeltaPp)} vs FY${changes.priorFy}`);
+  if (changes.revenueGrowth != null) parts.push(`Revenue ${pct(changes.revenueGrowth)} FY${changes.fy}`);
+  if (changes.epsChangePct != null) parts.push(`EPS ${pct(changes.epsChangePct)} FY${changes.fy}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
+async function wlFillMetricChanges(tickers, seq) {
+  const results = await Promise.allSettled(tickers.map(ticker => wlFetchMetricChanges(ticker)));
+  if (seq !== wlRenderSeq) return; // a newer render owns the table
+  results.forEach((result, i) => {
+    const el = document.querySelector(`[data-wl-changes="${tickers[i]}"]`);
+    if (el) el.textContent = wlMetricChangesText(result.status === 'fulfilled' ? result.value : null);
+  });
+}
+async function wlRenderPerformance(list, seq) {
+  const el = document.querySelector('#wlPerformance');
+  if (!el) return;
+  const tickers = list.tickers.slice(0, WL_FETCH_CAP);
+  if (!tickers.length) {
+    el.textContent = 'Add companies to this list to see equal-weight price performance.';
+    return;
+  }
+  el.textContent = 'Loading price history…';
+  const settled = await Promise.allSettled(tickers.map(ticker => wlFetchChartPoints(ticker)));
+  if (seq !== wlRenderSeq) return;
+  const series = {};
+  tickers.forEach((ticker, i) => {
+    series[ticker] = settled[i].status === 'fulfilled' ? settled[i].value : null;
+  });
+  const perf = equalWeightPerformance(series, wlPerfYears, Math.floor(Date.now() / 1000));
+  if (perf.ret == null) {
+    el.textContent = `No usable ${wlPerfYears}Y price history for the companies in "${list.name}", so no performance figure is shown.`;
+    return;
+  }
+  const parts = [
+    `Equal-weight price performance, ${wlPerfYears}Y: ${perf.ret >= 0 ? '+' : ''}${(perf.ret * 100).toFixed(1)}% across ${perf.count} ${perf.count === 1 ? 'company' : 'companies'} in "${list.name}". Price only, excludes dividends.`,
+  ];
+  if (perf.partialCount) parts.push(`${perf.partialCount} ${perf.partialCount === 1 ? 'company has' : 'companies have'} shorter history than ${wlPerfYears}Y, so ${perf.partialCount === 1 ? 'its' : 'their'} return covers less than the full window.`);
+  if (perf.missing.length) parts.push(`No usable price history for ${perf.missing.join(', ')}, excluded rather than counted as zero.`);
+  if (list.tickers.length > WL_FETCH_CAP) parts.push(`Covers the first ${WL_FETCH_CAP} of ${list.tickers.length} companies in this list.`);
+  el.textContent = parts.join(' ');
+}
+function wlRenderAlertsPanel() {
+  const priceEl = document.querySelector('#wlPriceAlerts');
+  if (priceEl) {
+    const alerts = loadAlerts();
+    priceEl.innerHTML = alerts.length
+      ? `<div class="wl-alert-list">${alerts.map(a => `<div class="wl-alert-item"><span>${escapeHtml(a.ticker)} price ${escapeHtml(a.side)} $${Number(a.price).toFixed(2)}${a.triggered ? ' · triggered' : ''}</span><button class="row-button" type="button" data-wl-delete-price-alert="${escapeHtml(a.id)}" aria-label="Delete price alert for ${escapeHtml(a.ticker)}">×</button></div>`).join('')}</div>`
+      : '<p class="wl-note">No price alerts yet. Create one from the screener toolbar.</p>';
+  }
+  const fundEl = document.querySelector('#wlFundAlerts');
+  if (fundEl) {
+    const alerts = loadFundAlerts();
+    fundEl.innerHTML = alerts.length
+      ? `<div class="wl-alert-list">${alerts.map(a => {
+          const metric = wlMetricByKey(a.metric);
+          const state = a.triggered ? 'triggered' : (wlUnevaluatedIds.has(a.id) ? 'not evaluated yet: no stored value' : 'waiting');
+          return `<div class="wl-alert-item"><span>${escapeHtml(a.ticker)} ${escapeHtml(metric ? metric.label : a.metric)} ${a.side === 'above' ? 'at or above' : 'at or below'} ${escapeHtml(wlFormatDisplayValue(metric, a.value))} · ${state}</span><button class="row-button" type="button" data-wl-delete-fund-alert="${escapeHtml(a.id)}" aria-label="Delete fundamental alert for ${escapeHtml(a.ticker)}">×</button></div>`;
+        }).join('')}</div>`
+      : '<p class="wl-note">No fundamental alerts yet. They check the stored summary metrics, for example ROE at or above 15%.</p>';
+  }
+}
+function wlPopulateMetricSelect() {
+  const select = document.querySelector('#fundAlertMetric');
+  if (!select || select.options.length) return;
+  select.innerHTML = WL_METRICS.map(m => `<option value="${m.key}">${escapeHtml(m.label)}</option>`).join('');
+  select.value = 'roe';
+  wlUpdateAlertUnit();
+}
+function wlUpdateAlertUnit() {
+  const select = document.querySelector('#fundAlertMetric');
+  const unit = document.querySelector('#fundAlertUnit');
+  if (!select || !unit) return;
+  const metric = wlMetricByKey(select.value);
+  unit.textContent = metric ? `in ${wlMetricUnit(metric)}` : '';
+}
+function renderWatchlist(refreshQuotesToo) {
+  const seq = ++wlRenderSeq;
+  evaluateFundamentalAlertsNow();
+  const list = wlActiveList();
+  const tabs = document.querySelector('#wlTabs');
+  if (tabs) {
+    tabs.innerHTML = watchlistState.lists.map(l => `<button type="button" role="tab" aria-selected="${l.id === list.id}" class="wl-tab${l.id === list.id ? ' active' : ''}" data-wl-tab="${escapeHtml(l.id)}">${escapeHtml(l.name)} <span class="wl-tab-count">${l.tickers.length}</span></button>`).join('');
+  }
+  const renameInput = document.querySelector('#wlRenameName');
+  if (renameInput && document.activeElement !== renameInput) renameInput.value = list.name;
+  const deleteBtn = document.querySelector('#wlDeleteList');
+  if (deleteBtn) {
+    deleteBtn.disabled = list.id === WL_STARRED_ID;
+    deleteBtn.title = list.id === WL_STARRED_ID
+      ? 'The Starred list mirrors the screener stars and cannot be deleted.'
+      : `Delete "${list.name}"`;
+  }
+  const columnsEl = document.querySelector('#wlColumns');
+  if (columnsEl) {
+    columnsEl.innerHTML = WL_METRICS.map(m => `<label class="wl-column-check"><input type="checkbox" data-wl-column="${m.key}"${list.columns.includes(m.key) ? ' checked' : ''} /> ${escapeHtml(m.label)}</label>`).join('');
+  }
+  wlPopulateMetricSelect();
   const table = document.querySelector('#watchlistTable');
   const empty = document.querySelector('#watchlistEmpty');
-  const rows = [...favorites].map(t => stocks.find(s => s.ticker === t)).filter(Boolean);
-  empty.hidden = rows.length > 0;
-  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Price</th><th>1D</th><th>Market cap</th><th>P/E</th><th></th></tr></thead><tbody>${rows.map(s => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td><td>${escapeHtml(s.price)}</td><td class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</td><td>${escapeHtml(s.cap)}</td><td>${escapeHtml(s.pe)}</td><td><button class="row-button" data-unstar="${escapeHtml(s.ticker)}" aria-label="Remove ${escapeHtml(s.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
+  const rows = list.tickers.map(ticker => ({ ticker, stock: stocks.find(s => s.ticker === ticker) || null }));
+  if (empty) empty.hidden = rows.length > 0;
+  const columns = list.columns.map(key => wlMetricByKey(key)).filter(Boolean);
+  table.innerHTML = rows.length ? `<thead><tr><th>Company</th>${columns.map(m => `<th>${escapeHtml(m.label)}</th>`).join('')}<th>Thesis note</th><th></th></tr></thead><tbody>${rows.map(({ ticker, stock }) => {
+    const note = list.notes[ticker] || '';
+    return `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(ticker)}"><span class="company-icon">${escapeHtml(stock ? stock.icon : ticker[0])}</span><span><span class="company-name">${escapeHtml(stock ? stock.name : ticker)}</span><span class="company-ticker">${escapeHtml(ticker)}</span></span></button><div class="wl-changes" data-wl-changes="${escapeHtml(ticker)}">Metric changes loading…</div></td>${columns.map(m => `<td>${wlCell(m.key, stock)}</td>`).join('')}<td class="wl-note-cell">${note ? `<span class="wl-note-text">${escapeHtml(note)}</span>` : '—'} <button class="button button-quiet wl-note-edit" type="button" data-wl-note="${escapeHtml(ticker)}">${note ? 'Edit' : 'Add note'}</button></td><td><button class="row-button" type="button" data-wl-remove="${escapeHtml(ticker)}" aria-label="Remove ${escapeHtml(ticker)} from ${escapeHtml(list.name)}">×</button></td></tr>`;
+  }).join('')}</tbody>` : '';
+  const noteEl = document.querySelector('#wlTableNote');
+  if (noteEl) {
+    const parts = [`Fundamentals from the stored summary (${summaryVintageLabel().toLowerCase()}); prices are delayed. A dash means the value is not stored for that company, never an estimate. Metric changes compare the latest reported fiscal year with the prior one.`];
+    if (list.tickers.length > WL_FETCH_CAP) parts.push(`Metric changes and performance cover the first ${WL_FETCH_CAP} of ${list.tickers.length} companies in this list.`);
+    if (list.tickers.length > WL_QUOTE_REFRESH_CAP) parts.push(`Live quote refresh covers the first ${WL_QUOTE_REFRESH_CAP} of ${list.tickers.length} companies in this list.`);
+    noteEl.textContent = parts.join(' ');
+  }
+  wlRenderAlertsPanel();
   lucide.createIcons();
-  if (rows.length) {
+  if (rows.length) wlFillMetricChanges(list.tickers.slice(0, WL_FETCH_CAP), seq);
+  wlRenderPerformance(list, seq);
+  if (refreshQuotesToo && rows.length && !wlQuoteRefreshInFlight) {
+    wlQuoteRefreshInFlight = true;
     const chunks = [];
-    for (let i = 0; i < rows.length; i += 25) chunks.push(rows.slice(i, i + 25).map(s => s.ticker));
-    chunks.forEach(async tickers => {
-      try {
-        const { quotes } = await NorthstarAPI.quotes(tickers);
-        quotes.forEach(quote => {
+    const refreshRows = rows.slice(0, WL_QUOTE_REFRESH_CAP);
+    for (let i = 0; i < refreshRows.length; i += 25) chunks.push(refreshRows.slice(i, i + 25).map(r => r.ticker));
+    Promise.allSettled(chunks.map(tickers => NorthstarAPI.quotes(tickers))).then(results => {
+      wlQuoteRefreshInFlight = false;
+      let changed = false;
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue;
+        for (const quote of result.value.quotes || []) {
           const stock = stocks.find(item => item.ticker === quote.symbol);
-          if (!stock) return;
-          stock.price = `$${Number(quote.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          stock.change = `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-          stock.priceNum = quote.price;
-          stock.changeNum = quote.changePercent;
-        });
-        renderWatchlist();
-        renderRows();
-      } catch (error) { /* keep the summary values when the feed is down */ }
+          if (!stock) continue;
+          stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+          stock.priceNum = fin(quote.price);
+          stock.changeNum = fin(quote.changePercent);
+          changed = true;
+        }
+      }
+      // Re-render without another quote fetch: the old code called
+      // renderWatchlist() here, which fetched quotes again forever.
+      if (changed && !document.querySelector('#watchlistsView').hidden) renderWatchlist(false);
+      if (changed) renderRows();
     });
   }
 }
+function wlApplyResult(result, successMessage) {
+  const message = document.querySelector('#wlMessage');
+  if (result.error) {
+    if (message) message.textContent = result.error;
+    return false;
+  }
+  watchlistState = result.state;
+  saveWatchlists();
+  if (message) message.textContent = successMessage || '';
+  renderWatchlist(false);
+  return true;
+}
+document.querySelector('#wlTabs').addEventListener('click', event => {
+  const tab = event.target.closest('[data-wl-tab]');
+  if (tab) wlApplyResult(wlSetActive(watchlistState, tab.dataset.wlTab), '');
+});
+document.querySelector('#wlCreateForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = document.querySelector('#wlNewListName');
+  if (wlApplyResult(wlCreateList(watchlistState, input.value), `List "${input.value.trim()}" created.`)) input.value = '';
+});
+document.querySelector('#wlRenameForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = document.querySelector('#wlRenameName');
+  wlApplyResult(wlRenameList(watchlistState, watchlistState.activeId, input.value), 'List renamed.');
+});
+document.querySelector('#wlDeleteList').addEventListener('click', () => {
+  const list = wlActiveList();
+  if (list.id === WL_STARRED_ID) return;
+  if (!confirm(`Delete the watchlist "${list.name}" and its thesis notes? The companies themselves stay in the screener.`)) return;
+  wlApplyResult(wlDeleteList(watchlistState, list.id), `List "${list.name}" deleted.`);
+});
+document.querySelector('#wlAddForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = document.querySelector('#wlAddTicker');
+  const ticker = input.value.trim().toUpperCase();
+  if (!stocksLoaded) {
+    document.querySelector('#wlMessage').textContent = 'The company list is still loading; try again in a moment.';
+    return;
+  }
+  const list = wlActiveList();
+  if (wlApplyResult(wlAddTicker(watchlistState, list.id, ticker, wlKnownTickers()), `${ticker} added to "${list.name}".`)) {
+    input.value = '';
+    if (list.id === WL_STARRED_ID) { syncFavoritesFromStarred(); renderRows(); }
+  }
+});
+document.querySelector('#wlColumns').addEventListener('change', () => {
+  const keys = [...document.querySelectorAll('[data-wl-column]:checked')].map(el => el.dataset.wlColumn);
+  const result = wlSetColumns(watchlistState, watchlistState.activeId, keys);
+  if (result.error) {
+    document.querySelector('#wlMessage').textContent = result.error;
+    renderWatchlist(false); // restore the checkbox that was just cleared
+    return;
+  }
+  watchlistState = result.state;
+  saveWatchlists();
+  renderWatchlist(false);
+});
 document.querySelector('#watchlistTable').addEventListener('click', event => {
-  const unstar = event.target.closest('[data-unstar]');
-  if (unstar) { favorites.delete(unstar.dataset.unstar); saveFavorites(); renderWatchlist(); renderRows(); return; }
+  const remove = event.target.closest('[data-wl-remove]');
+  if (remove) {
+    const list = wlActiveList();
+    if (wlApplyResult(wlRemoveTicker(watchlistState, list.id, remove.dataset.wlRemove), `${remove.dataset.wlRemove} removed from "${list.name}".`)
+      && list.id === WL_STARRED_ID) {
+      syncFavoritesFromStarred();
+      renderRows();
+    }
+    return;
+  }
+  const noteBtn = event.target.closest('[data-wl-note]');
+  if (noteBtn) {
+    const list = wlActiveList();
+    const ticker = noteBtn.dataset.wlNote;
+    const current = list.notes[ticker] || '';
+    const text = prompt(`Thesis note for ${ticker} in "${list.name}" (blank clears it, up to ${WL_NOTE_MAX} characters):`, current);
+    if (text == null) return;
+    wlApplyResult(wlSetNote(watchlistState, list.id, ticker, text), text.trim() ? `Note saved for ${ticker}.` : `Note cleared for ${ticker}.`);
+    return;
+  }
   const row = event.target.closest('[data-stock]');
   if (row) window.openProfile?.(row.dataset.stock);
+});
+document.querySelector('#wlPerfSwitch').addEventListener('click', event => {
+  const button = event.target.closest('[data-wl-years]');
+  if (!button) return;
+  wlPerfYears = Number(button.dataset.wlYears);
+  document.querySelectorAll('#wlPerfSwitch button').forEach(b => b.classList.toggle('selected', b === button));
+  wlRenderPerformance(wlActiveList(), wlRenderSeq);
+});
+document.querySelector('#fundAlertMetric').addEventListener('change', wlUpdateAlertUnit);
+document.querySelector('#fundAlertForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const message = document.querySelector('#fundAlertMessage');
+  const ticker = document.querySelector('#fundAlertTicker').value.trim().toUpperCase();
+  const metric = wlMetricByKey(document.querySelector('#fundAlertMetric').value);
+  const side = document.querySelector('#fundAlertSide').value;
+  const value = Number(document.querySelector('#fundAlertValue').value);
+  if (!stocksLoaded) { message.textContent = 'The company list is still loading; try again in a moment.'; return; }
+  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the ${universeCountLabel()}-company universe.`; return; }
+  if (!metric) { message.textContent = 'Choose a metric.'; return; }
+  if (!Number.isFinite(value)) { message.textContent = `Enter a value in ${wlMetricUnit(metric)}, for example ${metric.format === 'pct' || metric.format === 'pctPoints' ? '15' : '20'}.`; return; }
+  if ((metric.format === 'usd' || metric.format === 'money') && value <= 0) { message.textContent = 'Enter a value above zero.'; return; }
+  const alerts = loadFundAlerts();
+  alerts.push({ id: `f${Date.now()}`, ticker, metric: metric.key, side, value, triggered: false, createdAt: Date.now() });
+  saveFundAlerts(alerts);
+  message.textContent = `Alert created: ${ticker} ${metric.label} ${side === 'above' ? 'at or above' : 'at or below'} ${wlFormatDisplayValue(metric, value)}. Checked in-app on load and refresh, not in real time.`;
+  document.querySelector('#fundAlertForm').reset();
+  document.querySelector('#fundAlertMetric').value = metric.key;
+  wlUpdateAlertUnit();
+  evaluateFundamentalAlertsNow();
+  wlRenderAlertsPanel();
+  updateNotificationsBadge();
+});
+document.querySelector('#watchlistsView').addEventListener('click', event => {
+  const delPrice = event.target.closest('[data-wl-delete-price-alert]');
+  if (delPrice) {
+    lsSet(LS_KEYS.alerts, loadAlerts().filter(a => a.id !== delPrice.dataset.wlDeletePriceAlert));
+    updateNotificationsBadge();
+    wlRenderAlertsPanel();
+    showToast('Price alert deleted.');
+    return;
+  }
+  const delFund = event.target.closest('[data-wl-delete-fund-alert]');
+  if (delFund) {
+    saveFundAlerts(loadFundAlerts().filter(a => a.id !== delFund.dataset.wlDeleteFundAlert));
+    updateNotificationsBadge();
+    wlRenderAlertsPanel();
+    showToast('Fundamental alert deleted.');
+  }
+});
+document.querySelector('#wlExport').addEventListener('click', () => {
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    watchlists: watchlistState,
+    portfolio: loadPortfolio(),
+    fundAlerts: loadFundAlerts(),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'northstar-watchlists.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  document.querySelector('#wlIoMessage').textContent = 'Exported watchlists, portfolio and fundamental alerts to JSON.';
+});
+document.querySelector('#wlImport').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  const message = document.querySelector('#wlIoMessage');
+  event.target.value = '';
+  if (!file) return;
+  if (file.size > WL_IMPORT_MAX_BYTES) {
+    message.textContent = 'That file is larger than 2 MB, so nothing was imported.';
+    return;
+  }
+  if (!stocksLoaded) { message.textContent = 'The company list is still loading; try the import again in a moment.'; return; }
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (error) {
+    message.textContent = 'That file is not valid JSON, so nothing was imported.';
+    return;
+  }
+  const result = validateWatchlistImport(parsed, wlKnownTickers());
+  const summary = `${result.state.lists.length} watchlists, ${result.portfolio.length} portfolio holdings and ${result.fundAlerts.length} fundamental alerts`;
+  if (!confirm(`Replace your saved watchlists, portfolio and fundamental alerts with this import (${summary})?${result.errors.length ? ` ${result.errors.length} item${result.errors.length === 1 ? '' : 's'} will be skipped; details after import.` : ''}`)) {
+    message.textContent = 'Import cancelled; nothing was changed.';
+    return;
+  }
+  watchlistState = result.state;
+  saveWatchlists();
+  syncFavoritesFromStarred();
+  savePortfolio(result.portfolio);
+  saveFundAlerts(result.fundAlerts);
+  evaluateFundamentalAlertsNow();
+  renderWatchlist(false);
+  renderRows();
+  updateNotificationsBadge();
+  const skipped = result.errors.length
+    ? ` Skipped ${result.errors.length}: ${result.errors.slice(0, 5).join(' ')}${result.errors.length > 5 ? ` And ${result.errors.length - 5} more.` : ''}`
+    : '';
+  message.textContent = `Imported ${summary}.${skipped}`;
 });
 function discoverList(title, rows, format) {
   return `<article class="discover-card"><h3>${title}</h3>${rows.length ? `<ol>${rows.map(s => `<li><button class="row-button discover-row" data-stock="${escapeHtml(s.ticker)}"><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span><b>${format(s)}</b></button></li>`).join('')}</ol>` : '<p class="popover-note">No data yet — still loading the company list.</p>'}</article>`;
@@ -1309,12 +3029,55 @@ document.querySelector('#discoverGrid').addEventListener('click', event => {
   if (row) window.openProfile?.(row.dataset.stock);
 });
 
-// --- Detail drawer: open the full profile for the shown company ---
-let drawerTicker = '';
-document.querySelector('#openProfileBtn').addEventListener('click', () => { if (drawerTicker) window.openProfile?.(drawerTicker); });
 updateNotificationsBadge();
+
+// --- Lazy profile modules (Phase 12) ---
+// dcf.js, peer-compare.js, research.js and profile.js are only needed
+// once a company profile opens, so they no longer load with the page:
+// 248 KB raw / 68 KB gzip stays off the initial load (and off the
+// parse path) for every visit that never opens a profile. The first
+// openProfile call loads them in order — the same order index.html
+// used — then profile.js replaces window.openProfile with the real
+// one and the queued call runs. A failed load resets so the next
+// click retries; scripts that already loaded are never re-inserted
+// (peer-compare.js declares consts, which cannot be redeclared).
+const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=36'];
+const profileScriptsLoaded = new Set();
+let profileScriptsPromise = null;
+function loadProfileScripts() {
+  if (!profileScriptsPromise) {
+    profileScriptsPromise = PROFILE_SCRIPTS.reduce((chain, src) => chain.then(() => {
+      if (profileScriptsLoaded.has(src)) return undefined;
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = () => { profileScriptsLoaded.add(src); resolve(); };
+        script.onerror = () => { script.remove(); reject(new Error(`Could not load ${src}`)); };
+        document.head.appendChild(script);
+      });
+    }), Promise.resolve()).catch(error => { profileScriptsPromise = null; throw error; });
+  }
+  return profileScriptsPromise;
+}
+window.openProfile = function (symbol, section) {
+  return loadProfileScripts()
+    .then(() => {
+      // profile.js restores the view from the hash when it loads;
+      // this call is already opening the profile, so it must not
+      // restore (and open) a second time.
+      window.__northstarProfileOpened = true;
+      return window.openProfile(symbol, section);
+    })
+    .catch(() => { showToast('The company profile could not load. Check your connection and try again.'); });
+};
 
 renderRows(); lucide.createIcons();
 setSort('cap', 'desc');
 loadUniverse(); refreshStrip();
+// Restore the view from the URL on load (batch 2j). This used to run
+// at the end of profile.js; with the profile modules lazy (Phase 12)
+// it runs here, so #screener / #watchlists / #portfolio / #discover
+// restore without loading them, and #profile-TICKER goes through the
+// loader above.
+restoreViewFromHash();
 setInterval(() => { refreshQuotes(); refreshStrip(); }, 60000);
