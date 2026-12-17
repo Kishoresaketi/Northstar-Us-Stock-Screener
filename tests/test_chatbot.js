@@ -30,7 +30,7 @@ assert(fu.includes('missing for Q3 FY2026'), fu);
 assert(fu.includes('Debt / equity went from 0.21x'), fu);
 assert(!fu.includes('two comparable periods'), fu);
 assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
-assert(html.includes('styles.css?v=13') && html.includes('chatbot.js?v=4'), html);
+assert(html.includes('styles.css?v=14') && html.includes('chatbot.js?v=5'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);
@@ -66,5 +66,22 @@ assert(h3.includes('The scorecard') && h3.includes('Net margin') && h3.includes(
 const h4=chat.answerCompareHTML([data,nvda],'Compare AAOI revenue with NVDA since FY2024',{});
 assert(h4.includes('Head to head') && h4.includes('AAOI') && h4.includes('NVDA') && h4.includes('ns-bar'), h4);
 assert(css.includes('.ns-bar') && css.includes('.ns-mix') && css.includes('.ns-read'), css);
+
+// Bar widths scale to biggest driver in section and stay put (no 100% animation)
+const barWidths=[...h1.matchAll(/ns-fill[^>]*data-w="(\d+)"[^>]*style="flex:0 0 (\d+)%;width:(\d+)%;max-width:(\d+)%"/g)];
+assert(barWidths.length>=8, h1);
+barWidths.forEach(m=>assert(m[1]===m[2]&&m[2]===m[3]&&m[3]===m[4], m[0]));
+const widths=barWidths.map(m=>Number(m[1]));
+assert(widths[0]===100, widths); // Non-current assets, biggest in Where it sits
+assert(widths[1]>=35&&widths[1]<=45, widths); // Cash +$538M vs +$1.35B
+assert(widths.some(w=>w<30), widths); // smaller drivers are not full width
+assert(!widths.every(w=>w===100), widths);
+// Funding mix segments: explicit flex-basis, colors, shares sum to exactly 100
+const segs=[...h1.matchAll(/ns-mix-seg" data-w="(\d+)" style="flex:0 0 (\d+)%;width:(\d+)%;background:(#[0-9a-f]{6})"/gi)];
+assert(segs.length>=2, h1);
+assert(segs.reduce((s,m)=>s+Number(m[1]),0)===100, segs.map(m=>m[1]));
+segs.forEach(m=>assert(m[1]===m[2]&&m[2]===m[3]&&Number(m[1])>0, m[0]));
+assert(css.includes('.ns-bar>.ns-fill')&&css.includes('.ns-mix>.ns-mix-seg')&&css.includes('animation:none'), css);
+assert(css.includes('height:14px')&&css.includes('min-height:14px'), css);
 console.log(h1.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,900));
 console.log('test_chatbot.js PASS');
