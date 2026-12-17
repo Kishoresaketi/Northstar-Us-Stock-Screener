@@ -63,14 +63,21 @@ global.document = {
 globalThis.lucide = { createIcons() {} };
 
 const fns = ['fmtMillions', 'fmtCap', 'fmtPct', 'fmtSignedPct', 'fmtNum',
-  'fmtDollars', 'fmtDays', 'table', 'emptyTable', 'halfYearly',
-  'halfYearlyRatios', 'ttmFor', 'growthFor', 'profitRowsFor',
+  'fmtDollars', 'fmtDays', 'escapeHtml', 'table', 'emptyTable', 'halfYearly',
+  'halfYearlyRatios', 'currencyOf', 'currencyUnitLabel', 'parseQuarterLabel', 'consecutiveQuarters', 'ttmFor', 'growthFor', 'profitRowsFor',
   'renderProfit', 'balanceRowsFor', 'cashflowRowsFor', 'ratiosRowsFor',
   'renderPeriodSection', 'renderBalance', 'renderCashflow', 'renderRatios',
   'renderGrowth', 'edgarLinks', 'movingAverage', 'movingAverageSeries',
   'isDailySeries', 'cagrFor', 'roeAvgFor', 'ttmGrowthFor', 'priceCagrFor',
-  'cagrValues', 'growthCardsHtml'];
+  'cagrValues', 'growthCardsHtml', 'cellNumber', 'filterStatementRows',
+  'sortStatementRows', 'applyStatementView', 'storeStatementTable'];
 for (const name of fns) eval(extract(name));
+// Statement-table state lives at module level in profile.js; the
+// extracted render functions reference these bindings, so define them
+// here (Phase 3).
+const statementBuilt = {};
+const statementSort = {};
+const statementFilter = {};
 // halfYearly reads the field lists, which are consts in profile.js —
 // const/let never leak out of an eval, so put them on globalThis,
 // where the eval'd functions resolve them as bare identifiers.
@@ -190,6 +197,7 @@ check(isDailySeries(loadChart('AAPL', '3y').points), 'AAPL 3y series is daily');
 check(!isDailySeries(loadChart('AAPL', '5y').points), 'AAPL 5y series is not daily (weekly points, no day averages)');
 check(!isDailySeries(loadChart('AAPL', 'max').points), 'AAPL max series is not daily (monthly points, no day averages)');
 check(!isDailySeries(loadChart('AAPL', '1mo').points.slice(0, 1)), 'a single point is not a daily series');
+check(!isDailySeries([[1000, 10], [1300, 10.1], [1600, 10.2]]), '5-minute intraday points are not a daily series');
 const msftCloses = loadChart('MSFT', '1y').points.map(p => p[1]);
 check(movingAverage(msftCloses, 200) !== null, 'MSFT 200-day avg computes from its 1y series too');
 
