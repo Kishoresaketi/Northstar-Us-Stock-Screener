@@ -1,8 +1,9 @@
 """Vercel serverless function: search companies by ticker or name.
 
-Matches against the S&P 500 + Nasdaq-100 universe snapshot first (so the
-results always have a sector and a known name), then falls back to SEC
-company_tickers.json for any other US-listed ticker.
+Matches against the full listed universe first (scripts/universe/
+all_listed.json, 5,530 common stocks, so the results always have a known
+name; sector is known only for the 517 index members), then falls back to
+SEC company_tickers.json for any other US-listed ticker.
 """
 
 import json
@@ -16,6 +17,15 @@ import lib.edgar as edgar
 import lib.validate as validate  # NS-04/NS-05: shared input validation
 
 MAX_RESULTS = 10
+
+# NS-03: per-IP rate limit (60 requests/minute), same pattern as
+# api/quotes.py. In-memory and per-process: on Vercel each serverless
+# instance keeps its own buckets, so this is best-effort per instance;
+# Vercel's platform limits are the real control. It still blunts one
+# client hammering a warm instance.
+RATE_LIMIT_MAX = 60
+RATE_LIMIT_WINDOW = 60  # seconds
+_rate_buckets = {}  # client IP -> deque of request timestamps (seconds)
 
 
 def search_companies(query):
@@ -45,8 +55,24 @@ def search_companies(query):
     return results[:MAX_RESULTS]
 
 
+def _client_ip(handler):
+    return validate.client_ip(handler)
+
+
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if _rate_limited(self):
+            self._send(429, {"error": "Too many requests, try again shortly"},
+                       extra_headers={"Retry-After": "60"})
+            return
         import urllib.parse
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         text = query.get("q", [""])[0]
@@ -61,12 +87,17 @@ class handler(BaseHTTPRequestHandler):
             return
         self._send(200, body)
 
-    def _send(self, status, obj):
+    def _send(self, status, obj, extra_headers=None):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "max-age=3600")
+        # Phase 11: only success is cacheable; errors (incl. 429) are
+        # no-store so a transient failure is never served from cache.
+        self.send_header("Cache-Control",
+                         "max-age=3600" if status == 200 else "no-store")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 

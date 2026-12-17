@@ -21,7 +21,6 @@ sys.path.insert(0, ROOT)
 
 import lib.edgar as edgar
 
-UNIVERSE_PATH = os.path.join(ROOT, "scripts", "universe", "universe.json")
 OUT_PATH = os.path.join(ROOT, "data", "cik-map.json")
 
 
@@ -40,9 +39,7 @@ def build_cik_map(tickers):
 
 
 def main():
-    with open(UNIVERSE_PATH, encoding="utf-8") as fh:
-        universe = json.load(fh)
-    out, missing = build_cik_map(sorted(universe))
+    out, missing = build_cik_map(sorted(edgar.universe()))
     tmp = OUT_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(out, fh)

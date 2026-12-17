@@ -7,9 +7,11 @@ the dividend yield in the metrics block.
 Only the statements keys are replaced (annual / quarterly / ratios /
 quarterly_ratios); the metrics block is recomputed from the same
 facts with the stored price, so the new dividend yield lands in the
-static files without a new Yahoo call. Price, peers, pros, cons, asOf
-and source are preserved from the existing file, so the rebuild
-changes no unrelated data. A ticker that fails to rebuild keeps its
+static files without a new Yahoo call. Price and peers are preserved
+(peers keep their build-time vintage, labelled in the UI); pros/cons
+are recomputed from the new statements, and asOf/generatedAt are
+stamped fresh -- the displayed build date is the data vintage, not
+the previous build's date. A ticker that fails to rebuild keeps its
 old file; a ticker whose metrics fail keeps its old metrics block.
 
 The backup lives under ~/workspace/northstar-screener (not /tmp,
@@ -75,6 +77,11 @@ def rebuild_one(symbol, backup_dir):
     new["quarterly"] = stmts["quarterly"]
     new["ratios"] = stmts["ratios"]
     new["quarterly_ratios"] = stmts["quarterly_ratios"]
+    new["currency"] = stmts.get("currency")
+    # Fresh build stamp: statements+metrics were just recomputed, so
+    # asOf must say so (it previously kept the old build's date).
+    new["asOf"] = int(time.time())
+    new["generatedAt"] = new["asOf"]
     # Metrics are recomputed from the same facts with the stored price
     # (no new Yahoo call): this carries the new dividend yield into
     # the static files. changePercent is not computed by metrics(),
@@ -83,7 +90,16 @@ def rebuild_one(symbol, backup_dir):
         try:
             metrics = edgar.metrics(symbol, price=old["price"])
             metrics["changePercent"] = old.get("metrics", {}).get("changePercent")
+            metrics["generatedAt"] = new["asOf"]
+            metrics["asOf"] = new["asOf"]
             new["metrics"] = metrics
+            new["currency"] = metrics.get("currency", new.get("currency"))
+            peer_metrics = [p for p in old.get("peers") or []
+                            if isinstance(p, dict)]
+            pc = edgar.pros_cons(metrics, stmts["annual"],
+                                 stmts["ratios"], peer_metrics)
+            new["pros"] = pc["pros"]
+            new["cons"] = pc["cons"]
         except Exception:
             pass
     tmp = path + ".tmp"
@@ -241,9 +257,7 @@ def main():
             shutil.rmtree(args.backup)
         shutil.copytree(DATA, args.backup)
         print(f"backup: {args.backup} ({len(os.listdir(args.backup))} files)")
-        universe = json.load(open(os.path.join(
-            ROOT, "scripts", "universe", "universe.json"), encoding="utf-8"))
-        symbols = sorted(universe)
+        symbols = sorted(edgar.universe())
         print(f"rebuilding {len(symbols)} tickers with {args.workers} workers...")
         failed = []
         done = 0

@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler
@@ -12,6 +13,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import lib.validate as validate  # NS-05: shared ticker validator
 
 VALID_RANGES = {"1d", "1mo", "6mo", "1y", "3y", "5y", "10y", "max"}
+
+# NS-03: per-IP rate limit (60 requests/minute), same pattern as
+# api/quotes.py. In-memory and per-process: on Vercel each serverless
+# instance keeps its own buckets, so this is best-effort per instance;
+# Vercel's platform limits are the real control. It still blunts one
+# client hammering a warm instance.
+RATE_LIMIT_MAX = 60
+RATE_LIMIT_WINDOW = 60  # seconds
+_rate_buckets = {}  # client IP -> deque of request timestamps (seconds)
 
 
 def get_chart(symbol, period):
@@ -27,7 +37,7 @@ def get_chart(symbol, period):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={urllib.parse.quote(period)}&interval={interval}"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=10) as response:
-        payload = json.load(response)
+        payload = validate.read_json_bounded(response, 4_000_000)
     result = payload["chart"]["result"][0]
     closes = result.get("indicators", {}).get("quote", [{}])[0].get("close", [])
     points = [[stamp, close] for stamp, close in zip(result.get("timestamp", []), closes) if close is not None]
@@ -49,8 +59,24 @@ def get_chart(symbol, period):
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
 
 
+def _client_ip(handler):
+    return validate.client_ip(handler)
+
+
+def _rate_limited(handler, cost=1):
+    """True when this client already used its request budget this window.
+    Phase 11: shared implementation in lib.validate -- validated client
+    IP, expiry/oldest bucket eviction (never clear-all), cost weighting."""
+    return validate.rate_limited(_rate_buckets, handler, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=cost)
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if _rate_limited(self):
+            self._send(429, {"error": "Too many requests, try again shortly"},
+                       extra_headers={"Retry-After": "60"})
+            return
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         symbol = query.get("symbol", [""])[0].upper()
         period = query.get("range", ["1y"])[0]
@@ -64,12 +90,14 @@ class handler(BaseHTTPRequestHandler):
             return
         self._send(200, body)
 
-    def _send(self, status, obj):
+    def _send(self, status, obj, extra_headers=None):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
