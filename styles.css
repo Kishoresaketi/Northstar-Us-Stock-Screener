@@ -74,14 +74,14 @@
 
 /* Chatbot nerd: floats through the page on the right edge, vertically
    centered, follows scroll, speech bubble names the context ticker. */
-.chat-toggle{position:fixed;right:14px;top:50%;transform:translateY(-50%);z-index:1200;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-radius:999px;border:2px solid var(--accent,#5d56fa);background:var(--surface,#fff);color:inherit;box-shadow:0 12px 36px rgba(0,0,0,.28);cursor:pointer;font:700 13px Inter,Arial,sans-serif;animation:nerd-bob 3.2s ease-in-out infinite}
+.chat-toggle{position:fixed;right:14px;top:50%;bottom:auto;transform:translateY(-50%);z-index:1200;display:flex;align-items:center;gap:10px;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;font:700 13px Inter,Arial,sans-serif;animation:nerd-bob 3.2s ease-in-out infinite}
 .chat-toggle::after{content:"";position:absolute;inset:-7px;border-radius:999px;border:2px solid rgba(93,86,250,.45);animation:nerd-pulse 2.6s ease-out infinite;pointer-events:none}
 .chat-toggle:hover{transform:translateY(-50%) scale(1.04)}
 .chat-toggle.chat-open .chat-bubble{display:none}
-.chat-bubble{white-space:nowrap}
-.nerd-wrap{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#eef2ff;flex:0 0 auto}
+.chat-bubble{position:relative;white-space:nowrap;background:var(--surface,#fff);border:2px solid var(--accent,#5d56fa);border-radius:16px;padding:10px 14px;box-shadow:0 12px 36px rgba(0,0,0,.28)}.chat-bubble::after{content:"";position:absolute;right:-9px;top:50%;width:14px;height:14px;background:var(--surface,#fff);border-top:2px solid var(--accent,#5d56fa);border-right:2px solid var(--accent,#5d56fa);transform:translateY(-50%) rotate(45deg)}
+.nerd-wrap{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#eef2ff;border:2px solid var(--accent,#5d56fa);box-shadow:0 12px 36px rgba(0,0,0,.28);flex:0 0 auto}
 .nerd-small{width:40px;height:40px}
-.nerd-svg{width:42px;height:42px}
+.nerd-svg{width:50px;height:50px}
 .nerd-small .nerd-svg{width:36px;height:36px}
 .nerd-eye{transform-origin:center;animation:nerd-blink 4.4s infinite}
 @keyframes nerd-bob{0%,100%{margin-top:0}50%{margin-top:-7px}}
@@ -106,4 +106,4 @@
 .chat-msg.bot{align-self:flex-start;background:rgba(127,127,127,.13)}
 .chat-form{display:flex;gap:8px;margin-top:10px}
 .chat-form input{flex:1;min-width:0;padding:11px;border-radius:10px;border:1px solid var(--line,#ccc);background:transparent;color:inherit;font-size:13px}
-@media(max-width:800px){.chat-toggle{right:10px;top:auto;bottom:150px;transform:none;padding:6px 8px 6px 11px}.chat-toggle:hover{transform:scale(1.04)}.chat-bubble{font-size:12px}.nerd-wrap{width:40px;height:40px}.nerd-svg{width:36px;height:36px}.chat-panel{right:10px;left:10px;width:auto;top:auto;bottom:74px;transform:none;height:min(72dvh,640px)}}
+@media(max-width:800px){.chat-toggle{right:8px;top:50%;bottom:auto;transform:translateY(-50%);gap:7px}.chat-toggle:hover{transform:translateY(-50%) scale(1.04)}.chat-bubble{padding:8px 10px}.chat-bubble{font-size:12px}.nerd-wrap{width:40px;height:40px}.nerd-svg{width:36px;height:36px}.chat-panel{right:10px;left:10px;width:auto;top:auto;bottom:74px;transform:none;height:min(72dvh,640px)}}

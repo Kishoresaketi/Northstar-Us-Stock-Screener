@@ -57,12 +57,24 @@
     return '\n\nTry next: ' + (map[field] || ['Why did revenue change?', 'What are the margins?', 'What about debt?']).join('  |  ');
   }
   function answerGrowth(data, field, fromFy, toFy) {
-    var sym = data.symbol, s = span(data, fromFy, toFy), a = s.a, b = s.b;
+    var sym = data.symbol, s = span(data, fromFy, toFy), a = s.a, b = s.b, missingNote = '';
+    // Latest period may lack this field (e.g. AAOI Q3 FY2026 debt is null):
+    // fall back to the latest comparable periods that do have it.
+    if (b && b[field] == null) {
+      var withField = s.rows.filter(function (r) { return r[field] != null; });
+      if (withField.length >= 2) {
+        missingNote = 'Note: ' + (NAMES[field] || field) + ' is missing for ' + b.label +
+          ' in the fetched data, so this uses the latest comparable periods available. ';
+        b = withField[withField.length - 1];
+        a = (fromFy && findPeriod(withField, fromFy)) || withField[Math.max(0, withField.length - 3)];
+        if (a === b) a = withField[withField.length - 2];
+      }
+    }
     if (!a || !b || a === b || a[field] == null || b[field] == null)
       return 'The fetched data for ' + sym + ' does not have ' + (NAMES[field] || field) +
         ' for two comparable periods, so I cannot explain the change from data alone.' + nextQs(sym, field);
     var verb = b[field] >= a[field] ? 'rose' : 'fell';
-    var lines = [sym + ' ' + field + ' ' + verb + ' from ' + fmt(a[field]) + ' in ' + a.label + ' to ' +
+    var lines = [missingNote + sym + ' ' + (NAMES[field] || field).toLowerCase() + ' ' + verb + ' from ' + fmt(a[field]) + ' in ' + a.label + ' to ' +
       fmt(b[field]) + ' in ' + b.label + ', ' + (b[field] >= a[field] ? 'up ' : 'down ') +
       fmt(Math.abs(b[field] - a[field])) + ' (' + pct(a[field], b[field]) + '). ' +
       cite(sym, a, field) + ' ' + cite(sym, b, field)];
@@ -99,6 +111,10 @@
       var rel = ['revenue', 'net_income', 'cash', 'equity', 'debt', 'cfo'].filter(function (f) { return f !== field; })
         .map(function (f) { return delta(sym, a, b, f); }).filter(Boolean);
       if (rel.length) lines.push('Related fetched fields over the same span: ' + rel.join('; ') + '.');
+      if (field === 'debt' && a.equity && b.equity)
+        lines.push('Debt / equity went from ' + (a.debt / a.equity).toFixed(2) + 'x in ' + a.label +
+          ' to ' + (b.debt / b.equity).toFixed(2) + 'x in ' + b.label +
+          ' (computed from fetched debt and equity). ' + cite(sym, a, 'equity') + ' ' + cite(sym, b, 'equity'));
       if (field === 'revenue' && a.net_income != null && b.net_income != null && a.revenue && b.revenue)
         lines.push('Net margin went from ' + (a.net_income / a.revenue * 100).toFixed(1) + '% to ' +
           (b.net_income / b.revenue * 100).toFixed(1) + '% (net income / revenue, computed from fetched fields).');

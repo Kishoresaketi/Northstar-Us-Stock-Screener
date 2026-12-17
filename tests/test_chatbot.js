@@ -25,7 +25,12 @@ assert(!html.includes('bottom:18px'));
 // Follow-up uses state: what about debt after assets question
 const st={}; chat.answer(data,'Why did AAOI total assets grow since FY2024?',st);
 const fu=chat.answer(data,'what about debt?',st);
-assert(fu.toLowerCase().includes('debt'), fu);
+assert(fu.includes('$49M') && fu.includes('$68M') && fu.includes('FY2024') && fu.includes('FY2025'), fu);
+assert(fu.includes('missing for Q3 FY2026'), fu);
+assert(fu.includes('Debt / equity went from 0.21x'), fu);
+assert(!fu.includes('two comparable periods'), fu);
+assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
+assert(html.includes('styles.css?v=12') && html.includes('chatbot.js?v=3'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);
