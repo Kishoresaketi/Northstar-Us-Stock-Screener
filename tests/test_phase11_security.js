@@ -244,7 +244,7 @@ const XSS = '"><svg onload=alert(1)>';
   checkHas(appSrc, '.style.width', 'breadth widths via CSSOM');
   checkHas(profileSrc, '.style.background', 'peer swatches via CSSOM');
   checkHas(html, 'watchlist.js?v=2', 'watchlist cache bust');
-  checkHas(html, 'app.js?v=22', 'app cache bust');
+  checkHas(html, 'app.js?v=25', 'app cache bust');
   checkHas(appSrc, "'peer-compare.js?v=2'", 'peer-compare cache bust');
   checkHas(appSrc, "'profile.js?v=36'", 'profile cache bust');
 }

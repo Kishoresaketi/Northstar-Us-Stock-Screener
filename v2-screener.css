@@ -98,3 +98,29 @@ html[data-look="v2"] .v2-move button{width:28px;height:28px;border-radius:7px;bo
 @media(prefers-reduced-motion:reduce){html[data-look="v2"] #screenerMain *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 html[data-look="v2"] #screenerMain:not(.v2-show-all) td[data-col]:not([data-col="price"]):not([data-col="change"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="grossMargin"]):not([data-col="debt"]):not([data-col="score"]){display:none}
+
+/* Live fixes 2026-12-17 */
+/* Classic separation: V2 category decorations never show in Classic */
+html:not([data-look="v2"]) .v2-cat-icon,html:not([data-look="v2"]) .v2-cat-desc,html:not([data-look="v2"]) .v2-cat-summary,html:not([data-look="v2"]) .v2-active-count,html:not([data-look="v2"]) .v2-score-factors{display:none!important}
+html:not([data-look="v2"]) .v2-cat-name{display:inline}
+html[data-look="v2"] #screenerMain .market-item{min-width:170px;flex:1 0 auto}
+html[data-look="v2"] #screenerMain .market-item span,html[data-look="v2"] #screenerMain .market-item em,html[data-look="v2"] #screenerMain .market-state{white-space:nowrap}
+html[data-look="v2"] #screenerMain .market-state{color:var(--v2-muted)}
+html[data-look="v2"] #screenerMain #refreshTime{color:#dbeafe;font-weight:600}
+html[data-look="v2"] #screenerMain .results-tools{flex-wrap:wrap;row-gap:8px}
+html[data-look="v2"] #configureColumnsBtn{white-space:nowrap;flex:0 0 auto;width:auto;height:36px}
+html[data-look="v2"] #screenerMain table{table-layout:fixed;min-width:0;width:100%}
+html[data-look="v2"] #screenerMain th:nth-child(2),html[data-look="v2"] #screenerMain td:nth-child(2){width:200px;max-width:200px}
+html[data-look="v2"] #screenerMain th[data-col="price"]{width:86px}
+html[data-look="v2"] #screenerMain th[data-col="change"]{width:72px}
+html[data-look="v2"] #screenerMain th[data-col="cap"]{width:112px}
+html[data-look="v2"] #screenerMain th[data-col="pe"]{width:70px}
+html[data-look="v2"] #screenerMain th[data-col="growth"]{width:118px}
+html[data-look="v2"] #screenerMain th[data-col="roe"]{width:72px}
+html[data-look="v2"] #screenerMain th[data-col="grossMargin"]{width:104px}
+html[data-look="v2"] #screenerMain th[data-col="debt"]{width:104px}
+html[data-look="v2"] #screenerMain th[data-col="score"]{width:72px}
+html[data-look="v2"] #screenerMain.v2-show-all table{min-width:3400px}
+html[data-look="v2"] #screenerMain thead th{position:sticky;top:0;z-index:5}
+html[data-look="v2"] #screenerMain th:nth-child(2){z-index:6}
+html[data-look="v2"] .chat-bubble{color:#1a2234;opacity:1}

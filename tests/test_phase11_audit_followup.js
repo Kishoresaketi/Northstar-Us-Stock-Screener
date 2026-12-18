@@ -111,7 +111,7 @@ summaryDataDate = '';
 checkHas(summaryVintageLabel(), 'file date, not a filing date', 'file-date fallback labelled');
 checkHas(appSrc, "profile.js?v=36", 'profile cache bust v36');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-checkHas(html, 'app.js?v=22', 'app cache bust v22');
+checkHas(html, 'app.js?v=25', 'app cache bust v22');
 checkHas(html, 'api-client.js?v=4', 'api-client bust unchanged');
 checkHas(appSrc, "dcf.js?v=2", 'dcf bust unchanged');
 checkHas(appSrc, "peer-compare.js?v=2", 'peer-compare bust unchanged');

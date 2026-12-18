@@ -9,6 +9,7 @@
   function setLook(next){
     document.documentElement.dataset.look=next;
     try{localStorage.setItem(KEY,next);}catch(e){}
+    try{var u=new URL(location.href);u.searchParams.set('look',next);history.replaceState(null,'',u.pathname+u.search+u.hash);}catch(e){}
     document.querySelectorAll('.look-switch button').forEach(function(b){
       b.setAttribute('aria-pressed',String(b.dataset.look===next));});
     if(next==='v2')buildPanel(); else {var p=document.getElementById('v2Panel'); if(p)p.remove();}

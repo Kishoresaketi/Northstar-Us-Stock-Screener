@@ -100,6 +100,13 @@ function summaryVintageLabel() {
   if (summaryFileDate) return `Summary file dated ${summaryFileDate} (file date, not a filing date)`;
   return 'Summary date unknown';
 }
+// Yield to the browser between chunks of universe-wide work so parsing
+// 5,530 summary rows is not one long task (TBT). scheduler.yield where
+// available, a macrotask otherwise.
+function yieldToMain() {
+  if (typeof scheduler !== 'undefined' && scheduler.yield) return scheduler.yield();
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
 async function loadSummary() {
   try {
     const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
@@ -115,9 +122,10 @@ async function loadSummary() {
         .toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     }
     let divYieldCount = 0;
-    stocks.forEach(stock => {
+    for (let chunkStart = 0; chunkStart < stocks.length; chunkStart += 700) {
+     for (const stock of stocks.slice(chunkStart, chunkStart + 700)) {
       const raw = data[stock.ticker];
-      if (!raw) return;
+      if (!raw) continue;
       // Non-finite stored values become unknown (null -> dash), never
       // NaN arithmetic or a toFixed crash downstream.
       const v = {};
@@ -185,7 +193,9 @@ async function loadSummary() {
       if (stock.sbcPct === '—') stock.sbcPct = v.sbcPctRevenue != null ? `${(v.sbcPctRevenue * 100).toFixed(1)}%` : '—';
       if (stock.price === '—' && v.price != null) stock.price = `$${Number(v.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       if (stock.change === '—' && v.change != null) stock.change = `${v.change >= 0 ? '+' : ''}${v.change.toFixed(2)}%`;
-    });
+     }
+     await yieldToMain();
+    }
     summaryLoaded = true;
     computeFormulaValues();
     renderFormulaList();
@@ -228,11 +238,10 @@ async function loadSummary() {
     evaluateFundamentalAlertsNow();
     if (!document.querySelector('#watchlistsView').hidden) renderWatchlist(false);
     if (!document.querySelector('#portfolioView').hidden) renderPortfolio();
-    // Load ownership eagerly once the summary is in (batch 2j): the
-    // note promises "Loading ownership data…" but loadOwnership only
-    // ran when an ownership filter changed or a saved screen applied
-    // one, so on a plain profile visit it never started.
-    loadOwnership();
+    if (!document.querySelector('#discoverView').hidden) renderDiscover();
+    // Ownership (top-holders.json, ~197KB) loads only when an ownership
+    // filter or a saved screen using one is applied (Dec 17 perf): the
+    // note now says so instead of promising a load that may not happen.
   } catch (error) {
     /* without the summary, filters/sort use only the loaded page's values */
   }
@@ -610,7 +619,9 @@ function setSort(key, dir) {
   if (select) select.value = `${sortKey}-${sortDir}`;
   document.querySelectorAll('th[data-sort]').forEach(th => {
     const ind = th.querySelector('.sort-ind');
-    if (ind) ind.textContent = th.dataset.sort === sortKey ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '';
+    const active = th.dataset.sort === sortKey;
+    if (ind) ind.textContent = active ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '';
+    th.setAttribute('aria-sort', active ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none');
   });
 }
 
@@ -688,6 +699,16 @@ function renderPills(filters) {
   lucide.createIcons();
 }
 
+let universePromise = null;
+// Fetch the universe (search-index + 1.35MiB summary) only for a view
+// that needs it. Home and profile render without it; search uses the
+// API/search-index on demand in api-client.js.
+function ensureUniverse() {
+  if (!universePromise) {
+    universePromise = loadUniverse().catch(() => { universePromise = null; });
+  }
+  return universePromise;
+}
 async function loadUniverse() {
   try {
     const response = await fetch('data/search-index.json', { cache: 'default' });
@@ -1276,14 +1297,20 @@ function renderRows() {
   if (currentPage > totalPages) currentPage = totalPages;
   const start = (currentPage - 1) * PAGE_SIZE;
   const page = visible.slice(start, start + PAGE_SIZE);
-  document.querySelectorAll('th[data-col]').forEach(th => { th.style.display = visibleCols.has(th.dataset.col) ? '' : 'none'; });
+  document.querySelectorAll('th[data-col]').forEach(th => {
+    const shown = visibleCols.has(th.dataset.col);
+    th.style.display = shown ? '' : 'none';
+    if (shown) th.removeAttribute('aria-hidden'); else th.setAttribute('aria-hidden', 'true');
+  });
   applyColumnOrderToHead();
   const cols = orderedColumns();
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
     return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><i data-lucide="star"></i></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cols.map(([key]) => cell(key, columnCell(key, s))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><i data-lucide="chevron-right"></i></button></td></tr>`;
   }).join('');
-  document.querySelector('#resultCount').textContent = String(visible.length);
+  document.querySelector('#resultCount').textContent = stocksLoaded ? String(visible.length) : '—';
+  const rcLabel = document.querySelector('#resultCountLabel');
+  if (rcLabel) rcLabel.textContent = visible.length === 1 ? 'company' : 'companies';
   const missingNote = document.querySelector('#missingDataNote');
   if (missingNote) {
     if (summaryLoaded) {
@@ -1746,6 +1773,14 @@ for (const [key] of COLS) {
 }
 if (seenUpdated) { lsSet(LS_KEYS.columnsSeen, [...seenCols]); lsSet(LS_KEYS.columns, [...visibleCols]); }
 function saveColumns() { lsSet(LS_KEYS.columns, [...visibleCols]); }
+// Column hook for the V2 screener layer: All/Default columns must change
+// which cells render (hidden columns are not in the DOM), not just CSS.
+// Session sets (save=false) never overwrite the user's saved Classic set.
+window.__northstarColumns = {
+  all: () => COLS.map(([key]) => key),
+  get: () => [...visibleCols],
+  set: (keys, save) => { visibleCols = new Set(keys); if (save) saveColumns(); renderRows(); },
+};
 function openConfigureColumns() {
   openPopover(`<h3>Configure columns</h3><p class="popover-note">Choose which columns the results table shows. Drag a row to reorder the columns. Saved on this device.</p>${orderedColumns().map(([key, label]) => `<label class="popover-check" draggable="true" data-col-order="${key}"><input type="checkbox" data-col-toggle="${key}" ${visibleCols.has(key) ? 'checked' : ''} /> ${label}</label>`).join('')}<button class="button button-dark full" data-close-popover>Done</button>`);
 }
@@ -2053,6 +2088,8 @@ function refreshFormulas() {
       const th = document.createElement('th');
       th.dataset.col = key;
       th.dataset.sort = key;
+      th.setAttribute('scope', 'col');
+      th.setAttribute('aria-sort', 'none');
       th.setAttribute('data-formula-col', '');
       th.innerHTML = `${escapeHtml(label)} <span class="sort-ind"></span>`;
       headRow.insertBefore(th, lastTh);
@@ -2539,6 +2576,8 @@ function showView(name) {
   if (link) document.querySelector(link).classList.add('active');
   document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   closeMobileFilters();
+  if (['screener', 'watchlists', 'portfolio', 'discover'].includes(name)) ensureUniverse();
+  if (name === 'screener') refreshStrip();
   if (name === 'watchlists') renderWatchlist(true);
   if (name === 'portfolio') renderPortfolio();
   if (name === 'discover') renderDiscover();
@@ -3073,11 +3112,35 @@ window.openProfile = function (symbol, section) {
 
 renderRows(); lucide.createIcons();
 setSort('cap', 'desc');
-loadUniverse(); refreshStrip();
+// Home is the default view and needs no universe data; a deep link to a
+// data view loads it via restoreViewFromHash -> showView. Only refresh
+// the market strip when the screener (its home) is actually shown.
+if (['screener', 'watchlists', 'portfolio', 'discover'].includes((location.hash || '').replace(/^#/, ''))) {
+  ensureUniverse();
+  if (location.hash === '#screener') refreshStrip();
+}
 // Restore the view from the URL on load (batch 2j). This used to run
 // at the end of profile.js; with the profile modules lazy (Phase 12)
 // it runs here, so #screener / #watchlists / #portfolio / #discover
 // restore without loading them, and #profile-TICKER goes through the
 // loader above.
 restoreViewFromHash();
-setInterval(() => { refreshQuotes(); refreshStrip(); }, 60000);
+setInterval(() => {
+  if (document.hidden) return;
+  if (!document.querySelector('#screenerMain').hidden) { refreshQuotes(); refreshStrip(); }
+}, 60000);
+
+// WebMCP (guarded): expose two navigation tools to in-browser agents
+// where navigator.modelContext exists; a no-op everywhere else.
+try {
+  if (navigator.modelContext && navigator.modelContext.provideContext) {
+    navigator.modelContext.provideContext({ tools: [
+      { name: 'open_screener', description: 'Open the Northstar stock screener (5,530 US companies, filterable by valuation, growth, quality and financial health).',
+        inputSchema: { type: 'object', properties: {} },
+        execute: async () => { showView('screener'); return { content: [{ type: 'text', text: 'Screener opened.' }] }; } },
+      { name: 'open_company_profile', description: 'Open a company profile by US ticker, with SEC fundamentals, statements, ownership and price chart.',
+        inputSchema: { type: 'object', properties: { ticker: { type: 'string', description: 'US ticker, e.g. AAPL' } }, required: ['ticker'] },
+        execute: async ({ ticker }) => { const t = String(ticker || '').toUpperCase(); if (!/^[A-Z0-9.\-]{1,10}$/.test(t)) return { content: [{ type: 'text', text: 'Invalid ticker.' }] }; window.openProfile(t); return { content: [{ type: 'text', text: `Profile opened for ${t}.` }] }; } },
+    ] });
+  }
+} catch (error) { /* WebMCP is progressive enhancement only */ }

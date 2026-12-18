@@ -150,7 +150,7 @@ function loadFns(file, names) {
     checkLacks(profileSrc, 'm.growth || 0', 'valuation growth never zero-filled');
     checkLacks(profileSrc, 'toLocaleTimeString([], { hour:',
       'no time-only profile timestamp');
-    checkHas(html, 'app.js?v=22', 'app cache bust v22');
+    checkHas(html, 'app.js?v=25', 'app cache bust v22');
     checkHas(html, 'api-client.js?v=4', 'api-client cache bust v4');
     checkHas(appSrc, "'profile.js?v=36'", 'profile cache bust v36');
     checkHas(appSrc, "'dcf.js?v=2'", 'dcf cache bust v2');

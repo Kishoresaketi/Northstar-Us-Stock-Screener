@@ -315,17 +315,17 @@ global.document = {
   delete global.document;
 
   // --- Initial-load wiring pins ---------------------------------------
-  checkHas(html, '<script src="vendor/lucide.min.js?v=1" defer></script>',
+  checkHas(html, '<script src="vendor/lucide-subset.js?v=1" defer></script>',
     'lucide deferred and versioned (was render-blocking, unversioned)');
-  for (const tag of ['api-client.js?v=4', 'watchlist.js?v=2', 'app.js?v=22']) {
+  for (const tag of ['api-client.js?v=4', 'watchlist.js?v=2', 'app.js?v=25']) {
     checkHas(html, `<script src="${tag}" defer></script>`, `${tag} deferred`);
   }
   for (const eager of ['dcf.js', 'peer-compare.js', 'research.js', 'profile.js']) {
     checkLacks(html, `<script src="${eager}`, `${eager} not loaded eagerly`);
   }
-  check(html.indexOf('vendor/lucide.min.js') < html.indexOf('api-client.js'),
+  check(html.indexOf('vendor/lucide-subset.js') < html.indexOf('api-client.js'),
     true, 'lucide still executes before app code (defer preserves order)');
-  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=22'),
+  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=25'),
     true, 'watchlist.js before app.js');
   checkHas(src, 'restoreViewFromHash();', 'app.js restores the hash view without profile modules');
   checkHas(profileSrc, 'if (!window.__northstarProfileOpened) restoreViewFromHash();',

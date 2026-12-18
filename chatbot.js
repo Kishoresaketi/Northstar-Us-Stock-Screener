@@ -240,7 +240,7 @@
       return {verdict:'Not enough fetched data',nerd:'I checked, and the fetched fields do not cover two comparable periods for '+(NAMES[field]||field)+' at '+sym+'. I will not guess.',
         read:'Try another field or period.',sources:[],next:nextList(field)};
     var d=b[field]-a[field],up=d>=0;
-    var m={verdict:sym+' '+(NAMES[field]||field)+' '+(up?'jumped':'fell')+' '+pct(a[field],b[field]),
+    var m={fromLabel:a.label,toLabel:b.label,verdict:sym+' '+(NAMES[field]||field)+' '+(up?'jumped':'fell')+' '+pct(a[field],b[field]),
       nerd:up?'That is a big move. Here is where it sits, biggest first.':'A drop worth unpacking. Here is where it sits, biggest first.',
       note:note,
       card:{label:(NAMES[field]||field)+' · '+a.label+' → '+b.label,from:fmt(a[field]),to:fmt(b[field]),
@@ -358,7 +358,8 @@
           '<span class="ns-row-delta '+((r.delta||0)>=0?'ns-up':'ns-down')+'">'+esc(r.deltaText)+(r.pct?' ('+esc(r.pct)+')':'')+'</span></div>';
         if(r.from||r.to)h+='<div class="ns-row-sub">'+esc(r.from)+(r.from&&r.to?' → ':'')+esc(r.to)+(r.hint?' · '+esc(r.hint):'')+'</div>';
         else if(r.hint)h+='<div class="ns-row-sub">'+esc(r.hint)+'</div>';
-        if(!sec.score)h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'"><span class="ns-fill '+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" data-w="'+w+'" style="flex:0 0 '+w+'%;width:'+w+'%;max-width:'+w+'%"></span></div>';
+        if(!sec.score)var fillColor=(r.delta||0)>=0?'#0a9d6e':'#d64541';
+        h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'" style="position:relative;display:block;height:10px;background:#d8dee9;border-radius:99px;overflow:hidden"><span class="ns-fill '+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" data-w="'+w+'" style="position:absolute;left:0;top:0;z-index:2;display:block;height:10px;min-height:10px;width:'+w+'%;max-width:'+w+'%;background:'+fillColor+';background-color:'+fillColor+';border-radius:99px"></span></div>';
         h+='</div>';});
       h+='</div>';});
     if(m.mix&&m.mix.length){
@@ -367,9 +368,9 @@
       var mixShares=m.mix.map(function(x){return Math.max(1,Math.round(x.share/mixTotal*100));});
       var mixDiff=100-mixShares.reduce(function(s,x){return s+x;},0);
       if(mixShares.length)mixShares[mixShares.indexOf(Math.max.apply(null,mixShares))]+=mixDiff;
-      h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" aria-label="Funding mix: '+
+      h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" style="position:relative;display:flex;height:16px;min-height:16px;background:#d8dee9;border-radius:99px;overflow:hidden" aria-label="Funding mix: '+
         esc(m.mix.map(function(x,i){return x.name+' '+mixShares[i]+'%';}).join(', '))+'">'+
-        m.mix.map(function(x,i){return '<span class="ns-mix-seg" data-w="'+mixShares[i]+'" style="flex:0 0 '+mixShares[i]+'%;width:'+mixShares[i]+'%;background:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
+        m.mix.map(function(x,i){return '<span class="ns-mix-seg" data-w="'+mixShares[i]+'" style="position:relative;z-index:2;display:block;flex:0 0 '+mixShares[i]+'%;width:'+mixShares[i]+'%;height:16px;min-height:16px;background:'+colors[i%colors.length]+';background-color:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
         '<div class="ns-mix-legend">'+m.mix.map(function(x,i){
           return '<span><i style="background:'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+mixShares[i]+'%</span>';}).join('')+'</div></div>';}
     if(m.read)h+='<div class="ns-read"><span class="ns-read-label">The read</span>'+esc(m.read)+'</div>';
@@ -388,7 +389,7 @@
       state.field='revenue';return ratiosModel(data);}
     var field=detectField(q,state.field),ys=yearsIn(q);
     var fromFy=ys.length?ys[0]:(state.fromFy||null),toFy=ys.length>1?ys[1]:null;
-    state.field=field;state.fromFy=fromFy;state.ticker=data.symbol;
+    state.field=field;state.fromFy=fromFy;state.toFy=toFy;state.ticker=data.symbol;
     if(/why|grow|increase|rise|rose|jump|change|driver|explain|compare|versus|vs|what about|how did|trend|fall|drop|decline/.test(q)||ys.length)
       return growthModel(data,field,fromFy,toFy);
     var rows=periods(data),b=rows[rows.length-1];
