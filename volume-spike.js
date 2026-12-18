@@ -76,10 +76,16 @@
       e.probDown20 = e.prediction ? e.prediction.h20.down : null;
     });
   }
+  // Probabilities display to one decimal, and the Min P(up) filter
+  // compares against that displayed (rounded to 0.1%) value, so a row
+  // showing 40.0% always passes a 40%+ filter and 39.6% never shows
+  // as a misleading 40%.
+  function probPct(v) { return (v * 100).toFixed(1) + '%'; }
+  function displayedProb(v) { return Math.round(v * 1000) / 1000; }
   function probCell(e) {
     if (!e.prediction) return '<span class="muted">model loading</span>';
     var p = e.prediction.h20;
-    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    var pct = probPct;
     return '<strong>' + pct(p.up) + ' up</strong><br><span class="muted">' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down' +
       (e.prediction.provisional ? '<br>provisional' : '') + '</span>';
   }
@@ -87,7 +93,7 @@
     if (!state.model || !state.model.models) return '';
     var m = state.model.models.h20_persist || state.model.models.h20_base;
     if (!m || !m.test) return '';
-    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    var pct = probPct;
     return ' Probability column: backtested model on ' + m.sampleSize.toLocaleString() + ' historical spikes, ' +
       'time-split test n=' + m.test.n + ' from ' + m.splitDate + ', accuracy ' + pct(m.test.accuracy) +
       ' vs base rates up ' + pct(m.test.baseRates.up) + ' / flat ' + pct(m.test.baseRates.flat) + ' / down ' + pct(m.test.baseRates.down) +
@@ -101,7 +107,7 @@
       if (Math.abs(e.dayChangePct) > f.maxDay) return false;
       if (f.direction !== 'ALL' && e.direction !== f.direction) return false;
       if (f.dayColor && f.dayColor !== 'ALL' && dayColorOf(e) !== f.dayColor) return false;
-      if (f.minProbUp && (e.probUp20 == null || e.probUp20 < f.minProbUp)) return false;
+      if (f.minProbUp && (e.probUp20 == null || displayedProb(e.probUp20) < f.minProbUp)) return false;
       if (new Date(e.date + 'T00:00:00Z').getTime() < cutoff) return false;
       if (f.query && (e.symbol + ' ' + (e.name || '')).toLowerCase().indexOf(f.query) === -1) return false;
       return true;
@@ -115,7 +121,7 @@
     });
   }
   // Exposed for tests.
-  window.__volumeSpike = { filterEvents: filterEvents, sortEvents: sortEvents, fmtVol: fmtVol, dayColorOf: dayColorOf, dayBadge: dayBadge, predictWith: predictWith, featureVector: featureVector };
+  window.__volumeSpike = { filterEvents: filterEvents, sortEvents: sortEvents, fmtVol: fmtVol, dayColorOf: dayColorOf, dayBadge: dayBadge, predictWith: predictWith, featureVector: featureVector, probPct: probPct, displayedProb: displayedProb, probCell: probCell };
 
   function coverageText() {
     if (!state.coverage) return 'Loading the latest scan…';
@@ -139,7 +145,7 @@
       '<td>' + money(e) + '<br>' + dayBadge(e) + '</td>' +
       '<td>' + fmtPct(e.follow5Pct) + '</td>' +
       '<td>' + fmtPct(e.follow20Pct) + '<br><span class="vs-badge ' + esc(e.direction) + '">' + dirLabel + '</span></td>' +
-      '<td>' + fmtPct(e.sincePct) + '</td>' +
+      '<td>' + fmtPct(e.sincePct) + (e.latestPrice != null ? '<br><span class="muted">to ' + money({ currency: e.currency, price: e.latestPrice }) + ' latest in scan</span>' : '') + '</td>' +
       '<td>' + probCell(e) + '</td>' +
       '<td><span class="vs-score">' + e.score.toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, e.score) + '"></span></span></span></td>' +
       '<td><span class="vs-actions">' +
@@ -196,7 +202,7 @@
   function predictionHtml(symbol, date) {
     var e = state.events.filter(function (x) { return x.symbol === symbol && (x.spikeDate || x.date) === date; })[0];
     if (!e || !e.prediction) return '';
-    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    var pct = probPct;
     function line(label, p, threshold) {
       if (!p) return '';
       return '<strong>' + label + '</strong> (up ≥+' + threshold + '%, down ≤−' + threshold + '%): ' +
@@ -291,7 +297,7 @@
       'That pattern can mean accumulation, a block trade, index rebalancing or news the price ignored, so treat it as a watchlist prompt, not a signal.</p>' +
       '<section class="vs-example" aria-labelledby="vsExampleTitle"><h2 id="vsExampleTitle">Example: BSE Ltd (BSE.NS)</h2>' +
       '<p>On 29 Sep 2026 BSE traded about 3.01 crore shares, 7.0× its 20-day average, closing ₹3,200, a <strong>▲ green day</strong> (+3.3% vs prior close) inside its ₹3,000–3,400 base. ' +
-      'Five sessions later it was still in that base; by session +20 it was +9.4% (breakout), and the December chart shows it near ₹4,226, +6.91% on 18 Dec. ' +
+      'Five sessions later it was still in that base; by session +20 it was +9.4% (breakout). Two later prints, two timestamps: the 18 Dec 2026 chart at 10:33 IST showed ₹4,226 intraday (+32.1% from the ₹3,200 spike close, +6.91% that day), while the fetched 18 Dec close was ₹4,317.10 (+34.9% from the spike close). The Since spike column uses the latest close in the scan, so it read +34.9% in the 18 Dec scan and moves with each new scan; the coverage line above the table states when the scan was built. ' +
       'Kotak Mahindra shows the other colour: on 1 Oct 2026 it spiked 5.8× on a red candle (close 1.8% below open, though +0.3% vs prior close) and still rose +9.6% by session +20. ' +
       'Thesis: huge volume with no price travel is absorption, a large flow being taken by the other side inside a base. Candle colour alone is a weak tell; close location in the range, volume persistence after, prior trend and distance from the base carry the signal, and even then the backtested edge is small. ' +
       'The scanner below tracks that same shape across US and India names, with a probability column from that backtest.</p></section>' +
@@ -310,7 +316,7 @@
       '<label>Search<input id="vsQuery" type="search" placeholder="Ticker or company"></label></div>' +
       '<p class="vs-status" id="vsCount" aria-live="polite"></p><p class="vs-status" id="vsStatus" aria-live="polite"></p>' +
       '<div class="vs-table-wrap"><table class="vs-table"><caption class="muted">Quiet volume spikes. Activate a column heading to sort.</caption><thead><tr>' +
-      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike'], ['probUp20', 'Probability +20'], ['score', 'Score']]
+      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike (to latest close in scan)'], ['probUp20', 'Probability +20'], ['score', 'Score']]
         .map(function (c) { return '<th scope="col"><button type="button" data-vs-sort="' + c[0] + '">' + c[1] + '</button></th>'; }).join('') +
       '<th scope="col">Actions</th></tr></thead><tbody id="vsBody"></tbody></table></div>';
     ['vsMarket', 'vsMultiple', 'vsFlat', 'vsWindow', 'vsDirection', 'vsDayColor', 'vsProb'].forEach(function (id) {
