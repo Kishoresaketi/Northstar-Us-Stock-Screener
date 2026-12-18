@@ -30,7 +30,7 @@ assert(fu.includes('missing for Q3 FY2026'), fu);
 assert(fu.includes('Debt / equity went from 0.21x'), fu);
 assert(!fu.includes('two comparable periods'), fu);
 assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
-assert(html.includes('styles.css?v=16') && html.includes('chatbot.js?v=8'), html);
+assert(html.includes('styles.css?v=16') && html.includes('chatbot.js?v=9'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);
@@ -100,3 +100,18 @@ assert(h5.includes('Q3 FY2026')&&!h5.includes('FY2025'), h5.slice(0,800));
 assert(st3.toFy===null, st3);
 console.log(h1.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,900));
 console.log('test_chatbot.js PASS');
+
+// Size bucket fallback chain (Dec 18 2026): AAOI profile $3.4B Mid cap
+const aaoiCap={...data,_cap:3400000000,_fund:{},_quote:{price:37.24}};
+assert(chat.answer(aaoiCap,'is AAOI mid cap?',{}).includes('Mid cap ($2B-$10B)'));
+assert(chat.answer(aaoiCap,'is AAOI mid cap?',{}).includes('[AAOI summary cap]'));
+assert(chat.answerHTML(aaoiCap,'what size bucket is AAOI?',{}).includes('Mid cap'));
+// price x shares fallback when summary/fundamentals missing
+const aaoiPx={...data,_fund:{},_quote:{price:37.24}};
+assert(chat.marketCapOf(aaoiPx).source==='quote price x latest shares');
+assert(chat.answer(aaoiPx,'how big is AAOI?',{}).includes('Mid cap'));
+// NVDA mega via fundamentals, micro, true N/A
+assert(chat.answer({symbol:'NVDA',annual:[],quarterly:[],_fund:{marketCap:4.5e12}},'how big is NVDA?',{}).includes('Mega cap'));
+assert(chat.answer({symbol:'TINY',annual:[],quarterly:[],_cap:120e6},'size bucket?',{}).includes('Micro cap'));
+assert(chat.answer({symbol:'NONE',annual:[],quarterly:[],_fund:{}},'size bucket?',{}).includes('Size N/A'));
+console.log('cap fallback tests PASS');
