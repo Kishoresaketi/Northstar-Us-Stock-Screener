@@ -32,3 +32,4 @@ html[data-look="v2"] .vs-status{color:var(--v2-supporting)}
 .vs-day.flat{color:var(--muted)}
 html[data-look="v2"] .vs-day.green{color:#6ee7b7}
 html[data-look="v2"] .vs-day.red{color:#fca5a5}
+.vs-prediction{max-width:900px;line-height:1.55;color:var(--ink)}

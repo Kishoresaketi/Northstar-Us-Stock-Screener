@@ -380,3 +380,27 @@ breakout watch on the device. US profiles with quiet spikes show them
 under the price chart. Detector: `lib/volume_scan.py`, build:
 `scripts/build_volume_spikes.py`, tests: `tests/test_volume_spike.js`
 and `tests/test_volume_scan.py`.
+
+### Probability column (Dec 18, 2026)
+
+Thesis: huge volume with no price travel is absorption. Candle colour
+alone is a weak tell (BSE green spike ran up; Kotak Mahindra's
+1 Oct 2026 red-candle spike, 5.8x volume, also rose +9.6% by session
++20). `lib/predictability.py` fits a regularised multinomial logistic
+regression on 1,294 historical spike events (India seed + every-10th
+Russell 3000 sample, 2 years, detected without the follow5-flat filter
+so outcomes are not conditioned on the future). Features: spike size,
+day move, red candle, close location in range, flatness, prior
+20/60-session trend, price vs 60-day mean, distance below 60-day high,
+cluster length, market, and in the persist variant volume over the
+next 3 sessions (events younger than that use the base variant and are
+labelled provisional). Outcomes: up/flat/down at +5 sessions (±2.5%)
+and +20 sessions (±5%). Time-split validation (train first 70%, test
+last 30% from 28 May 2026): +20 persist accuracy 44.7% on n=376 vs
+base rates up 27.7% / flat 38.6% / down 33.8%; probabilities are
+shrunk 30% toward base rates for calibration. Confidence is low to
+moderate and the edge over base rates is small. Model file:
+`data/volume-model.json`, rebuild with
+`python3 scripts/build_predictability.py`, tests:
+`tests/test_predictability.py`. Probabilities only, never a
+guarantee, not financial advice.

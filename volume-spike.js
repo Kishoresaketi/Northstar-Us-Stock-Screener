@@ -5,7 +5,7 @@
    Nothing is estimated in the browser; filters only narrow fetched rows. */
 (function () {
   'use strict';
-  var state = { events: [], coverage: null, generatedAt: null, sort: 'score', dir: -1, loaded: false, live: {} };
+  var state = { events: [], coverage: null, generatedAt: null, sort: 'score', dir: -1, loaded: false, live: {}, model: null };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmtVol(v) { if (v == null) return 'N/A'; if (v >= 1e7) return (v / 1e7).toFixed(2) + ' Cr'; if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'; if (v >= 1e3) return (v / 1e3).toFixed(0) + 'K'; return String(v); }
   function fmtPct(v) { return v == null ? 'pending' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'; }
@@ -21,6 +21,78 @@
     var vsOpen = e.closeVsOpenPct == null ? 'close vs open N/A' : 'close vs open ' + fmtPct(e.closeVsOpenPct);
     return '<span class="vs-badge vs-day ' + color + '" title="Spike day close vs prior close; ' + vsOpen + '">' + arrow + ' ' + label + ' ' + fmtPct(e.dayChangePct) + '</span><br><span class="muted">' + vsOpen + '</span>';
   }
+
+  var FEATURE_LABELS = { logMultiple20: 'spike size vs 20-day average', dayChangePct: 'spike-day move', candleRed: 'red candle (close below open)', closeLocationPct: 'close location in day range', windowRangePct: 'cluster range (flatness)', priorTrend20Pct: 'prior 20-session trend', priorTrend60Pct: 'prior 60-session trend', priceVs60MeanPct: 'price vs 60-day mean (base)', distFrom60HighPct: 'distance below 60-day high', spikeDays: 'spike cluster length', marketIN: 'India listing', logVolPersist3: 'volume persistence, next 3 sessions' };
+  function featureVector(e, names) {
+    function num(k, d) { return e[k] == null ? (d || 0) : Number(e[k]); }
+    var raw = {
+      logMultiple20: Math.log(Math.max(e.multiple20 || 1, 0.1)),
+      dayChangePct: num('dayChangePct'),
+      candleRed: e.candleColor === 'red' ? 1 : 0,
+      closeLocationPct: num('closeLocationPct', 50),
+      windowRangePct: num('windowRangePct'),
+      priorTrend20Pct: num('priorTrend20Pct'),
+      priorTrend60Pct: num('priorTrend60Pct'),
+      priceVs60MeanPct: num('priceVs60MeanPct'),
+      distFrom60HighPct: num('distFrom60HighPct'),
+      spikeDays: num('spikeDays', 1),
+      marketIN: e.market === 'IN' ? 1 : 0,
+      logVolPersist3: Math.log(Math.max(e.volPersist3 || 1, 0.05))
+    };
+    return names.map(function (n) { return raw[n]; });
+  }
+  function predictWith(model, e) {
+    if (!model) return null;
+    var x = featureVector(e, model.features);
+    var xn = x.map(function (v, j) { return (v - model.means[j]) / model.sds[j]; });
+    var z = model.bias.map(function (b, c) {
+      return b + model.weights[c].reduce(function (acc, w, j) { return acc + w * xn[j]; }, 0);
+    });
+    var m = Math.max.apply(null, z);
+    var exps = z.map(function (v) { return Math.exp(v - m); });
+    var total = exps.reduce(function (a, b) { return a + b; }, 0);
+    var blend = model.blendBase || 0, base = model.trainBaseRates || {};
+    var probs = exps.map(function (v, c) {
+      return (1 - blend) * (v / total) + blend * (base[model.classes[c]] || 1 / 3);
+    });
+    var drivers = model.features.map(function (name, j) {
+      return { name: name, label: FEATURE_LABELS[name] || name, push: (model.weights[0][j] - model.weights[2][j]) * xn[j] };
+    }).filter(function (d) { return Math.abs(d.push) > 0.01; })
+      .sort(function (a, b) { return Math.abs(b.push) - Math.abs(a.push); }).slice(0, 3);
+    return { up: probs[0], flat: probs[1], down: probs[2], drivers: drivers };
+  }
+  function predictEvent(e) {
+    if (!state.model || !state.model.models) return null;
+    var variant = e.volPersist3 != null ? 'persist' : 'base';
+    var h5 = predictWith(state.model.models['h5_' + variant], e);
+    var h20 = predictWith(state.model.models['h20_' + variant], e);
+    if (!h20) return null;
+    return { variant: variant, provisional: variant === 'base', h5: h5, h20: h20 };
+  }
+  function attachPredictions() {
+    state.events.forEach(function (e) {
+      e.prediction = predictEvent(e);
+      e.probUp20 = e.prediction ? e.prediction.h20.up : null;
+      e.probDown20 = e.prediction ? e.prediction.h20.down : null;
+    });
+  }
+  function probCell(e) {
+    if (!e.prediction) return '<span class="muted">model loading</span>';
+    var p = e.prediction.h20;
+    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    return '<strong>' + pct(p.up) + ' up</strong><br><span class="muted">' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down' +
+      (e.prediction.provisional ? '<br>provisional' : '') + '</span>';
+  }
+  function modelNote() {
+    if (!state.model || !state.model.models) return '';
+    var m = state.model.models.h20_persist || state.model.models.h20_base;
+    if (!m || !m.test) return '';
+    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    return ' Probability column: backtested model on ' + m.sampleSize.toLocaleString() + ' historical spikes, ' +
+      'time-split test n=' + m.test.n + ' from ' + m.splitDate + ', accuracy ' + pct(m.test.accuracy) +
+      ' vs base rates up ' + pct(m.test.baseRates.up) + ' / flat ' + pct(m.test.baseRates.flat) + ' / down ' + pct(m.test.baseRates.down) +
+      ' at +20 sessions (±5%). Confidence is low to moderate: the edge over base rates is small. Probabilities only, never a guarantee, not financial advice.';
+  }
   function filterEvents(events, f) {
     var cutoff = Date.now() - f.days * 86400000;
     return events.filter(function (e) {
@@ -29,6 +101,7 @@
       if (Math.abs(e.dayChangePct) > f.maxDay) return false;
       if (f.direction !== 'ALL' && e.direction !== f.direction) return false;
       if (f.dayColor && f.dayColor !== 'ALL' && dayColorOf(e) !== f.dayColor) return false;
+      if (f.minProbUp && (e.probUp20 == null || e.probUp20 < f.minProbUp)) return false;
       if (new Date(e.date + 'T00:00:00Z').getTime() < cutoff) return false;
       if (f.query && (e.symbol + ' ' + (e.name || '')).toLowerCase().indexOf(f.query) === -1) return false;
       return true;
@@ -42,7 +115,7 @@
     });
   }
   // Exposed for tests.
-  window.__volumeSpike = { filterEvents: filterEvents, sortEvents: sortEvents, fmtVol: fmtVol, dayColorOf: dayColorOf, dayBadge: dayBadge };
+  window.__volumeSpike = { filterEvents: filterEvents, sortEvents: sortEvents, fmtVol: fmtVol, dayColorOf: dayColorOf, dayBadge: dayBadge, predictWith: predictWith, featureVector: featureVector };
 
   function coverageText() {
     if (!state.coverage) return 'Loading the latest scan…';
@@ -67,6 +140,7 @@
       '<td>' + fmtPct(e.follow5Pct) + '</td>' +
       '<td>' + fmtPct(e.follow20Pct) + '<br><span class="vs-badge ' + esc(e.direction) + '">' + dirLabel + '</span></td>' +
       '<td>' + fmtPct(e.sincePct) + '</td>' +
+      '<td>' + probCell(e) + '</td>' +
       '<td><span class="vs-score">' + e.score.toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, e.score) + '"></span></span></span></td>' +
       '<td><span class="vs-actions">' +
       '<button type="button" data-vs-chart="' + esc(e.symbol) + '" data-vs-date="' + esc(e.spikeDate || e.date) + '" data-vs-color="' + dayColorOf(e) + '">Chart</button>' +
@@ -85,13 +159,14 @@
       days: Number(root.querySelector('#vsWindow').value),
       direction: root.querySelector('#vsDirection').value,
       dayColor: root.querySelector('#vsDayColor') ? root.querySelector('#vsDayColor').value : 'ALL',
+      minProbUp: root.querySelector('#vsProb') ? Number(root.querySelector('#vsProb').value) : 0,
       query: root.querySelector('#vsQuery').value.trim().toLowerCase()
     };
     var rows = sortEvents(filterEvents(state.events, f), state.sort, state.dir);
     root.querySelector('#vsCoverage').textContent = coverageText();
-    root.querySelector('#vsCount').textContent = rows.length + ' quiet spikes match. Score ranks spike size, flatness and persistence; it is not a buy signal.';
+    root.querySelector('#vsCount').textContent = rows.length + ' quiet spikes match. Score ranks spike size, flatness and persistence; it is not a buy signal.' + modelNote();
     root.querySelector('#vsBody').innerHTML = rows.length ? rows.map(rowHtml).join('')
-      : '<tr><td colspan="11" style="text-align:left">No quiet spikes match these filters in the fetched data. Loosen the multiple or flatness, or scan a symbol live below.</td></tr>';
+      : '<tr><td colspan="12" style="text-align:left">No quiet spikes match these filters in the fetched data. Loosen the multiple or flatness, or scan a symbol live below.</td></tr>';
     root.querySelectorAll('.vs-score-fill').forEach(function (el) { el.style.width = el.dataset.w + '%'; el.style.display = 'block'; });
   }
 
@@ -117,6 +192,25 @@
       '<text x="8" y="' + (volTop - 6) + '" font-size="12" fill="currentColor">Daily volume, spike day in ' + (eventColor === 'green' ? 'green' : eventColor === 'red' ? 'red' : 'amber') + ' (' + esc(eventDate) + ')</text></svg>';
   }
 
+
+  function predictionHtml(symbol, date) {
+    var e = state.events.filter(function (x) { return x.symbol === symbol && (x.spikeDate || x.date) === date; })[0];
+    if (!e || !e.prediction) return '';
+    var pct = function (v) { return Math.round(v * 100) + '%'; };
+    function line(label, p, threshold) {
+      if (!p) return '';
+      return '<strong>' + label + '</strong> (up ≥+' + threshold + '%, down ≤−' + threshold + '%): ' +
+        pct(p.up) + ' up · ' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down';
+    }
+    var drivers = e.prediction.h20.drivers.map(function (d) {
+      return d.label + ' pushes ' + (d.push > 0 ? 'up' : 'down');
+    }).join('; ');
+    return '<p class="vs-prediction">' + line('+5 sessions', e.prediction.h5, '2.5') + '<br>' +
+      line('+20 sessions', e.prediction.h20, '5') + '<br>' +
+      '<span class="muted">Drivers: ' + esc(drivers) + '. ' +
+      (e.prediction.provisional ? 'Provisional: fewer than 3 sessions of follow-through volume yet, base model used. ' : 'Updated with 3 sessions of follow-through volume. ') +
+      'Backtested probabilities, low to moderate confidence, never a guarantee. Not financial advice.</span></p>';
+  }
   function expandChart(button) {
     var symbol = button.dataset.vsChart, date = button.dataset.vsDate, color = button.dataset.vsColor;
     var tr = button.closest('tr');
@@ -124,16 +218,16 @@
     if (next && next.classList.contains('vs-detail')) { next.remove(); return; }
     var detail = document.createElement('tr');
     detail.className = 'vs-detail';
-    detail.innerHTML = '<td colspan="11">Loading ' + esc(symbol) + ' price and volume…</td>';
+    detail.innerHTML = '<td colspan="12">Loading ' + esc(symbol) + ' price and volume…</td>';
     tr.after(detail);
     fetch('/api/volume_scan?symbols=' + encodeURIComponent(symbol) + '&series=1')
       .then(function (r) { if (!r.ok) throw new Error('scan unavailable'); return r.json(); })
       .then(function (data) {
         var result = (data.results || [])[0];
-        detail.innerHTML = '<td colspan="11">' + chartSvg(result && result.series, date, color) + '</td>';
+        detail.innerHTML = '<td colspan="12">' + predictionHtml(symbol, date) + chartSvg(result && result.series, date, color) + '</td>';
       })
       .catch(function () {
-        detail.innerHTML = '<td colspan="11">Live chart unavailable right now. The table row still stands on the daily scan data.</td>';
+        detail.innerHTML = '<td colspan="12">Live chart unavailable right now. The table row still stands on the daily scan data.</td>';
       });
   }
 
@@ -179,6 +273,7 @@
         var keys = {};
         state.events.forEach(function (e) { keys[e.symbol + e.date] = true; });
         found.forEach(function (e) { if (!keys[e.symbol + e.date]) state.events.push(e); });
+        attachPredictions();
         render();
         status(found.length + ' quiet spike(s) found live' +
           (data.failed && data.failed.length ? '; could not fetch ' + data.failed.join(', ') : '') + '.');
@@ -197,7 +292,9 @@
       '<section class="vs-example" aria-labelledby="vsExampleTitle"><h2 id="vsExampleTitle">Example: BSE Ltd (BSE.NS)</h2>' +
       '<p>On 29 Sep 2026 BSE traded about 3.01 crore shares, 7.0× its 20-day average, closing ₹3,200, a <strong>▲ green day</strong> (+3.3% vs prior close) inside its ₹3,000–3,400 base. ' +
       'Five sessions later it was still in that base; by session +20 it was +9.4% (breakout), and the December chart shows it near ₹4,226, +6.91% on 18 Dec. ' +
-      'The scanner below tracks that same shape across US and India names.</p></section>' +
+      'Kotak Mahindra shows the other colour: on 1 Oct 2026 it spiked 5.8× on a red candle (close 1.8% below open, though +0.3% vs prior close) and still rose +9.6% by session +20. ' +
+      'Thesis: huge volume with no price travel is absorption, a large flow being taken by the other side inside a base. Candle colour alone is a weak tell; close location in the range, volume persistence after, prior trend and distance from the base carry the signal, and even then the backtested edge is small. ' +
+      'The scanner below tracks that same shape across US and India names, with a probability column from that backtest.</p></section>' +
       '<p class="vs-coverage" id="vsCoverage">Loading the latest scan…</p>' +
       '<form class="vs-scan" id="vsScanForm"><label>Scan symbols live (US or India, comma separated, max 25)' +
       '<input id="vsSymbols" value="' + esc(savedSymbols) + '" placeholder="BSE.NS, RELIANCE.NS, AAOI" autocomplete="off"></label>' +
@@ -209,13 +306,14 @@
       '<label>Date window<select id="vsWindow"><option value="180">Last 180 days</option><option value="90">Last 90 days</option><option value="30">Last 30 days</option></select></label>' +
       '<label>Direction<select id="vsDirection"><option value="ALL">All</option><option value="breakout">Breakout</option><option value="breakdown">Breakdown</option><option value="flat">Still flat</option><option value="pending">Pending</option></select></label>' +
       '<label>Spike day<select id="vsDayColor"><option value="ALL">Green + red</option><option value="green">▲ Green day</option><option value="red">▼ Red day</option><option value="flat">→ Flat day</option></select></label>' +
+      '<label>Min P(up +20)<select id="vsProb"><option value="0">Any probability</option><option value="0.3">30%+ up</option><option value="0.35">35%+ up</option><option value="0.4">40%+ up</option></select></label>' +
       '<label>Search<input id="vsQuery" type="search" placeholder="Ticker or company"></label></div>' +
       '<p class="vs-status" id="vsCount" aria-live="polite"></p><p class="vs-status" id="vsStatus" aria-live="polite"></p>' +
       '<div class="vs-table-wrap"><table class="vs-table"><caption class="muted">Quiet volume spikes. Activate a column heading to sort.</caption><thead><tr>' +
-      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike'], ['score', 'Score']]
+      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike'], ['probUp20', 'Probability +20'], ['score', 'Score']]
         .map(function (c) { return '<th scope="col"><button type="button" data-vs-sort="' + c[0] + '">' + c[1] + '</button></th>'; }).join('') +
       '<th scope="col">Actions</th></tr></thead><tbody id="vsBody"></tbody></table></div>';
-    ['vsMarket', 'vsMultiple', 'vsFlat', 'vsWindow', 'vsDirection', 'vsDayColor'].forEach(function (id) {
+    ['vsMarket', 'vsMultiple', 'vsFlat', 'vsWindow', 'vsDirection', 'vsDayColor', 'vsProb'].forEach(function (id) {
       root.querySelector('#' + id).addEventListener('change', render);
     });
     root.querySelector('#vsQuery').addEventListener('input', render);
@@ -247,12 +345,17 @@
   function load() {
     if (state.loaded) { render(); return; }
     state.loaded = true;
+    fetch('data/volume-model.json', { cache: 'default' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (model) { state.model = model; attachPredictions(); render(); })
+      .catch(function () { /* probability column stays in loading state */ });
     fetch('data/volume-spikes.json', { cache: 'default' })
       .then(function (r) { if (!r.ok) throw new Error('no scan file'); return r.json(); })
       .then(function (data) {
         state.events = data.events || [];
         state.coverage = data.coverage || null;
         state.generatedAt = data.generatedAt || null;
+        attachPredictions();
         render();
         profilePanel();
       })

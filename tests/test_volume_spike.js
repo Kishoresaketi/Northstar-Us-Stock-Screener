@@ -6,7 +6,7 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const vs = fs.readFileSync(path.join(root, 'volume-spike.js'), 'utf8');
 let fail = 0; const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++; } };
 ok(index.includes('id="navVolume"') && index.includes('Extra Add-on') && index.includes('href="#extra-addon"') && index.includes('id="volumeView"') && index.includes('id="volumeRoot"'), 'nav + view');
-ok(index.includes('volume-spike.js?v=2') && index.includes('volume-spike.css?v=2') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
+ok(index.includes('volume-spike.js?v=3') && index.includes('volume-spike.css?v=3') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
 ok(app.includes("volume: document.querySelector('#volumeView')"), 'showView hides other mains');
 ok(app.includes("'extra-addon'].includes(raw)"), 'hash route');
 ok(vs.includes('/api/volume_scan'), 'live scan endpoint');
@@ -16,7 +16,7 @@ ok(vs.includes('northstar.v1.volumeSymbols') && vs.includes('northstar.v1.alerts
 global.window = {}; global.document = { querySelector: () => null, addEventListener: () => {}, readyState: 'loading' };
 global.localStorage = { getItem: () => null, setItem: () => {} };
 eval(vs.replace("document.addEventListener('DOMContentLoaded', build);", '').replace("if (document.readyState !== 'loading') build();", '').replace(/window\.addEventListener\('hashchange'[\s\S]*?\}\);/, ''));
-const { filterEvents, sortEvents, dayColorOf, dayBadge } = window.__volumeSpike;
+const { filterEvents, sortEvents, dayColorOf, dayBadge, predictWith } = window.__volumeSpike;
 const now = new Date().toISOString().slice(0, 10);
 const rows = [
   { symbol: 'BSE.NS', name: 'BSE Limited', market: 'IN', date: now, multiple20: 7, dayChangePct: 3.3, direction: 'breakout', score: 60 },
@@ -36,5 +36,12 @@ const data = JSON.parse(fs.readFileSync(path.join(root, 'data/volume-spikes.json
 ok(data.coverage && data.coverage.india.seed >= 100, 'india seed coverage stated');
 const bse = data.events.find(e => e.symbol === 'BSE.NS' && e.date === '2026-09-29');
 ok(bse && bse.dayColor === 'green' && bse.dayChangePct > 0, 'BSE green day in aggregate');
+ok(vs.includes('Probability +20') && vs.includes('vsProb') && vs.includes('Kotak Mahindra') && vs.includes('not financial advice'), 'probability column + thesis');
+ok(filterEvents([{ ...rows[0], probUp20: 0.42 }, { ...rows[1], probUp20: 0.2 }], { ...base, minProbUp: 0.35 }).length === 1, 'min probability filter');
+const model = JSON.parse(fs.readFileSync(path.join(root, 'data/volume-model.json'), 'utf8'));
+const kotak = data.events.find(e => e.symbol === 'KOTAKBANK.NS' && e.date === '2026-10-01');
+ok(kotak && kotak.candleColor === 'red' && kotak.follow20Pct > 5, 'Kotak red candle breakout in aggregate');
+const pred = predictWith(model.models.h20_persist, kotak);
+ok(pred && Math.abs(pred.up + pred.flat + pred.down - 1) < 0.01 && pred.drivers.length, 'JS predict sums to 1 with drivers');
 console.log(fail ? `${fail} failures` : 'test_volume_spike PASS');
 process.exit(fail ? 1 : 0);
