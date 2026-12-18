@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('v2-screener.css','utf8'),
 js=fs.readFileSync('v2-screener.js','utf8'),app=fs.readFileSync('app.js','utf8');
 assert(html.includes('v2-screener.css?v=2')&&html.includes('v2-screener.js?v=3'),'screener assets wired');
-assert(html.includes('chatbot.js?v=7')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
+assert(html.includes('chatbot.js?v=8')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
 // every css rule except .v2-only hiding is v2-scoped
 const unscoped=css.split('}').filter(b=>b.includes('{')&&!b.includes('data-look="v2"')&&!b.includes('.v2-only')&&!b.includes(':not([data-look="v2"])')&&!b.trim().startsWith('/*')&&!b.includes('@media'));
 assert.strictEqual(unscoped.length,0,'unscoped screener css: '+unscoped.join('|'));

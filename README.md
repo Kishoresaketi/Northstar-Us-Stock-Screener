@@ -325,3 +325,18 @@ Home opens with the promise, three entry paths (Screen / Research a ticker / Ask
 
 ## Legal, SEO, mobile (Dec 17, 2026)
 Privacy (/privacy.html), Terms (/terms.html), custom 404, cookie/storage banner (essential-only and accept, remembered, no analytics or ad cookies), sitemap.xml, robots.txt, OG/Twitter image (og-image.svg), favicon.svg, per-route title/meta, HTTPS redirect plus HSTS, mobile guards in legal.css, form validation and spam guard in legal.js. Analytics hook is disabled and sends nothing; enabling needs a provider chosen by the owner plus privacy/banner update. Remove legal.css/legal.js links and the footer legal links to revert this layer.
+
+## Market-cap buckets and universe refresh (Dec 18, 2026)
+
+Size buckets everywhere: Mega cap $200B+, Large $10B-$200B, Mid $2B-$10B,
+Small $300M-$2B, Micro under $300M, Size N/A when no market cap is in the
+fetched data. Screener filter chips with counts, home "Browse by size"
+cards, a Size table column, a profile badge, and chatbot bucket answers
+all use the one definition in `app.js` (`CAP_BUCKETS`).
+
+Universe audit: the screener already covers every US-listed common stock
+from the Nasdaq Trader Symbol Directory (ETFs, warrants, preferreds and
+OTC are excluded by design; SEC fundamentals do not fit them). The
+snapshot was refreshed Dec 18, 2026: 5,530 -> 5,515 common stocks,
+25 new listings added, 40 delisted names removed. The new names appear
+after the next daily full data rebuild (02:07 UTC) or a manual full run.

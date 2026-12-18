@@ -30,7 +30,7 @@ assert(fu.includes('missing for Q3 FY2026'), fu);
 assert(fu.includes('Debt / equity went from 0.21x'), fu);
 assert(!fu.includes('two comparable periods'), fu);
 assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
-assert(html.includes('styles.css?v=16') && html.includes('chatbot.js?v=7'), html);
+assert(html.includes('styles.css?v=16') && html.includes('chatbot.js?v=8'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);

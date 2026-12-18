@@ -232,6 +232,7 @@ async function loadSummary() {
     if (state) state.textContent = `Fundamentals from SEC filings (TTM, per-company reporting periods vary)${summaryFileDate ? ` · Summary file dated ${summaryFileDate} (file date, not a filing date)` : ''} · Prices delayed · Yahoo Finance`;
     renderBreadth();
     renderRows();
+    document.dispatchEvent(new CustomEvent('northstar:summary-loaded'));
     // Phase 9: fundamental alerts check the stored summary snapshot
     // as soon as it lands; a visible watchlist/portfolio re-renders
     // so its numbers stop being dashes.
@@ -255,6 +256,30 @@ const BASE_SORT_NUM = { cap: 'capNum', pe: 'peNum', roe: 'roeNum', growth: 'grow
 // Custom formulas add sort keys of the form 'formula:<id>'; SORT_NUM is
 // rebuilt with them by refreshFormulas() (batch 2d).
 let SORT_NUM = { ...BASE_SORT_NUM };
+
+// Market-cap buckets (Dec 18 2026): one definition used by the filter,
+// chips, home counts, table Size column and profile badge.
+const CAP_BUCKETS = [
+  { key: 'mega', label: 'Mega cap', range: '$200B+', min: 200e9, max: Infinity },
+  { key: 'large', label: 'Large cap', range: '$10B-$200B', min: 10e9, max: 200e9 },
+  { key: 'mid', label: 'Mid cap', range: '$2B-$10B', min: 2e9, max: 10e9 },
+  { key: 'small', label: 'Small cap', range: '$300M-$2B', min: 300e6, max: 2e9 },
+  { key: 'micro', label: 'Micro cap', range: 'under $300M', min: 0, max: 300e6 },
+  { key: 'na', label: 'Size N/A', range: 'no market cap in data', min: null, max: null },
+];
+function capBucketOf(capNum) {
+  if (capNum == null || !Number.isFinite(capNum)) return CAP_BUCKETS[5];
+  return CAP_BUCKETS.find(b => b.min != null && capNum >= b.min && capNum < b.max) || CAP_BUCKETS[5];
+}
+function capBucketCounts() {
+  const counts = Object.fromEntries(CAP_BUCKETS.map(b => [b.key, 0]));
+  if (!summaryLoaded) return { loaded: false, total: stocks.length, counts };
+  for (const s of stocks) counts[capBucketOf(s.capNum).key]++;
+  return { loaded: true, total: stocks.length, counts };
+}
+window.__northstarCapBuckets = { buckets: CAP_BUCKETS, of: capBucketOf, counts: capBucketCounts,
+  capOf: ticker => { const s = stocks.find(x => x.ticker === ticker); return s ? s.capNum : null; },
+  ensureUniverse: () => ensureUniverse() };
 
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
@@ -528,9 +553,7 @@ function scoreBreakdown(stock) {
 
 function passesFilters(stock, filters) {
   // A row missing the value a filter needs is excluded, never guessed.
-  if (filters.cap === 'large' && !(stock.capNum != null && stock.capNum >= 10e9)) return false;
-  if (filters.cap === 'mid' && !(stock.capNum != null && stock.capNum >= 2e9 && stock.capNum < 10e9)) return false;
-  if (filters.cap === 'small' && !(stock.capNum != null && stock.capNum < 2e9)) return false;
+  if (filters.cap !== 'all' && capBucketOf(stock.capNum).key !== filters.cap) return false;
   if (filters.roe === '15' && !(stock.roeNum != null && stock.roeNum > 0.15)) return false;
   if (filters.roe === '25' && !(stock.roeNum != null && stock.roeNum > 0.25)) return false;
   if (filters.growth === '10' && !(stock.growthNum != null && stock.growthNum > 0.10)) return false;
@@ -629,9 +652,8 @@ function renderPills(filters) {
   const list = document.querySelector('#activeFilterList');
   if (!list) return;
   const pills = [];
-  if (filters.cap === 'large') pills.push(['cap', 'Market cap: Large']);
-  if (filters.cap === 'mid') pills.push(['cap', 'Market cap: Mid']);
-  if (filters.cap === 'small') pills.push(['cap', 'Market cap: Small']);
+  const capBucket = CAP_BUCKETS.find(b => b.key === filters.cap);
+  if (capBucket) pills.push(['cap', `Market cap: ${capBucket.label} (${capBucket.range})`]);
   if (filters.roe === '15') pills.push(['roe', 'ROE: > 15%']);
   if (filters.roe === '25') pills.push(['roe', 'ROE: > 25%']);
   if (filters.growth === '10') pills.push(['growth', 'Revenue growth: > 10%']);
@@ -1184,7 +1206,7 @@ const PRESET_SCREENS = [
   { id: 'quality-compounders', name: 'Quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' } },
   { id: 'cheap-profitable', name: 'Cheap and profitable', description: 'P/E at or under 20, ROE over 15%, net margin over 10%.', filters: { peMax: 20, roe: '15', netMargin: '10' } },
   { id: 'dividend-growers', name: 'Dividend growers', description: 'Dividend yield over 2%, revenue CAGR 5Y over 10%, ROE over 15%. Dividend growth history is not in the data yet, so growth is proxied by revenue.', filters: { divYield: '2', revCagr5y: '10', roe: '15' } },
-  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' } },
+  { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap ($300M-$2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' } },
   { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' } },
   { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' } },
 ];
@@ -1298,6 +1320,7 @@ function applyColumnOrderToHead() {
 function columnCell(key, s) {
   if (key === 'change') return `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`;
   if (key === 'growth') return `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`;
+  if (key === 'capBucket') { const b = capBucketOf(s.capNum); return `<span class="cap-badge cap-${b.key}" title="${b.label}: ${b.range}">${b.label.replace(' cap', '')}</span>`; }
   if (key === 'score') return s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—';
   if (key.startsWith('formula:')) return fmtFormulaValue(s[key]);
   return escapeHtml(s[key]);
@@ -1744,7 +1767,7 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
+const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['capBucket', 'Size'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
 // Custom formulas (batch 2d): stored on this device, each a [key, name]
 // column pair. A formula whose expression no longer parses is kept in
 // the list with its error but gets no column, so bad data never breaks

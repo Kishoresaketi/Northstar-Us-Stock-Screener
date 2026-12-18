@@ -165,9 +165,22 @@
     while ((m = re.exec(q))) ys.push(+m[1]);
     return ys;
   }
+  function capBucketLabel(cap) {
+    if (cap == null || !isFinite(cap)) return 'Size N/A (no market cap in the fetched data)';
+    if (cap >= 200e9) return 'Mega cap ($200B+)';
+    if (cap >= 10e9) return 'Large cap ($10B-$200B)';
+    if (cap >= 2e9) return 'Mid cap ($2B-$10B)';
+    if (cap >= 300e6) return 'Small cap ($300M-$2B)';
+    return 'Micro cap (under $300M)';
+  }
   function answer(data, question, state) {
     state = state || {};
     var q = String(question || '').toLowerCase();
+    if (/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)) {
+      var cap = data._fund && data._fund.marketCap;
+      if (cap == null) return data.symbol + ' is Size N/A: no market cap in the fetched data, so no size bucket is guessed. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
+      return data.symbol + ' is ' + capBucketLabel(cap) + '. Market cap ' + fmt(cap) + ' [' + data.symbol + ' fundamentals marketCap]. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
+    }
     if (/margin|ratio|roe|roa|current ratio|debt.to.equity|free cash|fcf|valuation|p\/e|price/.test(q) &&
         !/why|grow|change/.test(q)) { state.field = 'revenue'; return ratios(data); }
     var field = detectField(q, state.field);
@@ -385,6 +398,14 @@
   }
   function answerModel(data,question,state){
     state=state||{};var q=String(question||'').toLowerCase();
+    if(/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)){
+      var cap=data._fund&&data._fund.marketCap;
+      return{verdict:data.symbol+' · '+capBucketLabel(cap),
+        nerd:'Size buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.',
+        card:{label:'Market cap',from:'',to:cap==null?'N/A':fmt(cap),change:'',pct:'',up:true},
+        read:cap==null?'No market cap in the fetched data, so no bucket is guessed.':'Bucket from the fetched market cap, nothing estimated.',
+        sources:cap==null?[]:['['+data.symbol+' fundamentals marketCap]'],next:nextList('revenue')};}
+
     if(/margin|ratio|roe|roa|current ratio|debt.to.equity|free cash|fcf|valuation|p\/e|price/.test(q)&&!/why|grow|change/.test(q)){
       state.field='revenue';return ratiosModel(data);}
     var field=detectField(q,state.field),ys=yearsIn(q);

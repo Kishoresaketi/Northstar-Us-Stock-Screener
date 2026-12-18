@@ -132,15 +132,6 @@
   "subindustry": "Electric Utilities",
   "symbol": "AEP"
  },
- "AES": {
-  "indices": [
-   "SP500"
-  ],
-  "name": "AES Corporation",
-  "sector": "Utilities",
-  "subindustry": "Independent Power Producers & Energy Traders",
-  "symbol": "AES"
- },
  "AFL": {
   "indices": [
    "SP500"
@@ -3687,6 +3678,15 @@
   "subindustry": "Aerospace & Defense",
   "symbol": "RKLB"
  },
+ "RKT": {
+  "indices": [
+   "SP500"
+  ],
+  "name": "Rocket Companies",
+  "sector": "Financials",
+  "subindustry": "Commercial & Residential Mortgage Finance",
+  "symbol": "RKT"
+ },
  "RL": {
   "indices": [
    "SP500"
@@ -3851,6 +3851,15 @@
   "sector": "Information Technology",
   "subindustry": "Technology Hardware, Storage & Peripherals",
   "symbol": "SMCI"
+ },
+ "SN": {
+  "indices": [
+   "SP500"
+  ],
+  "name": "SharkNinja",
+  "sector": "Consumer Discretionary",
+  "subindustry": "Household Appliances",
+  "symbol": "SN"
  },
  "SNA": {
   "indices": [
@@ -4052,15 +4061,6 @@
   "sector": "Information Technology",
   "subindustry": "Electronic Equipment & Instruments",
   "symbol": "TDY"
- },
- "TECH": {
-  "indices": [
-   "SP500"
-  ],
-  "name": "Bio-Techne",
-  "sector": "Health Care",
-  "subindustry": "Life Sciences Tools & Services",
-  "symbol": "TECH"
  },
  "TEL": {
   "indices": [
