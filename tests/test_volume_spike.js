@@ -6,7 +6,7 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const vs = fs.readFileSync(path.join(root, 'volume-spike.js'), 'utf8');
 let fail = 0; const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++; } };
 ok(index.includes('id="navVolume"') && index.includes('Extra Add-on') && index.includes('href="#extra-addon"') && index.includes('id="volumeView"') && index.includes('id="volumeRoot"'), 'nav + view');
-ok(index.includes('volume-spike.js?v=3') && index.includes('volume-spike.css?v=3') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
+ok(index.includes('volume-spike.js?v=4') && index.includes('volume-spike.css?v=3') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
 ok(app.includes("volume: document.querySelector('#volumeView')"), 'showView hides other mains');
 ok(app.includes("'extra-addon'].includes(raw)"), 'hash route');
 ok(vs.includes('/api/volume_scan'), 'live scan endpoint');
@@ -16,7 +16,7 @@ ok(vs.includes('northstar.v1.volumeSymbols') && vs.includes('northstar.v1.alerts
 global.window = {}; global.document = { querySelector: () => null, addEventListener: () => {}, readyState: 'loading' };
 global.localStorage = { getItem: () => null, setItem: () => {} };
 eval(vs.replace("document.addEventListener('DOMContentLoaded', build);", '').replace("if (document.readyState !== 'loading') build();", '').replace(/window\.addEventListener\('hashchange'[\s\S]*?\}\);/, ''));
-const { filterEvents, sortEvents, dayColorOf, dayBadge, predictWith } = window.__volumeSpike;
+const { filterEvents, sortEvents, dayColorOf, dayBadge, predictWith, probPct, displayedProb, probCell } = window.__volumeSpike;
 const now = new Date().toISOString().slice(0, 10);
 const rows = [
   { symbol: 'BSE.NS', name: 'BSE Limited', market: 'IN', date: now, multiple20: 7, dayChangePct: 3.3, direction: 'breakout', score: 60 },
@@ -43,5 +43,11 @@ const kotak = data.events.find(e => e.symbol === 'KOTAKBANK.NS' && e.date === '2
 ok(kotak && kotak.candleColor === 'red' && kotak.follow20Pct > 5, 'Kotak red candle breakout in aggregate');
 const pred = predictWith(model.models.h20_persist, kotak);
 ok(pred && Math.abs(pred.up + pred.flat + pred.down - 1) < 0.01 && pred.drivers.length, 'JS predict sums to 1 with drivers');
+ok(probPct(0.396) === '39.6%' && probPct(0.4) === '40.0%', 'probabilities show one decimal');
+ok(filterEvents([{ ...rows[0], probUp20: 0.396 }], { ...base, minProbUp: 0.4 }).length === 0, '39.6% excluded by 40%+ filter');
+ok(filterEvents([{ ...rows[0], probUp20: 0.3996 }], { ...base, minProbUp: 0.4 }).length === 1 && probPct(0.3996) === '40.0%', 'displayed 40.0% passes 40%+ filter');
+ok(probCell({ prediction: { h20: { up: 0.396, flat: 0.35, down: 0.254 }, provisional: false } }).includes('39.6% up'), 'prob cell one decimal');
+ok(vs.includes('10:33 IST') && vs.includes('₹4,226') && vs.includes('+32.1%') && vs.includes('₹4,317.10') && vs.includes('+34.9%') && vs.includes('latest close in the scan'), 'BSE intraday vs close reconciled with timestamps');
+ok(bse && Math.abs(bse.sincePct - 34.91) < 0.01 && Math.abs(bse.latestPrice - 4317.1) < 0.01, 'BSE since spike matches fetched close');
 console.log(fail ? `${fail} failures` : 'test_volume_spike PASS');
 process.exit(fail ? 1 : 0);
