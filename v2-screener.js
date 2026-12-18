@@ -165,8 +165,7 @@
       all.textContent='All columns';all.setAttribute('aria-pressed','false');
       all.addEventListener('click',function(){
         var on=main.classList.toggle('v2-show-all');
-        all.setAttribute('aria-pressed',String(on));
-        all.textContent=on?'Default columns':'All columns';
+        syncAllColsBtn();
         var hook=window.__northstarColumns;
         if(hook)hook.set(on?hook.all():DEFAULT_COLS.concat(hook.all().filter(function(k){return k.indexOf('formula:')===0;})),false);
         tagCells();});
@@ -228,6 +227,7 @@
       });
       var main=document.getElementById('screenerMain');
       if(main)main.classList.remove('v2-show-all');
+      syncAllColsBtn();
       setTimeout(tagCells,80);
     });
     // group headings + keyboard reorder (simulates the existing drag logic)
@@ -255,6 +255,13 @@
     var search=tools.querySelector('#v2ColSearch');if(search)search.focus();
   }
   var classicCols=null,confIcon='<i data-lucide="columns-3"></i>';
+  function syncAllColsBtn(){
+    var main=document.getElementById('screenerMain'),all=document.getElementById('v2AllCols');
+    if(!all)return;
+    var on=!!(main&&main.classList.contains('v2-show-all'));
+    all.textContent=on?'Default columns':'All columns';
+    all.setAttribute('aria-pressed',String(on));
+  }
   function applyLook(){
     var hook=window.__northstarColumns,main=document.getElementById('screenerMain');
     var conf=document.getElementById('configureColumnsBtn');
@@ -269,8 +276,7 @@
       if(conf&&confIcon!==null){conf.innerHTML=confIcon;conf.classList.remove('button','button-quiet');conf.classList.add('icon-button');}
       if(hook&&classicCols){hook.set(classicCols,false);classicCols=null;}
       if(main)main.classList.remove('v2-show-all');
-      var all=document.getElementById('v2AllCols');
-      if(all){all.textContent='All columns';all.setAttribute('aria-pressed','false');}
+      syncAllColsBtn();
     }
   }
   function init(){

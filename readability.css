@@ -162,3 +162,98 @@ td[colspan],.na,.not-available,.placeholder-value{
 .warning,.warn,[class*="warning"]{color:var(--hc-warning)}
 .info,[class*="info-text"]{color:var(--hc-info)}
 :focus-visible{outline:3px solid var(--hc-focus);outline-offset:2px}
+
+/* ---------- V2 live-failure fix Dec 17 2026 ----------
+   Root cause: V2 redefined text tokens to white but left surface tokens
+   (--surface/--paper/--soft/--th-bg/--warn-bg...) at Classic light values,
+   so white text sat on white/pale panels everywhere a component used the
+   shared tokens instead of the V2 panel list. Remap every surface token. */
+html[data-look="v2"]{
+  --paper:#050b1d; --surface:#0d1a33; --soft:#12233f; --th-bg:#1b2a44;
+  --line:#3d5a86; --row-line:#24365c; --hover:#213354;
+  --good-bg:#0c2e24; --bad-bg:#3a1620;
+  --warn-bg:#2e2410; --warn-line:#8a6d1f; --warn-ink:#fcd34d; --warn-accent:#fcd34d;
+  --amber:#fcd34d; --lime:#a3e635;
+}
+/* --surface is also a text colour on accent fills; those accents are light
+   in V2 so dark text is right, except the dark chart tooltip. */
+html[data-look="v2"] .chart-tooltip{color:#ffffff;background:#0d1a33;border:1px solid var(--line)}
+html[data-look="v2"] .chart-tooltip span{color:#b9d9c6}
+/* Hardcoded Classic ink colours that token remap cannot reach */
+html[data-look="v2"] .data-panel td:not(:first-child),
+html[data-look="v2"] .holder-group-pct,
+html[data-look="v2"] .chart-summary strong{color:#e2ecfd}
+html[data-look="v2"] .research-body li{color:#d7e0ec}
+html[data-look="v2"] .company-icon{color:#dbeafe;background:#1b2a44}
+html[data-look="v2"] .detail-icon{background:linear-gradient(135deg,#0ea5e9,#10b981);color:#ffffff}
+html[data-look="v2"] .chip{color:#dbeafe;background:#12233f;border-color:var(--line)}
+html[data-look="v2"] .chip.selected{background:#93c5fd;color:#0b1220;border-color:#93c5fd}
+html[data-look="v2"] .peer-cmp-chip{color:#dbeafe;background:#12233f}
+html[data-look="v2"] .peer-cmp-chip-subject{background:#1b2a44;color:#ffffff}
+html[data-look="v2"] #peerCompareTable td.peer-cmp-best{background:#0c2e24;color:#5ed6a5}
+html[data-look="v2"] .insight-card i{color:#5ed6a5;background:#0c2e24}
+html[data-look="v2"] .peer-cmp-badge{color:#5ed6a5;border-color:#1f5c46}
+html[data-look="v2"] .pager button{color:#dbeafe;background:#12233f;border-color:var(--line)}
+html[data-look="v2"] .pager button:disabled{color:#8fa8cf;background:#0d1a33}
+html[data-look="v2"] .active-filter{background:#0c2e24;color:#a7f3d0}
+html[data-look="v2"] .data-notes{background:#2e2410;border-color:#8a6d1f}
+html[data-look="v2"] .data-notes h3{color:#fcd34d}
+html[data-look="v2"] .data-notes li{color:#fde68a}
+html[data-look="v2"] .button{background:#12233f;color:#ffffff;border-color:var(--line)}
+html[data-look="v2"] .button-dark{background:#93c5fd;color:#0b1220}
+html[data-look="v2"] .button-following{background:#93c5fd;color:#0b1220;border-color:#93c5fd}
+html[data-look="v2"] #profileFollow{background:#12233f;color:#ffffff;border:1px solid var(--line)}
+html[data-look="v2"] #profileFollow.button-following{background:#93c5fd;color:#0b1220}
+html[data-look="v2"] .research-card,html[data-look="v2"] .holder-group,
+html[data-look="v2"] .company-description,html[data-look="v2"] .price-history,
+html[data-look="v2"] .screen-shell,html[data-look="v2"] .breadth-strip,
+html[data-look="v2"] .company-nav,html[data-look="v2"] .search-results,
+html[data-look="v2"] .home-search,html[data-look="v2"] .mobile-nav,
+html[data-look="v2"] .topbar{background-color:#0d1a33;color:#d7e0ec}
+html[data-look="v2"] .key-metrics span,html[data-look="v2"] .price-history-grid span{color:#b9c6d8}
+html[data-look="v2"] .key-metrics strong,html[data-look="v2"] .price-history-grid strong{color:#ffffff}
+/* Chatbot: panel/chips/Ask/minimize never white-on-white in V2 */
+html[data-look="v2"] .chat-panel{background:#0a1428;color:#e8eefc;border-color:var(--line)}
+html[data-look="v2"] .chat-chip{background:#12233f;color:#e8eefc;border-color:var(--line)}
+html[data-look="v2"] .chat-form .button{background:#0369a1;color:#ffffff;border-color:#0369a1}
+html[data-look="v2"] #chatClose{background:#12233f;color:#ffffff;border:1px solid var(--line)}
+html[data-look="v2"] .chat-msg.bot{background:rgba(125,211,252,.10);color:#e8eefc}
+html[data-look="v2"] .chat-msg.user{background:rgba(147,197,253,.22);color:#ffffff}
+html[data-look="v2"] .ns-read{background:rgba(52,211,153,.12);color:#e8eefc}
+html[data-look="v2"] .ns-read-label{color:#5ed6a5}
+html[data-look="v2"] .ns-up{color:#5ed6a5} html[data-look="v2"] .ns-down{color:#fca5a5}
+html[data-look="v2"] .ns-bar,html[data-look="v2"] .ns-mix{background:#24365c}
+.ns-bar>.ns-fill,.ns-mix>.ns-mix-seg{opacity:1}
+/* Overflow guards: no horizontal page scrollbar, header never clipped */
+html,body{overflow-x:clip;max-width:100%}
+main{width:100%;box-sizing:border-box}
+.profile-head,.profile-body{width:min(1364px,100%);box-sizing:border-box}
+.profile-head{grid-template-columns:minmax(0,1fr) auto;gap:16px}
+.profile-identity{min-width:0}.profile-identity>div{min-width:0}
+.profile-identity h1{overflow-wrap:anywhere}
+.detail-icon{flex:none}
+.profile-quote{min-width:0;max-width:100%}
+.company-nav{max-width:100%;box-sizing:border-box}
+.overview-grid,.insights-grid,.v2-grid,.v2-cards,.v2-bullbear{min-width:0}
+.overview-grid>*,.insights-grid>*,.v2-grid>*,.v2-card{min-width:0;overflow:hidden}
+.v2-spark{display:block;width:100%;max-width:100%;height:34px;overflow:hidden}
+.data-table-wrap,.table-wrap{max-width:100%}
+/* Coverage/breadth strips wrap instead of overflowing (both looks) */
+.breadth-strip,.v2-coverage{flex-wrap:wrap;max-width:100%;box-sizing:border-box}
+.breadth-strip>*,.v2-coverage>*{min-width:0;overflow-wrap:anywhere}
+.breadth-asof{white-space:normal}
+#coverageNote,.coverage-note{overflow-wrap:anywhere;max-width:100%}
+/* Company names: wrap to two lines instead of truncating */
+#screenerMain .company-cell{max-width:230px;min-width:0}
+#screenerMain .company-name{max-width:190px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3}
+#screenerMain td:nth-child(2){min-width:200px}
+/* Watchlist stars visible in both looks */
+.star{background:transparent;border:0;color:#b45309;cursor:pointer;padding:4px}
+.star svg{stroke:currentColor;fill:none}
+.star.active{color:#d97706}.star.active svg{fill:#f59e0b;stroke:#b45309}
+html[data-look="v2"] .star{color:#fbbf24}
+html[data-look="v2"] .star.active{color:#f59e0b}
+/* Sticky screener header inside its scroll container, opaque */
+#screenerMain .table-wrap{overflow:auto;max-height:72vh;position:relative}
+#screenerMain thead th{position:sticky;top:0;z-index:5;background-color:var(--hc-table-header)}
+#screenerMain th:first-child,#screenerMain th:nth-child(2){z-index:6}
