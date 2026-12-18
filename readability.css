@@ -412,3 +412,23 @@ html[data-look="v2"] .preset-card[aria-pressed="true"]{background:#0369a1;color:
   .home-market-grid{grid-template-columns:repeat(2,minmax(132px,1fr))}.home-example{min-height:260px}}
 @media(max-width:480px){.home-story,.home-presets{width:calc(100% - 24px)}.home-presets{padding:18px}
   .home-market-grid{grid-template-columns:1fr 1fr}.home-path{min-height:88px}}
+
+/* Market-cap buckets (Dec 18 2026) */
+.cap-bucket-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.cap-chip{min-height:36px;padding:6px 10px;border:1px solid var(--hc-border,#64748b);border-radius:999px;background:var(--hc-elevated,#fff);color:var(--hc-primary,#0f1b2d);cursor:pointer;font:inherit;font-size:13px}
+.cap-chip span{color:var(--hc-secondary,#2f4259)}
+.cap-chip[aria-pressed="true"]{background:#0369a1;color:#fff;border-color:#0369a1}
+.cap-chip[aria-pressed="true"] span{color:#e0f2fe}
+.cap-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.cap-mega{color:#5b21b6}.cap-large{color:#1d4ed8}.cap-mid{color:#0369a1}.cap-small{color:#046c4e}.cap-micro{color:#92400e}.cap-na{color:#42576e}
+html[data-look="v2"] .cap-mega{color:#c4b5fd}html[data-look="v2"] .cap-large{color:#93c5fd}
+html[data-look="v2"] .cap-mid{color:#7dd3fc}html[data-look="v2"] .cap-small{color:#5ed6a5}
+html[data-look="v2"] .cap-micro{color:#fcd34d}html[data-look="v2"] .cap-na{color:#b9c6d8}
+.home-cap-buckets{max-width:1364px;margin:0 auto;padding:24px 18px}
+.cap-bucket-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.cap-card{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-height:96px;padding:14px;border:1px solid var(--hc-border,#64748b);border-radius:12px;background:var(--hc-elevated,#fff);color:var(--hc-primary,#0f1b2d);cursor:pointer;font:inherit;text-align:left}
+.cap-card span,.cap-card small{color:var(--hc-secondary,#2f4259)}
+.cap-card strong{font-size:24px;font-variant-numeric:tabular-nums}
+.cap-card:hover,.cap-chip:hover{border-color:#0369a1}
+.cap-card:focus-visible,.cap-chip:focus-visible{outline:3px solid #0369a1;outline-offset:2px}
+.profile-cap-badge{margin:4px 0 0;font-size:13px}

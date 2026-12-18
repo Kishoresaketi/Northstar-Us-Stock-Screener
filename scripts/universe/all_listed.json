@@ -140,6 +140,14 @@
   "subindustry": null,
   "symbol": "AARD"
  },
+ "AASE": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Agassi Sports Entertainment Corp. - Common stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "AASE"
+ },
  "AAT": {
   "exchange": "NYSE",
   "indices": [],
@@ -994,16 +1002,6 @@
   "subindustry": null,
   "symbol": "AERT"
  },
- "AES": {
-  "exchange": "NYSE",
-  "indices": [
-   "SP500"
-  ],
-  "name": "The AES Corporation Common Stock",
-  "sector": "Utilities",
-  "subindustry": "Independent Power Producers & Energy Traders",
-  "symbol": "AES"
- },
  "AESI": {
   "exchange": "NYSE",
   "indices": [],
@@ -1067,14 +1065,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "AFG"
- },
- "AFJK": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Aimei Health Technology Co., Ltd - Ordinary Share",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "AFJK"
  },
  "AFL": {
   "exchange": "NYSE",
@@ -1278,6 +1268,14 @@
   "subindustry": null,
   "symbol": "AGX"
  },
+ "AGXI": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Ace Green Holdings, Inc. - Common stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "AGXI"
+ },
  "AGYS": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -1325,14 +1323,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "AHRT"
- },
- "AHT": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Ashford Hospitality Trust Inc Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "AHT"
  },
  "AI": {
   "exchange": "NYSE",
@@ -1819,14 +1809,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "ALHC"
- },
- "ALIS": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Calisa Acquisition Corp - Ordinary shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "ALIS"
  },
  "ALIT": {
   "exchange": "NYSE",
@@ -2688,6 +2670,14 @@
   "subindustry": null,
   "symbol": "ANVS"
  },
+ "AOMC": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "American Ocean Minerals Corporation - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "AOMC"
+ },
  "AOMR": {
   "exchange": "NYSE",
   "indices": [],
@@ -3513,14 +3503,6 @@
   "subindustry": null,
   "symbol": "ASO"
  },
- "ASPC": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "A SPAC III Acquisition Corp. - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "ASPC"
- },
  "ASPE": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -4166,6 +4148,14 @@
   "subindustry": null,
   "symbol": "AVR"
  },
+ "AVRX": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Avere Therapeutics, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "AVRX"
+ },
  "AVT": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -4390,14 +4380,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "AYI"
- },
- "AYTU": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Aytu BioPharma, Inc.  - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "AYTU"
  },
  "AZ": {
   "exchange": "NASDAQ",
@@ -5267,14 +5249,6 @@
   "subindustry": null,
   "symbol": "BFH"
  },
- "BFLR": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "BlueFlare, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "BFLR"
- },
  "BFLY": {
   "exchange": "NYSE",
   "indices": [],
@@ -5420,6 +5394,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "BH-A"
+ },
+ "BHAI": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "BHAV Acquisition Corp II - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "BHAI"
  },
  "BHAV": {
   "exchange": "NASDAQ",
@@ -5874,7 +5856,7 @@
  "BLNK": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "Blink Charging Co. - Common Stock",
+  "name": "Blink Energy Co. - Common Stock",
   "sector": null,
   "subindustry": null,
   "symbol": "BLNK"
@@ -6076,7 +6058,7 @@
  "BN": {
   "exchange": "NYSE",
   "indices": [],
-  "name": "Brookfield Corporation Class A Limited Voting Shares",
+  "name": "Brookfield Corporation Ltd. Class A Limited Voting Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "BN"
@@ -6136,14 +6118,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "BNR"
- },
- "BNT": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Brookfield Wealth Solutions Ltd. Class A Exchangeable Limited Voting Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "BNT"
  },
  "BNTC": {
   "exchange": "NASDAQ",
@@ -6548,7 +6522,7 @@
  "BRSL": {
   "exchange": "NYSE",
   "indices": [],
-  "name": "Brightstar Lottery PLC Trading under the Legal Name to begin at the market open on July 21, 2025. Ordinary Shares",
+  "name": "Brightstar Lottery PLC",
   "sector": null,
   "subindustry": null,
   "symbol": "BRSL"
@@ -6874,14 +6848,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "BURL"
- },
- "BURU": {
-  "exchange": "NYSE American",
-  "indices": [],
-  "name": "Nuburu, Inc. Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "BURU"
  },
  "BUSE": {
   "exchange": "NASDAQ",
@@ -7824,14 +7790,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "CCG"
- },
- "CCHH": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "CCH Holdings Ltd - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "CCHH"
  },
  "CCI": {
   "exchange": "NYSE",
@@ -10300,14 +10258,6 @@
   "subindustry": null,
   "symbol": "CRMN"
  },
- "CRMT": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "America's Car-Mart, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "CRMT"
- },
  "CRNC": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -12358,14 +12308,6 @@
   "subindustry": null,
   "symbol": "DRK"
  },
- "DRMA": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Dermata Therapeutics, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "DRMA"
- },
  "DRS": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -12421,14 +12363,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "DSGN"
- },
- "DSGR": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Distribution Solutions Group, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "DSGR"
  },
  "DSGX": {
   "exchange": "NASDAQ",
@@ -13168,7 +13102,7 @@
  "EHGO": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "Eshallgo Inc. - Class A Ordinary Shares",
+  "name": "Eshallgo International Inc - Class A Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "EHGO"
@@ -13352,6 +13286,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "ELPW"
+ },
+ "ELRY": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Elroy Air, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "ELRY"
  },
  "ELS": {
   "exchange": "NYSE",
@@ -14718,6 +14660,14 @@
   "subindustry": null,
   "symbol": "FBLG"
  },
+ "FBLL": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Football Manager SPAC Inc. - Class A ordinary shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "FBLL"
+ },
  "FBNC": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -14929,6 +14879,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "FDSB"
+ },
+ "FDVS": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Foodverse Holding Limited - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "FDVS"
  },
  "FDX": {
   "exchange": "NYSE",
@@ -15634,6 +15592,14 @@
   "subindustry": null,
   "symbol": "FMNB"
  },
+ "FMND": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Formind Group Inc. - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "FMND"
+ },
  "FMS": {
   "exchange": "NYSE",
   "indices": [],
@@ -16234,14 +16200,6 @@
   "subindustry": null,
   "symbol": "FTHA"
  },
- "FTHM": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Fathom Holdings Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "FTHM"
- },
  "FTI": {
   "exchange": "NYSE",
   "indices": [],
@@ -16342,14 +16300,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "FUL"
- },
- "FULC": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Fulcrum Therapeutics, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "FULC"
  },
  "FULT": {
   "exchange": "NASDAQ",
@@ -17761,14 +17711,6 @@
   "subindustry": null,
   "symbol": "GPK"
  },
- "GPMT": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Granite Point Mortgage Trust Inc. Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "GPMT"
- },
  "GPN": {
   "exchange": "NYSE",
   "indices": [
@@ -18294,6 +18236,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "GVA"
+ },
+ "GVAI": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Goodvision AI Holding Limited - Class A Ordinary shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "GVAI"
  },
  "GVH": {
   "exchange": "NASDAQ",
@@ -20994,14 +20944,6 @@
   "subindustry": null,
   "symbol": "INUV"
  },
- "INV": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Innventure, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "INV"
- },
  "INVA": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -21230,14 +21172,6 @@
   "subindustry": null,
   "symbol": "IPX"
  },
- "IPXG": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Inection Point Acquisition Corp. VII  - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "IPXG"
- },
  "IQ": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -21305,14 +21239,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "IRD"
- },
- "IRDM": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Iridium Communications Inc - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "IRDM"
  },
  "IREN": {
   "exchange": "NASDAQ",
@@ -21663,14 +21589,6 @@
   "subindustry": null,
   "symbol": "JACK"
  },
- "JACS": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Jackson Acquisition Company II Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "JACS"
- },
  "JAGU": {
   "exchange": "NYSE American",
   "indices": [],
@@ -21711,14 +21629,6 @@
   "subindustry": null,
   "symbol": "JANX"
  },
- "JATT": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "JATT II Acquisition Corp - Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "JATT"
- },
  "JAZZ": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -21726,14 +21636,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "JAZZ"
- },
- "JBDI": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "JBDI Holdings Limited - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "JBDI"
  },
  "JBGS": {
   "exchange": "NYSE",
@@ -21880,7 +21782,7 @@
  "JEM": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "707 Cayman Holdings Limited - Ordinary Shares",
+  "name": "707 Cayman Holdings Limited - Class A Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "JEM"
@@ -22851,14 +22753,6 @@
   "subindustry": "Food Retail",
   "symbol": "KR"
  },
- "KRAQ": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "KRAKacquisition Corp - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "KRAQ"
- },
  "KRC": {
   "exchange": "NYSE",
   "indices": [],
@@ -22950,7 +22844,7 @@
  "KRSA": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "Korsana Biosciences, Inc. - Common Stock",
+  "name": "Korsana Biosciences, Inc. - Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "KRSA"
@@ -23172,14 +23066,6 @@
   "sector": "Financials",
   "subindustry": "Multi-line Insurance",
   "symbol": "L"
- },
- "LAB": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Standard BioTools Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "LAB"
  },
  "LABT": {
   "exchange": "NASDAQ",
@@ -23953,6 +23839,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "LIQT"
+ },
+ "LIS": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "LIS Technologies Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "LIS"
  },
  "LITB": {
   "exchange": "NYSE",
@@ -27307,7 +27201,7 @@
  "MYND": {
   "exchange": "NYSE American",
   "indices": [],
-  "name": "Mynd.ai, Inc. American Depositary Shares",
+  "name": "Mynd.ai, Inc. American Depositary Shares, each representing seventy-five (75) Class A Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "MYND"
@@ -27399,6 +27293,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "NABL"
+ },
+ "NACB": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "National Capital Bancorp, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "NACB"
  },
  "NAGE": {
   "exchange": "NASDAQ",
@@ -27976,9 +27878,9 @@
   "symbol": "NFLX"
  },
  "NG": {
-  "exchange": "NYSE American",
+  "exchange": "NYSE",
   "indices": [],
-  "name": "Novagold Resources Inc.",
+  "name": "NovaGold Corp Voting Common Stock",
   "sector": null,
   "subindustry": null,
   "symbol": "NG"
@@ -28234,6 +28136,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "NLOP"
+ },
+ "NLST": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Netlist, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "NLST"
  },
  "NLY": {
   "exchange": "NYSE",
@@ -28765,6 +28675,14 @@
   "subindustry": "Technology Hardware, Storage & Peripherals",
   "symbol": "NTAP"
  },
+ "NTAQ": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "KRAKacquisition Corp - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "NTAQ"
+ },
  "NTB": {
   "exchange": "NYSE",
   "indices": [],
@@ -28804,6 +28722,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "NTGR"
+ },
+ "NTH": {
+  "exchange": "NYSE",
+  "indices": [],
+  "name": "Nth Cycle Holdings, Inc. Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "NTH"
  },
  "NTHI": {
   "exchange": "NASDAQ",
@@ -29047,7 +28973,7 @@
  "NVGS": {
   "exchange": "NYSE",
   "indices": [],
-  "name": "Navigator Holdings Ltd. Ordinary Shares (Marshall Islands)",
+  "name": "Navigator Gas plc Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "NVGS"
@@ -29356,14 +29282,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "NXT"
- },
- "NXTC": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "NextCure, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "NXTC"
  },
  "NXTS": {
   "exchange": "NASDAQ",
@@ -29730,14 +29648,6 @@
   "subindustry": null,
   "symbol": "OGI"
  },
- "OGN": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Organon & Co. Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "OGN"
- },
  "OGS": {
   "exchange": "NYSE",
   "indices": [],
@@ -29968,14 +29878,6 @@
   "subindustry": null,
   "symbol": "OMER"
  },
- "OMEX": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Odyssey Marine Exploration, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "OMEX"
- },
  "OMF": {
   "exchange": "NYSE",
   "indices": [],
@@ -29984,14 +29886,6 @@
   "subindustry": null,
   "symbol": "OMF"
  },
- "OMH": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Ohmyhome Limited - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "OMH"
- },
  "OMSE": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -29999,6 +29893,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "OMSE"
+ },
+ "OMSW": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Ohmyswift Limited - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "OMSW"
  },
  "ON": {
   "exchange": "NASDAQ",
@@ -30205,7 +30107,7 @@
  "OPHI": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "CollPlant Biotechnologies Ltd. - Ordinary Shares",
+  "name": "OptiPhi Computing Ltd. - Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "OPHI"
@@ -30245,7 +30147,7 @@
  "OPRA": {
   "exchange": "NASDAQ",
   "indices": [],
-  "name": "Opera Limited - American Depositary Shares",
+  "name": "Opera Limited - Ordinary Shares",
   "sector": null,
   "subindustry": null,
   "symbol": "OPRA"
@@ -31118,7 +31020,7 @@
  "PBT": {
   "exchange": "NYSE",
   "indices": [],
-  "name": "Permian Basin Royalty Trust Common Stock",
+  "name": "PBT Land and Minerals, Inc. Class A Common Stock",
   "sector": null,
   "subindustry": null,
   "symbol": "PBT"
@@ -32852,14 +32754,6 @@
   "subindustry": null,
   "symbol": "PSN"
  },
- "PSNL": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Personalis, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "PSNL"
- },
  "PSNY": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -33570,6 +33464,14 @@
   "subindustry": null,
   "symbol": "RACE"
  },
+ "RACV": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Research Alliance Corporation V - Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "RACV"
+ },
  "RADX": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -34014,14 +33916,6 @@
   "subindustry": null,
   "symbol": "REFI"
  },
- "REFR": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Research Frontiers Incorporated - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "REFR"
- },
  "REG": {
   "exchange": "NASDAQ",
   "indices": [
@@ -34421,6 +34315,14 @@
   "subindustry": null,
   "symbol": "RITM"
  },
+ "RITR": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Reitar Logtech Holdings Limited - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "RITR"
+ },
  "RIVN": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -34467,10 +34369,12 @@
  },
  "RKT": {
   "exchange": "NYSE",
-  "indices": [],
+  "indices": [
+   "SP500"
+  ],
   "name": "Rocket Companies, Inc. Class A Common Stock",
-  "sector": null,
-  "subindustry": null,
+  "sector": "Financials",
+  "subindustry": "Commercial & Residential Mortgage Finance",
   "symbol": "RKT"
  },
  "RKTO": {
@@ -34887,14 +34791,6 @@
   "subindustry": null,
   "symbol": "RPGL"
  },
- "RPID": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Rapid Micro Biosystems, Inc. - Class A Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "RPID"
- },
  "RPM": {
   "exchange": "NYSE",
   "indices": [],
@@ -35252,14 +35148,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "RYDE"
- },
- "RYET": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Ruanyun Edai Technology Inc. - Ordinary shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "RYET"
  },
  "RYM": {
   "exchange": "NASDAQ",
@@ -36624,14 +36512,6 @@
   "subindustry": null,
   "symbol": "SIRI"
  },
- "SITC": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "SITE Centers Corp. Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "SITC"
- },
  "SITE": {
   "exchange": "NYSE",
   "indices": [],
@@ -36846,14 +36726,6 @@
   "subindustry": null,
   "symbol": "SLDP"
  },
- "SLE": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Super League Enterprise, Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "SLE"
- },
  "SLF": {
   "exchange": "NYSE",
   "indices": [],
@@ -36982,6 +36854,14 @@
   "subindustry": null,
   "symbol": "SLSR"
  },
+ "SLTE": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Slate Medicines, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "SLTE"
+ },
  "SLVM": {
   "exchange": "NYSE",
   "indices": [],
@@ -37047,6 +36927,14 @@
   "sector": "Information Technology",
   "subindustry": "Technology Hardware, Storage & Peripherals",
   "symbol": "SMCI"
+ },
+ "SMDS": {
+  "exchange": "NYSE",
+  "indices": [],
+  "name": "DS Smith plc American Depositary Shares, each representing five (5) ordinary shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "SMDS"
  },
  "SMFG": {
   "exchange": "NYSE",
@@ -37186,10 +37074,12 @@
  },
  "SN": {
   "exchange": "NYSE",
-  "indices": [],
+  "indices": [
+   "SP500"
+  ],
   "name": "SharkNinja, Inc. Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
+  "sector": "Consumer Discretionary",
+  "subindustry": "Household Appliances",
   "symbol": "SN"
  },
  "SNA": {
@@ -38058,14 +37948,6 @@
   "subindustry": null,
   "symbol": "SSRM"
  },
- "SST": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "System1, Inc. Class A Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "SST"
- },
  "SSTK": {
   "exchange": "NYSE",
   "indices": [],
@@ -38147,14 +38029,6 @@
   "sector": "Health Care",
   "subindustry": "Health Care Equipment",
   "symbol": "STE"
- },
- "STEM": {
-  "exchange": "NYSE",
-  "indices": [],
-  "name": "Stem, Inc. Class A Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "STEM"
  },
  "STEP": {
   "exchange": "NASDAQ",
@@ -38509,6 +38383,14 @@
   "subindustry": null,
   "symbol": "SUNS"
  },
+ "SUPA": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Superplanet, Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "SUPA"
+ },
  "SUPN": {
   "exchange": "NASDAQ",
   "indices": [],
@@ -38852,7 +38734,7 @@
   "indices": [
    "SP500"
   ],
-  "name": "Sysco Corporation Common Stock",
+  "name": "Sysco Holdings Corporation Common Stock",
   "sector": "Consumer Staples",
   "subindustry": "Food Distributors",
   "symbol": "SYY"
@@ -39303,16 +39185,6 @@
   "subindustry": null,
   "symbol": "TEAM"
  },
- "TECH": {
-  "exchange": "NASDAQ",
-  "indices": [
-   "SP500"
-  ],
-  "name": "Bio-Techne Corp - Common Stock",
-  "sector": "Health Care",
-  "subindustry": "Life Sciences Tools & Services",
-  "symbol": "TECH"
- },
  "TECK": {
   "exchange": "NYSE",
   "indices": [],
@@ -39503,22 +39375,6 @@
   "sector": null,
   "subindustry": null,
   "symbol": "TGEN"
- },
- "TGHL": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "The GrowHub Limited - Class A Ordinary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "TGHL"
- },
- "TGL": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Treasure Global Inc. - Common Stock",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "TGL"
  },
  "TGLS": {
   "exchange": "NYSE",
@@ -39877,6 +39733,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "TLSI"
+ },
+ "TLWR": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Talawar Tx Inc. - Common stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "TLWR"
  },
  "TLX": {
   "exchange": "NASDAQ",
@@ -40395,14 +40259,6 @@
   "subindustry": "Professional Services",
   "symbol": "TRI"
  },
- "TRIB": {
-  "exchange": "NASDAQ",
-  "indices": [],
-  "name": "Trinity Biotech plc - American Depositary Shares",
-  "sector": null,
-  "subindustry": null,
-  "symbol": "TRIB"
- },
  "TRIN": {
   "exchange": "NYSE",
   "indices": [],
@@ -40418,6 +40274,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "TRIP"
+ },
+ "TRLN": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Treeline Biosciences, Inc.  - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "TRLN"
  },
  "TRLV": {
   "exchange": "NYSE",
@@ -40674,6 +40538,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "TSEM"
+ },
+ "TSGB": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "Treasure Global Inc. - Common Stock",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "TSGB"
  },
  "TSHA": {
   "exchange": "NASDAQ",
@@ -45350,6 +45222,14 @@
   "sector": null,
   "subindustry": null,
   "symbol": "ZYME"
+ },
+ "ZYMX": {
+  "exchange": "NASDAQ",
+  "indices": [],
+  "name": "JBDI Holdings Limited - Class A Ordinary Shares",
+  "sector": null,
+  "subindustry": null,
+  "symbol": "ZYMX"
  },
  "ZYN": {
   "exchange": "NASDAQ",
