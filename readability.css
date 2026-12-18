@@ -257,3 +257,99 @@ html[data-look="v2"] .star.active{color:#f59e0b}
 #screenerMain .table-wrap{overflow:auto;max-height:72vh;position:relative}
 #screenerMain thead th{position:sticky;top:0;z-index:5;background-color:var(--hc-table-header)}
 #screenerMain th:first-child,#screenerMain th:nth-child(2){z-index:6}
+
+/* ---------- Remaining live failures fix Dec 17 2026 (round 3) ----------
+   readability.css is the only blocking sheet loaded last, so every layout
+   rule that must hold live lives here instead of relying on the async
+   v2.css / v2-screener.css / profile.css preloads. */
+
+/* 1. Research snapshot: metric cards contain their sparklines, fixed
+   height, grid columns, Bull/Bear below the cards, never stacked full
+   width pushing content down. */
+html[data-look="v2"] .v2-panel{max-width:100%;box-sizing:border-box;overflow:hidden}
+html[data-look="v2"] .v2-grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px;align-items:start;min-width:0}
+html[data-look="v2"] .v2-grid>*{min-width:0}
+html[data-look="v2"] .v2-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+html[data-look="v2"] .v2-card{background:#0d1a33;border:1px solid #3d5a86;border-radius:14px;
+  padding:12px 14px;height:118px;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column}
+html[data-look="v2"] .v2-card span{color:#b9c6d8;font-size:11px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="v2"] .v2-card strong{display:block;color:#fff;font-size:20px;margin:3px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look="v2"] .v2-spark{display:block;width:100%;max-width:100%;height:36px;flex:none;margin-top:auto;overflow:hidden}
+html[data-look="v2"] .v2-bullbear{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;min-width:0}
+@media(max-width:900px){
+  html[data-look="v2"] .v2-grid{grid-template-columns:1fr}
+  html[data-look="v2"] .v2-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-look="v2"] .v2-bullbear{grid-template-columns:1fr}
+}
+
+/* 2. Nerd bubble: explicit light bubble, dark text, in V2 too. The old
+   rule used var(--surface), which V2 remaps to dark, under dark text. */
+html[data-look="v2"] .chat-bubble{background:#ffffff;color:#0b1220;border-color:#22d3ee;opacity:1}
+html[data-look="v2"] .chat-bubble::after{background:#ffffff;border-top-color:#22d3ee;border-right-color:#22d3ee}
+
+/* 3. Profile section nav: wraps inside the container, last item
+   (Research answers) fully visible, no horizontal scrollbar. */
+.company-nav{max-width:1364px;margin:0 auto;box-sizing:border-box;display:flex;flex-wrap:wrap;
+  overflow-x:visible;white-space:normal;padding:4px 12px;row-gap:2px}
+.company-nav a{flex:none;height:40px;padding:0 11px}
+html[data-look="v2"] .company-nav{max-width:1364px;border-radius:16px}
+
+/* 4. Screener strips stay inside the page container in both looks:
+   heading, market, breadth, coverage and shell share one width; text
+   wraps with gaps instead of running edge to edge. */
+#screenerMain>*{box-sizing:border-box}
+#screenerMain .workspace-heading,#screenerMain .market-strip,#screenerMain .breadth-strip,
+#screenerMain .v2-coverage,#screenerMain .screen-shell{
+  width:min(1364px,calc(100% - 36px));max-width:1364px;margin-left:auto;margin-right:auto}
+html[data-look="v2"] #screenerMain .workspace-heading,html[data-look="v2"] #screenerMain .market-strip,
+html[data-look="v2"] #screenerMain .breadth-strip,html[data-look="v2"] #screenerMain .v2-coverage,
+html[data-look="v2"] #screenerMain .screen-shell{width:min(1512px,calc(100% - 36px));max-width:1512px}
+#screenerMain .breadth-strip,#screenerMain .v2-coverage{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+#screenerMain .breadth-strip>*,#screenerMain .v2-coverage>*{min-width:0;overflow-wrap:anywhere}
+#screenerMain .breadth-bar{flex:1 1 160px;min-width:120px}
+#screenerMain .v2-active-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  margin:12px 14px 0;padding:10px 12px;box-sizing:border-box;max-width:calc(100% - 28px)}
+#screenerMain .v2-active-bar .v2-chip{display:inline-flex;align-items:center;gap:6px;flex:none}
+#screenerMain .active-filter-list{flex-wrap:wrap}
+
+/* 5. Results table fits its panel: compact padding, company column
+   capped, actions column always visible (sticky right), All-columns
+   scrolls horizontally with Score reachable, nothing hard-clipped. */
+#screenerMain .results-panel{min-width:0;overflow:hidden}
+#screenerMain .table-wrap{overflow:auto;max-width:100%;max-height:72vh}
+#screenerMain table{width:100%;min-width:0;border-collapse:separate;border-spacing:0}
+#screenerMain th,#screenerMain td{padding:0 7px;box-sizing:border-box}
+#screenerMain td{height:54px}
+#screenerMain th:first-child,#screenerMain td:first-child{width:38px;min-width:38px;padding-left:8px;text-align:center}
+#screenerMain th:nth-child(2),#screenerMain td:nth-child(2){width:190px;max-width:190px}
+#screenerMain .company-cell{max-width:182px;min-width:0}
+#screenerMain .company-name{max-width:132px;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#screenerMain th:last-child,#screenerMain td:last-child{position:sticky;right:0;width:40px;min-width:40px;
+  text-align:center;background-color:var(--hc-row);z-index:4;box-shadow:-6px 0 8px -6px rgba(0,0,0,.35)}
+#screenerMain thead th:last-child{background-color:var(--hc-table-header);z-index:7}
+#screenerMain tbody tr:nth-child(even) td:last-child{background-color:var(--hc-row-alt)}
+#screenerMain tbody tr:hover td:last-child{background-color:var(--hc-row-hover)}
+#screenerMain .row-button{font-size:20px;line-height:1;color:var(--hc-text-secondary);padding:6px 8px}
+
+/* 6. Watchlist stars: visible glyph button in both looks (text star in
+   app.js, no icon-font dependency), strong contrast, filled when saved. */
+#screenerMain .star{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;
+  background:transparent;border:0;border-radius:8px;cursor:pointer;color:#92400e}
+#screenerMain .star .star-glyph{font-size:19px;line-height:1;color:#92400e}
+#screenerMain .star:hover{background:rgba(217,119,6,.16)}
+#screenerMain .star.active .star-glyph{color:#d97706}
+html[data-look="v2"] #screenerMain .star .star-glyph{color:#fbbf24}
+html[data-look="v2"] #screenerMain .star.active .star-glyph{color:#f59e0b}
+html[data-look="v2"] #screenerMain .star:hover{background:rgba(251,191,36,.18)}
+
+/* 7. Classic/V2 toggle: pressed state unmistakable in both looks,
+   unpressed muted, pressed filled with bold white text. */
+.look-switch{display:inline-flex;gap:2px;padding:3px;border:1px solid #64748b;border-radius:999px;
+  background:rgba(100,116,139,.16);margin-right:8px;vertical-align:middle}
+.look-switch button{border:0;background:transparent;color:#334155;font:600 12px Inter,system-ui,sans-serif;
+  padding:5px 11px;border-radius:999px;cursor:pointer;white-space:nowrap;opacity:1}
+.look-switch button[aria-pressed="true"]{background:#0b3b5e;color:#ffffff;font-weight:800;
+  box-shadow:inset 0 0 0 1px #22d3ee,0 2px 10px rgba(0,180,255,.35)}
+html[data-look="v2"] .look-switch{border-color:#5b7296;background:rgba(18,28,46,.85)}
+html[data-look="v2"] .look-switch button{color:#aebdd0;background:transparent}
+html[data-look="v2"] .look-switch button[aria-pressed="true"]{background:#0369a1;color:#ffffff}
