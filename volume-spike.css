@@ -27,3 +27,8 @@ html[data-look="v2"] .vs-method,html[data-look="v2"] .vs-coverage{color:var(--v2
 html[data-look="v2"] .vs-status{color:var(--v2-supporting)}
 .vs-profile-panel{margin:16px 0}
 @media(max-width:800px){.vs-shell{padding:0 18px}.vs-filters label{flex:1 1 140px}}
+.vs-day.green{color:#065f46;border-color:#059669;background:rgba(5,150,105,.12)}
+.vs-day.red{color:#991b1b;border-color:#dc2626;background:rgba(220,38,38,.10)}
+.vs-day.flat{color:var(--muted)}
+html[data-look="v2"] .vs-day.green{color:#6ee7b7}
+html[data-look="v2"] .vs-day.red{color:#fca5a5}
