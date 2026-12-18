@@ -86,8 +86,8 @@
     if (!e.prediction) return '<span class="muted">model loading</span>';
     var p = e.prediction.h20;
     var pct = probPct;
-    return '<strong>' + pct(p.up) + ' up</strong><br><span class="muted">' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down' +
-      (e.prediction.provisional ? '<br>provisional' : '') + '</span>';
+    return '<span class="vs-prob"><strong>' + pct(p.up) + ' up</strong><br><span class="muted">' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down' +
+      (e.prediction.provisional ? '<br>provisional' : '') + '</span></span>';
   }
   function modelNote() {
     if (!state.model || !state.model.models) return '';
@@ -149,9 +149,9 @@
       '<td>' + fmtPct(e.sincePct) + (e.latestPrice != null ? '<br><span class="muted">to ' + money({ currency: e.currency, price: e.latestPrice }) + ' latest in scan</span>' : '') + '</td>' +
       '<td><span class="vs-score">' + e.score.toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, e.score) + '"></span></span></span></td>' +
       '<td><span class="vs-actions">' +
-      '<button type="button" data-vs-chart="' + esc(e.symbol) + '" data-vs-date="' + esc(e.spikeDate || e.date) + '" data-vs-color="' + dayColorOf(e) + '">Chart</button>' +
-      '<button type="button" data-vs-watch="' + esc(e.symbol) + '">Watch</button>' +
-      '<button type="button" data-vs-alert="' + esc(e.symbol) + '" data-vs-price="' + (e.latestPrice || e.price) + '">Alert +5%</button>' +
+      '<button type="button" title="Chart" aria-label="Chart ' + esc(e.symbol) + '" data-vs-chart="' + esc(e.symbol) + '" data-vs-date="' + esc(e.spikeDate || e.date) + '" data-vs-color="' + dayColorOf(e) + '">↗</button>' +
+      '<button type="button" title="Watch" aria-label="Watch ' + esc(e.symbol) + '" data-vs-watch="' + esc(e.symbol) + '">☆</button>' +
+      '<button type="button" title="Alert +5%" aria-label="Alert +5% for ' + esc(e.symbol) + '" data-vs-alert="' + esc(e.symbol) + '" data-vs-price="' + (e.latestPrice || e.price) + '">+5%</button>' +
       '</span></td></tr>';
   }
 
@@ -315,8 +315,8 @@
       '<label>Min P(up +20)<select id="vsProb"><option value="0">Any probability</option><option value="0.3">30%+ up</option><option value="0.35">35%+ up</option><option value="0.4">40%+ up</option></select></label>' +
       '<label>Search<input id="vsQuery" type="search" placeholder="Ticker or company"></label></div>' +
       '<p class="vs-status" id="vsCount" aria-live="polite"></p><p class="vs-status" id="vsStatus" aria-live="polite"></p>' +
-      '<div class="vs-table-wrap"><table class="vs-table"><caption class="muted">Quiet volume spikes. Activate a column heading to sort.</caption><thead><tr>' +
-      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['probUp20', 'Probability +20'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike (to latest close in scan)'], ['score', 'Score']]
+      '<div class="vs-table-wrap"><table class="vs-table"><colgroup><col class="vs-c-company"><col class="vs-c-market"><col class="vs-c-date"><col class="vs-c-spike"><col class="vs-c-volume"><col class="vs-c-prob"><col class="vs-c-price"><col class="vs-c-follow5"><col class="vs-c-follow20"><col class="vs-c-since"><col class="vs-c-score"><col class="vs-c-actions"></colgroup><caption class="muted">Quiet volume spikes. Activate a column heading to sort.</caption><thead><tr>' +
+      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['probUp20', 'Probability +20'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike'], ['score', 'Score']]
         .map(function (c) { return '<th scope="col"><button type="button" data-vs-sort="' + c[0] + '">' + c[1] + '</button></th>'; }).join('') +
       '<th scope="col">Actions</th></tr></thead><tbody id="vsBody"></tbody></table></div>';
     ['vsMarket', 'vsMultiple', 'vsFlat', 'vsWindow', 'vsDirection', 'vsDayColor', 'vsProb'].forEach(function (id) {
