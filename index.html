@@ -27,7 +27,7 @@
     <script src="v2-boot.js?v=2"></script>
     <link rel="preload" as="style" data-async-css data-v2-css href="v2.css?v=2" />
     <link rel="preload" as="style" data-async-css data-v2-css href="v2-screener.css?v=2" />
-    <link rel="stylesheet" href="readability.css?v=3" />
+    <link rel="stylesheet" href="readability.css?v=4" />
   </head>
   <body>
     <header class="topbar">
@@ -48,37 +48,65 @@
     </div>
 
     <main id="homeView">
-      <section class="home-hero">
-        <h1 class="home-wordmark">northstar<span class="home-bars" aria-hidden="true"><i></i><i></i><i></i></span></h1>
-        <p class="home-eyebrow">US EQUITY RESEARCH, WITHOUT THE NOISE</p>
-        <p class="home-headline">Find your next great investment.</p>
-        <p class="home-sub">Screen thousands of US stocks. Understand the business, valuation and risk.</p>
-        <div class="home-search-wrap">
-          <form id="homeSearchForm" class="home-search" role="search">
-            <i data-lucide="search"></i>
-            <input id="homeSearchInput" autocomplete="off" placeholder="Search by company name or ticker (e.g. NVIDIA, NVDA)" aria-label="Search for a company" />
-          </form>
-          <div class="search-results home-results" id="homeSearchResults" hidden></div>
+      <section class="home-story" aria-labelledby="homePromise">
+        <div class="home-story-copy">
+          <p class="home-eyebrow">US EQUITY RESEARCH, WITHOUT THE NOISE</p>
+          <h1 id="homePromise">Find quality companies at the right price, and see why the numbers moved.</h1>
+          <p class="home-sub">Screen 5,530 US stocks by valuation, growth, quality and financial health. Open any company for SEC fundamentals, statements, ownership and charts, or ask the nerd and get a cited answer from the fetched data.</p>
+          <div class="home-search-wrap">
+            <form id="homeSearchForm" class="home-search" role="search">
+              <i data-lucide="search"></i>
+              <input id="homeSearchInput" autocomplete="off" placeholder="Search by company name or ticker (e.g. NVIDIA, NVDA)" aria-label="Search for a company" />
+            </form>
+            <div class="search-results home-results" id="homeSearchResults" hidden></div>
+          </div>
+          <p class="home-message" id="homeSearchMessage" role="status" aria-live="polite"></p>
+          <div class="home-paths" role="group" aria-label="Start here">
+            <button class="home-path primary" id="homeCardScreens" type="button"><b>Screen</b><span>Filter 5,530 companies, or start from a preset.</span></button>
+            <button class="home-path" id="homeCardFundamentals" type="button"><b>Research a ticker</b><span>Statements, ratios, valuation and risk in one profile.</span></button>
+            <button class="home-path" id="homeCardValuation" type="button"><b>Ask the nerd</b><span>Why did a number move? Cited, from fetched data.</span></button>
+          </div>
+          <p class="home-analyse">Popular US stocks</p>
+          <div class="home-chips" id="homeChips">
+            <button class="chip" data-symbol="NVDA">NVIDIA</button><button class="chip" data-symbol="MSFT">Microsoft</button><button class="chip" data-symbol="AMZN">Amazon</button><button class="chip" data-symbol="META">Meta</button><button class="chip" data-symbol="AMD">AMD</button><button class="chip" data-symbol="TSLA">Tesla</button><button class="chip" data-symbol="AVGO">Broadcom</button><button class="chip" data-symbol="PLTR">Palantir</button><button class="chip" data-symbol="HOOD">Robinhood</button><button class="chip" data-symbol="MU">Micron</button>
+          </div>
         </div>
-        <p class="home-message" id="homeSearchMessage"></p>
-        <p class="home-analyse">Popular US stocks</p>
-        <div class="home-chips" id="homeChips">
-          <button class="chip" data-symbol="NVDA">NVIDIA</button>
-          <button class="chip" data-symbol="MSFT">Microsoft</button>
-          <button class="chip" data-symbol="AMZN">Amazon</button>
-          <button class="chip" data-symbol="META">Meta</button>
-          <button class="chip" data-symbol="AMD">AMD</button>
-          <button class="chip" data-symbol="TSLA">Tesla</button>
-          <button class="chip" data-symbol="AVGO">Broadcom</button>
-          <button class="chip" data-symbol="PLTR">Palantir</button>
-          <button class="chip" data-symbol="HOOD">Robinhood</button>
-          <button class="chip" data-symbol="MU">Micron</button>
+        <div class="home-proof">
+          <section class="home-market" aria-label="Market overview">
+            <div class="home-market-head"><h2>Market today</h2><span id="homeMarketStatus">Connecting…</span></div>
+            <div class="home-market-grid">
+              <div class="market-item" data-home-market="^GSPC"><span>S&amp;P 500</span><strong>—</strong><em>—</em></div>
+              <div class="market-item" data-home-market="^IXIC"><span>NASDAQ</span><strong>—</strong><em>—</em></div>
+              <div class="market-item" data-home-market="^DJI"><span>Dow Jones</span><strong>—</strong><em>—</em></div>
+              <div class="market-item" data-home-market="^VIX"><span>VIX</span><strong>—</strong><em>—</em></div>
+            </div>
+            <p class="home-trust" id="homeQuoteTime">Delayed quotes · Yahoo Finance</p>
+          </section>
+          <section class="home-example" aria-labelledby="homeExampleTitle">
+            <p class="home-example-kicker">ASK THE NERD · REAL EXAMPLE</p>
+            <h2 id="homeExampleTitle">Why did AAOI total assets grow since FY2024?</h2>
+            <div id="homeExampleBody" aria-live="polite"><p class="home-example-loading">Loading the fetched AAOI balance sheet…</p></div>
+            <button class="button button-dark" id="homeExampleAsk" type="button">Ask this in the nerd</button>
+          </section>
+          <section class="home-trust-card" aria-label="Data and methodology">
+            <h2>Built on filings, not guesses</h2>
+            <ul>
+              <li><strong>5,530</strong> companies covered</li>
+              <li>Fundamentals from <strong>SEC filings</strong></li>
+              <li>Prices <strong>delayed</strong> · Yahoo Finance</li>
+              <li>Missing data shows <strong>N/A</strong>, never invented</li>
+            </ul>
+            <a href="https://github.com/Kishoresaketi/Northstar-Us-Stock-Screener/blob/main/docs/scoring-methodology.md" target="_blank" rel="noopener">How the five-factor score works</a>
+          </section>
         </div>
       </section>
-      <section class="home-cards">
-        <button class="home-card" id="homeCardScreens" type="button"><b>01</b><h3>Powerful stock screens</h3><p>Filter by valuation, growth, quality, momentum and financial health.</p></button>
-        <button class="home-card" id="homeCardFundamentals" type="button"><b>02</b><h3>Company fundamentals</h3><p>Explore annual and quarterly statements, ratios and cash flows.</p></button>
-        <button class="home-card" id="homeCardValuation" type="button"><b>03</b><h3>Valuation &amp; risk</h3><p>Compare peers, model intrinsic value and understand downside scenarios.</p></button>
+      <section class="home-presets" aria-labelledby="homePresetsTitle">
+        <div><p class="home-eyebrow">START FROM A SCREEN</p><h2 id="homePresetsTitle">Presets with the conditions shown</h2><p>Each preset sets existing filters only. Active chips in the screener show exactly why a company matches, and Reset all clears them.</p></div>
+        <div class="preset-cards">
+          <button class="preset-card" type="button" data-preset="quality-compounders" aria-pressed="false"><b>Quality compounders</b><span>ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.</span></button>
+          <button class="preset-card" type="button" data-preset="cheap-profitable" aria-pressed="false"><b>Cheap and profitable</b><span>P/E at or under 20, ROE over 15%, net margin over 10%.</span></button>
+          <button class="preset-card" type="button" data-preset="dividend-growers" aria-pressed="false"><b>Dividend growers</b><span>Yield over 2%, revenue CAGR 5Y over 10%, ROE over 15%. Dividend growth history is not in the data yet, so growth is proxied by revenue.</span></button>
+        </div>
       </section>
       <footer class="home-footer">
         <div class="home-footer-brand"><span class="brand-mark">N</span> northstar</div>
@@ -119,7 +147,13 @@
           <div class="filter-group">
             <button class="filter-toggle" aria-expanded="true">Predefined screens <i data-lucide="chevron-up"></i></button>
             <div class="filter-content">
-              <label>Screen <select id="presetScreen"><option value="custom" selected>Custom</option><option value="high-growth">High growth</option><option value="undervalued-growth">Undervalued growth</option><option value="quality-compounders">High-quality compounders</option><option value="profitable-small-caps">Profitable small caps</option><option value="high-fcf">High free cash flow</option><option value="low-debt">Low debt</option></select></label>
+              <div class="preset-cards preset-cards-panel" role="group" aria-label="Featured preset screens">
+                <button class="preset-card" type="button" data-preset="quality-compounders" aria-pressed="false"><b>Quality compounders</b><span>ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.</span></button>
+                <button class="preset-card" type="button" data-preset="cheap-profitable" aria-pressed="false"><b>Cheap and profitable</b><span>P/E at or under 20, ROE over 15%, net margin over 10%.</span></button>
+                <button class="preset-card" type="button" data-preset="dividend-growers" aria-pressed="false"><b>Dividend growers</b><span>Yield over 2%, revenue CAGR 5Y over 10%, ROE over 15%.</span></button>
+              </div>
+              <p class="filter-note" id="presetDescription" aria-live="polite">Pick a preset or build a custom screen. Active chips show every condition; Reset all clears them.</p>
+              <label>Screen <select id="presetScreen"><option value="custom" selected>Custom</option><option value="high-growth">High growth</option><option value="undervalued-growth">Undervalued growth</option><option value="quality-compounders">Quality compounders</option><option value="cheap-profitable">Cheap and profitable</option><option value="dividend-growers">Dividend growers</option><option value="profitable-small-caps">Profitable small caps</option><option value="high-fcf">High free cash flow</option><option value="low-debt">Low debt</option></select></label>
               <p class="filter-note">Each screen sets the filters below to one tested combination. Three more were left out because the data cannot support them honestly: improving margins, insider buying and institutional accumulation.</p>
             </div>
           </div>
@@ -393,6 +427,6 @@
          in order, after the document is parsed, before DOMContentLoaded).
          dcf/peer-compare/research/profile load lazily on first profile
          open — see PROFILE_SCRIPTS in app.js. -->
-    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=26" defer></script><script src="chatbot.js?v=7" defer></script><script src="v2.js?v=3" defer></script><script src="v2-screener.js?v=3" defer></script>
+    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=27" defer></script><script src="chatbot.js?v=7" defer></script><script src="v2.js?v=3" defer></script><script src="v2-screener.js?v=3" defer></script>
   </body>
 </html>
