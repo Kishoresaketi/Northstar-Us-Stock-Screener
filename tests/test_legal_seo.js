@@ -25,3 +25,13 @@ console.log('test_legal_seo PASS');
 assert(fs.existsSync('favicon.svg')&&idx.includes('rel="icon"'),'favicon');
 assert(legal.includes('nsGuarded')&&legal.includes('website')&&legal.includes('__northstarAnalytics'),'guard+analytics hook');
 assert(legal.includes('enabled:false'),'analytics disabled');
+// titles fix: profile TICKER Company, legal titles preserved, favicon.ico fallback
+assert(legal.includes("t+' '+name+' | Northstar'"),'profile title format');
+assert(legal.includes('MutationObserver')&&legal.includes('profileName'),'title after load');
+assert(legal.includes('(privacy|terms|404)'),'legal titles not overwritten');
+assert(read('privacy.html').includes('<title>Privacy Policy | Northstar</title>'),'privacy title');
+assert(read('terms.html').includes('<title>Terms and Conditions | Northstar</title>'),'terms title');
+assert(read('404.html').includes('<title>Page not found | Northstar</title>'),'404 title');
+for(const f of ['index.html','privacy.html','terms.html','404.html']){assert(read(f).includes('/favicon.ico'),'ico link '+f);assert(read(f).includes('legal.js?v=2'),'cache bust '+f)}
+assert(JSON.stringify(v).includes('/favicon.ico')&&JSON.stringify(v).includes('/favicon.svg'),'ico rewrite');
+console.log('titles fix PASS');

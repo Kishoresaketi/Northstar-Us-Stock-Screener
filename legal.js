@@ -28,13 +28,41 @@
     document.title=title;
     [['meta[name="description"]','content',desc],['meta[property="og:title"]','content',title],['meta[property="og:description"]','content',desc],['meta[name="twitter:title"]','content',title],['meta[name="twitter:description"]','content',desc]].forEach(function(x){var el=document.querySelector(x[0]);if(el)el.setAttribute(x[1],x[2])});
   }
+  function profileTicker(){
+    var m=(location.hash||'').replace(/^#/,'').match(/^profile-([A-Za-z0-9.\-]+)$/);
+    return m?m[1].toUpperCase():null;
+  }
   function routeMeta(){
+    /* Static pages (privacy/terms/404) carry their own specific titles;
+       the SPA route meta must never overwrite them. */
+    if(/\/(privacy|terms|404)(\.html)?$/.test(location.pathname))return;
     var raw=(location.hash||'').replace(/^#/,'');
-    var m=raw.match(/^profile-([A-Za-z0-9.\-]+)$/);
-    if(m){var t=m[1].toUpperCase();setMeta(t+' stock profile | Northstar',t+' company profile on Northstar: SEC fundamentals, statements, ratios, valuation, ownership and delayed price chart.');return}
+    var t=profileTicker();
+    if(t){
+      /* Company name loads async into #profileName (also on direct reload
+         of #profile-TICKER); use it once present, guarded by #profileTicker
+         so a previous company's name never titles the new profile. */
+      var nameEl=document.getElementById('profileName');
+      var tickEl=document.getElementById('profileTicker');
+      var name=nameEl?nameEl.textContent.trim():'';
+      var tick=tickEl?tickEl.textContent.trim():'';
+      var loaded=name&&name!=='—'&&name!=='-'&&(tick===t||tick.indexOf(t+' ')===0||tick.indexOf(t+'·')===0);
+      if(loaded)setMeta(t+' '+name+' | Northstar',name+' ('+t+') company profile on Northstar: SEC fundamentals, statements, ratios, valuation, ownership and delayed price chart.');
+      else setMeta(t+' | Northstar',t+' company profile on Northstar: SEC fundamentals, statements, ratios, valuation, ownership and delayed price chart.');
+      return;
+    }
     var r=ROUTES[raw]||ROUTES[''];setMeta(r[0],r[1]);
   }
   window.addEventListener('hashchange',routeMeta);routeMeta();
+  /* Re-run when the profile header fills in after data load. */
+  function watchProfileName(){
+    var nameEl=document.getElementById('profileName');
+    if(!nameEl||nameEl.dataset.nsTitleWatched)return;
+    nameEl.dataset.nsTitleWatched='1';
+    new MutationObserver(function(){if(profileTicker())routeMeta()}).observe(nameEl,{childList:true,characterData:true,subtree:true});
+    routeMeta();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watchProfileName);else watchProfileName();
   window.__northstarRouteMeta=routeMeta;
   /* Form validation + spam guard: length caps, control-char strip, submit rate limit, honeypot. */
   function guardForms(){
