@@ -27,6 +27,13 @@ events = detect_events("TEST", bars(), opts={"lookback_days": 3650})
 assert len(events) == 1, events
 e = events[0]
 assert e["multiple20"] == 10.0 and e["direction"] == "breakout", e
+assert e["dayColor"] == "flat" and e["closeVsOpenPct"] is None, e
+# Green spike day: close above prior close and above open.
+green = detect_events("TEST", bars(spike_close=102.0), opts={"lookback_days": 3650})
+assert green and green[0]["dayColor"] == "green" and green[0]["dayChangePct"] == 2.0, green
+# Red spike day.
+red = detect_events("TEST", bars(spike_close=98.0), opts={"lookback_days": 3650})
+assert red and red[0]["dayColor"] == "red" and red[0]["dayChangePct"] == -2.0, red
 assert e["follow20Pct"] > 5 and 0 < e["score"] <= 100, e
 
 # Loud spike: price jumps 9% on the spike day, not quiet.

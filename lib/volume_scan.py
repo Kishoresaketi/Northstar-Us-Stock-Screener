@@ -143,6 +143,16 @@ def detect_events(symbol, bars, name=None, currency=None, opts=None):
         else:
             direction = "flat"
         peak = max(cluster, key=lambda s: s["mult20"])
+        peak_bar = bars[peak["i"]]
+        prior_close = bars[peak["i"] - 1]["c"] if peak["i"] else None
+        close_vs_open = _pct(peak_bar["c"], peak_bar.get("o"))
+        day_color = ("green" if peak["day_change"] > 0 else
+                     "red" if peak["day_change"] < 0 else "flat")
+        peak_bar = bars[peak["i"]]
+        prior_close = bars[peak["i"] - 1]["c"] if peak["i"] else None
+        close_vs_open = _pct(peak_bar["c"], peak_bar.get("o"))
+        day_color = ("green" if peak["day_change"] > 0 else
+                     "red" if peak["day_change"] < 0 else "flat")
         # Accumulation score 0-100: spike size, flatness, persistence.
         score = (
             min(peak["mult20"], 10.0) / 10.0 * 45.0
@@ -164,6 +174,18 @@ def detect_events(symbol, bars, name=None, currency=None, opts=None):
             "multiple60": round(peak["mult60"], 2),
             "price": round(bars[end]["c"], 2),
             "dayChangePct": round(peak["day_change"], 2),
+            "dayColor": day_color,
+            "spikeDate": _date(peak_bar["t"]),
+            "spikeOpen": None if peak_bar.get("o") is None else round(peak_bar["o"], 2),
+            "spikeClose": round(peak_bar["c"], 2),
+            "priorClose": None if prior_close is None else round(prior_close, 2),
+            "closeVsOpenPct": None if close_vs_open is None else round(close_vs_open, 2),
+            "dayColor": day_color,
+            "spikeDate": _date(peak_bar["t"]),
+            "spikeOpen": None if peak_bar.get("o") is None else round(peak_bar["o"], 2),
+            "spikeClose": round(peak_bar["c"], 2),
+            "priorClose": None if prior_close is None else round(prior_close, 2),
+            "closeVsOpenPct": None if close_vs_open is None else round(close_vs_open, 2),
             "windowRangePct": round(window_range, 2),
             "follow5Pct": None if follow5 is None else round(follow5, 2),
             "follow20Pct": None if follow20 is None else round(follow20, 2),

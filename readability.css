@@ -438,3 +438,6 @@ html[data-look="v2"] .cap-micro{color:#fcd34d}html[data-look="v2"] .cap-na{color
 @media(max-width:640px){.russell-cards{grid-template-columns:1fr}}
 .russell-badge{margin-right:4px}
 .russell-asof{color:var(--hc-secondary,#2f4259);font-size:12px}
+
+/* View routing: hidden mains must never render (Extra Add-on fix) */
+main[hidden],[hidden]{display:none!important}
