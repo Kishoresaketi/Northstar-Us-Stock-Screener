@@ -130,7 +130,8 @@ def detect_events(symbol, bars, name=None, currency=None, opts=None):
             continue
         follow5 = (_pct(bars[end + 5]["c"], bars[end]["c"])
                    if end + 5 < len(bars) else None)
-        if follow5 is not None and abs(follow5) > cfg["max_follow5_pct"]:
+        if (follow5 is not None and cfg["max_follow5_pct"] is not None
+                and abs(follow5) > cfg["max_follow5_pct"]):
             continue
         follow20 = (_pct(bars[end + 20]["c"], bars[end]["c"])
                     if end + 20 < len(bars) else None)
@@ -148,11 +149,24 @@ def detect_events(symbol, bars, name=None, currency=None, opts=None):
         close_vs_open = _pct(peak_bar["c"], peak_bar.get("o"))
         day_color = ("green" if peak["day_change"] > 0 else
                      "red" if peak["day_change"] < 0 else "flat")
-        peak_bar = bars[peak["i"]]
-        prior_close = bars[peak["i"] - 1]["c"] if peak["i"] else None
-        close_vs_open = _pct(peak_bar["c"], peak_bar.get("o"))
-        day_color = ("green" if peak["day_change"] > 0 else
-                     "red" if peak["day_change"] < 0 else "flat")
+        # Predictability features, all known at cluster end except
+        # vol_persist3 (next 3 sessions; None while pending).
+        hi, lo = peak_bar.get("h"), peak_bar.get("l")
+        close_loc = ((peak_bar["c"] - lo) / (hi - lo) * 100.0
+                     if hi is not None and lo is not None and hi > lo else None)
+        candle_color = ("green" if close_vs_open is not None and close_vs_open > 0
+                        else "red" if close_vs_open is not None and close_vs_open < 0
+                        else "flat" if close_vs_open is not None else None)
+        prior20 = _pct(bars[end]["c"], bars[start - 20]["c"]) if start >= 20 else None
+        prior60 = _pct(bars[end]["c"], bars[start - 60]["c"]) if start >= 60 else None
+        base60 = bars[max(0, start - 60):start]
+        mean60 = _mean([b["c"] for b in base60]) if base60 else None
+        high60 = max([b.get("h") or b["c"] for b in base60]) if base60 else None
+        vs_mean60 = _pct(bars[end]["c"], mean60)
+        dist_high60 = _pct(bars[end]["c"], high60)
+        persist = None
+        if end + 3 < len(bars) and peak["avg20"]:
+            persist = _mean([b["v"] for b in bars[end + 1:end + 4]]) / peak["avg20"]
         # Accumulation score 0-100: spike size, flatness, persistence.
         score = (
             min(peak["mult20"], 10.0) / 10.0 * 45.0
@@ -180,12 +194,14 @@ def detect_events(symbol, bars, name=None, currency=None, opts=None):
             "spikeClose": round(peak_bar["c"], 2),
             "priorClose": None if prior_close is None else round(prior_close, 2),
             "closeVsOpenPct": None if close_vs_open is None else round(close_vs_open, 2),
-            "dayColor": day_color,
-            "spikeDate": _date(peak_bar["t"]),
-            "spikeOpen": None if peak_bar.get("o") is None else round(peak_bar["o"], 2),
-            "spikeClose": round(peak_bar["c"], 2),
-            "priorClose": None if prior_close is None else round(prior_close, 2),
-            "closeVsOpenPct": None if close_vs_open is None else round(close_vs_open, 2),
+            "candleColor": candle_color,
+            "closeLocationPct": None if close_loc is None else round(close_loc, 1),
+            "priorTrend20Pct": None if prior20 is None else round(prior20, 2),
+            "priorTrend60Pct": None if prior60 is None else round(prior60, 2),
+            "priceVs60MeanPct": None if vs_mean60 is None else round(vs_mean60, 2),
+            "distFrom60HighPct": None if dist_high60 is None else round(dist_high60, 2),
+            "volPersist3": None if persist is None else round(persist, 2),
+            "sessionsSinceEnd": len(bars) - 1 - end,
             "windowRangePct": round(window_range, 2),
             "follow5Pct": None if follow5 is None else round(follow5, 2),
             "follow20Pct": None if follow20 is None else round(follow20, 2),
