@@ -27,7 +27,7 @@
     <script src="v2-boot.js?v=2"></script>
     <link rel="preload" as="style" data-async-css data-v2-css href="v2.css?v=2" />
     <link rel="preload" as="style" data-async-css data-v2-css href="v2-screener.css?v=2" />
-    <link rel="stylesheet" href="readability.css?v=7" /><link rel="stylesheet" href="legal.css?v=1" />
+    <link rel="stylesheet" href="readability.css?v=8" /><link rel="stylesheet" href="legal.css?v=1" />
   </head>
   <body>
     <header class="topbar">
@@ -112,6 +112,11 @@
         <div><p class="home-eyebrow">BROWSE BY SIZE</p><h2 id="homeCapTitle">Mega to micro cap</h2><p>Every listed US common stock, split by market cap. Pick a size to open the screener filtered to it.</p></div>
         <div class="cap-bucket-cards" id="homeCapBuckets" role="group" aria-label="Browse by market cap size"></div>
       </section>
+      <section class="home-cap-buckets" aria-labelledby="homeRussellTitle">
+        <div><p class="home-eyebrow">BROWSE BY INDEX</p><h2 id="homeRussellTitle">Russell 1000, 2000 and 3000</h2><p>Pick an index to open the screener filtered to its members.</p></div>
+        <div class="cap-bucket-cards russell-cards" id="homeRussell" role="group" aria-label="Browse by Russell index"></div>
+        <p class="filter-note" data-russell-source>Russell membership loads with the data.</p>
+      </section>
       <footer class="home-footer">
         <div class="home-footer-brand"><span class="brand-mark">N</span> northstar</div>
         <p>Stock analysis and screening tool</p>
@@ -167,6 +172,9 @@
               <label>Market cap <select id="marketCap"><option value="all" selected>Any size</option><option value="mega">Mega cap ($200B+)</option><option value="large">Large cap ($10B-$200B)</option><option value="mid">Mid cap ($2B-$10B)</option><option value="small">Small cap ($300M-$2B)</option><option value="micro">Micro cap (under $300M)</option><option value="na">Size N/A (no market cap in data)</option></select></label>
               <div class="cap-bucket-chips" id="capBucketChips" role="group" aria-label="Market cap size buckets"></div>
               <p class="filter-note">Size buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M. Counts load with the data; N/A means no market cap in the fetched data, never guessed.</p>
+              <label>Russell index <select id="russellIndex"><option value="all" selected>Any index</option><option value="russell1000">Russell 1000 (large and mid cap)</option><option value="russell2000">Russell 2000 (small cap)</option><option value="russell3000">Russell 3000 (1000 + 2000)</option></select></label>
+              <div class="cap-bucket-chips" id="russellChips" role="group" aria-label="Russell index membership"></div>
+              <p class="filter-note" data-russell-source>Russell membership loads with the data.</p>
               <label>Price / earnings <div class="range-fields"><input id="peMin" placeholder="Min" inputmode="decimal" aria-label="Minimum P/E" /><span>to</span><input id="peMax" placeholder="Max" inputmode="decimal" aria-label="Maximum P/E" /></div></label>
               <label>Return on equity <select id="roe"><option value="all" selected>Any</option><option value="15">Over 15%</option><option value="25">Over 25%</option></select></label>
               <label>Revenue growth <select id="growth"><option value="any" selected>Any</option><option value="10">Over 10%</option><option value="20">Over 20%</option></select></label>
@@ -377,7 +385,7 @@
     <main id="profileView" hidden>
       <section class="profile-head">
         <button class="back-button" id="backToScreener"><i data-lucide="arrow-left"></i> Screener</button>
-        <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">—</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">—</h1><p id="profileTicker">—</p><p class="profile-cap-badge" id="profileCapBadge" hidden></p></div></div>
+        <div class="profile-identity"><span class="company-icon detail-icon" id="profileInitial">—</span><div><p class="eyebrow">US EQUITY</p><h1 id="profileName">—</h1><p id="profileTicker">—</p><p class="profile-cap-badge" id="profileCapBadge" hidden></p><p class="profile-cap-badge" id="profileRussellBadge" hidden></p></div></div>
         <div class="profile-quote"><strong id="profilePrice">—</strong><span id="profileChange">—</span><small id="profileUpdated">Loading…</small><button class="button button-quiet" id="profileFollow" type="button">Follow</button></div>
       </section>
       <nav class="company-nav" id="companyNav"><a href="#overview">Overview</a><a href="#comparison">Comparison</a><a href="#quarterly">Quarterly results</a><a href="#earnings">Earnings history</a><a href="#growth">Growth</a><a href="#profit">Profit &amp; loss</a><a href="#segments">Segments</a><a href="#balance">Balance sheet</a><a href="#cashflow">Cash flow</a><a href="#ratios">Ratios</a><a href="#histval">Historical valuation</a><a href="#valmultiples">Valuation multiples</a><a href="#shareholding">Shareholding</a><a href="#insiders">Insider transactions</a><a href="#documents">Documents</a><a href="#insights">Insights</a><a href="#research">Research answers</a></nav>
@@ -433,7 +441,7 @@
          in order, after the document is parsed, before DOMContentLoaded).
          dcf/peer-compare/research/profile load lazily on first profile
          open — see PROFILE_SCRIPTS in app.js. -->
-    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=29" defer></script>
-  <script src="cap-buckets.js?v=1" defer></script><script src="chatbot.js?v=9" defer></script><script src="v2.js?v=3" defer></script><script src="v2-screener.js?v=3" defer></script><script src="legal.js?v=2" defer></script>
+    <script src="api-client.js?v=4" defer></script><script src="watchlist.js?v=2" defer></script><script src="app.js?v=30" defer></script>
+  <script src="cap-buckets.js?v=1" defer></script><script src="russell.js?v=1" defer></script><script src="chatbot.js?v=10" defer></script><script src="v2.js?v=3" defer></script><script src="v2-screener.js?v=3" defer></script><script src="legal.js?v=2" defer></script>
   </body>
 </html>

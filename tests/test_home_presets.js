@@ -9,7 +9,7 @@ assert(app.includes('syncPresetUI')&&app.includes("aria-pressed"),'pressed sync'
 assert(app.includes('Dividend yield is not in this data build yet'),'dividend honest guard');
 assert(app.includes("growthModel(data, 'assets', 2024, null)"),'AAOI from fetched data model');
 assert(app.includes('data-home-market'),'home market mirror');
-assert(idx.includes('readability.css?v=7')&&idx.includes('app.js?v=29'),'cache bust');
+assert(idx.includes('readability.css?v=8')&&idx.includes('app.js?v=30'),'cache bust');
 for(const s of ['.home-story','.home-path','.preset-card[aria-pressed="true"]','min-height:300px','@media(max-width:980px)','var(--hc-text-primary)'])
   assert(css.includes(s),'css missing '+s);
 for(const s of ['.home-market .market-item{display:flex;flex-direction:column','min-width:118px','repeat(4,minmax(118px,1fr))','repeat(2,minmax(132px,1fr))'])

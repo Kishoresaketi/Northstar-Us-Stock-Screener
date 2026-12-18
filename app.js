@@ -281,11 +281,48 @@ window.__northstarCapBuckets = { buckets: CAP_BUCKETS, of: capBucketOf, counts: 
   capOf: ticker => { const s = stocks.find(x => x.ticker === ticker); return s ? s.capNum : null; },
   ensureUniverse: () => ensureUniverse() };
 
+// Russell index membership (Dec 18 2026): data/russell.json, built by
+// scripts/fetch_russell.py from iShares IWB/IWM holdings (ETF holdings as
+// a membership proxy, labelled in the UI). Russell 3000 is the union.
+const RUSSELL_INDICES = [
+  { key: 'russell1000', label: 'Russell 1000', note: 'large and mid cap' },
+  { key: 'russell2000', label: 'Russell 2000', note: 'small cap' },
+  { key: 'russell3000', label: 'Russell 3000', note: '1000 + 2000' },
+];
+let russellData = null, russellPromise = null;
+function loadRussell() {
+  if (!russellPromise) {
+    russellPromise = fetch('data/russell.json', { cache: 'default' })
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(d => {
+        russellData = { asOf: d.asOf, source: d.source,
+          sets: Object.fromEntries(Object.entries(d.indices).map(([k, v]) => [k, new Set(v)])) };
+        document.dispatchEvent(new CustomEvent('northstar:russell-loaded'));
+        const sel = document.querySelector('#russellIndex');
+        if (sel && sel.value !== 'all') refilter();
+        return russellData;
+      })
+      .catch(() => { russellPromise = null; return null; });
+  }
+  return russellPromise;
+}
+window.__northstarRussell = { indices: RUSSELL_INDICES, load: loadRussell,
+  data: () => russellData,
+  of: ticker => russellData ? RUSSELL_INDICES.filter(i => russellData.sets[i.key].has(ticker)).map(i => i.key) : null,
+  countsInUniverse: () => {
+    if (!russellData || !stocksLoaded) return { loaded: false, counts: {} };
+    const counts = {};
+    for (const i of RUSSELL_INDICES) counts[i.key] = stocks.filter(s => russellData.sets[i.key].has(s.ticker)).length;
+    return { loaded: true, counts };
+  },
+  ensureUniverse: () => ensureUniverse() };
+
 function activeFilters() {
   const peMin = parseFloat(document.querySelector('#peMin').value);
   const peMax = parseFloat(document.querySelector('#peMax').value);
   return {
     cap: document.querySelector('#marketCap').value,
+    russell: document.querySelector('#russellIndex') ? document.querySelector('#russellIndex').value : 'all',
     roe: document.querySelector('#roe').value,
     growth: document.querySelector('#growth').value,
     peMin: Number.isFinite(peMin) ? peMin : null,
@@ -554,6 +591,7 @@ function scoreBreakdown(stock) {
 function passesFilters(stock, filters) {
   // A row missing the value a filter needs is excluded, never guessed.
   if (filters.cap !== 'all' && capBucketOf(stock.capNum).key !== filters.cap) return false;
+  if (filters.russell && filters.russell !== 'all' && russellData && !russellData.sets[filters.russell].has(stock.ticker)) return false;
   if (filters.roe === '15' && !(stock.roeNum != null && stock.roeNum > 0.15)) return false;
   if (filters.roe === '25' && !(stock.roeNum != null && stock.roeNum > 0.25)) return false;
   if (filters.growth === '10' && !(stock.growthNum != null && stock.growthNum > 0.10)) return false;
@@ -654,6 +692,8 @@ function renderPills(filters) {
   const pills = [];
   const capBucket = CAP_BUCKETS.find(b => b.key === filters.cap);
   if (capBucket) pills.push(['cap', `Market cap: ${capBucket.label} (${capBucket.range})`]);
+  const russellIdx = RUSSELL_INDICES.find(i => i.key === filters.russell);
+  if (russellIdx) pills.push(['russell', `Index: ${russellIdx.label}`]);
   if (filters.roe === '15') pills.push(['roe', 'ROE: > 15%']);
   if (filters.roe === '25') pills.push(['roe', 'ROE: > 25%']);
   if (filters.growth === '10') pills.push(['growth', 'Revenue growth: > 10%']);
@@ -1472,7 +1512,7 @@ function refilter() {
   renderRows();
   loadPageData();
 }
-['#marketCap', '#roe', '#growth', '#roce', '#debt', '#score'].forEach(selector => {
+['#marketCap', '#russellIndex', '#roe', '#growth', '#roce', '#debt', '#score'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', refilter);
 });
 document.querySelector('#sortSelect').addEventListener('change', event => {
@@ -1493,7 +1533,7 @@ document.querySelector('thead').addEventListener('click', event => {
 // (Batch 2b added pills for the new filters without these branches, so
 // clicking one did nothing; this table fixes that.)
 const FILTER_RESETS = {
-  cap: ['#marketCap', 'all'], roe: ['#roe', 'all'], growth: ['#growth', 'any'],
+  cap: ['#marketCap', 'all'], russell: ['#russellIndex', 'all'], roe: ['#roe', 'all'], growth: ['#growth', 'any'],
   peMin: ['#peMin', ''], peMax: ['#peMax', ''], tech: ['#techMove', 'any'],
   divYield: ['#divYield', 'any'], instOwn: ['#instOwn', 'any'], insiderOwn: ['#insiderOwn', 'any'],
   roce: ['#roce', 'any'], debt: ['#debt', 'any'], score: ['#score', 'any'],
@@ -1906,7 +1946,7 @@ let peTimer = null;
   // debounce above still refilters 300 ms after the last keystroke.
   document.querySelector(selector).addEventListener('change', () => { resetPresetSelect(); });
 });
-['#marketCap', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn', '#roce', '#debt', '#score', '#peg', '#ps', '#pfcf', '#fcfYield', '#roa', '#grossMargin', '#opMargin', '#netMargin', '#quickRatio', '#currentRatio', '#interestCoverage', '#revCagr3y', '#revCagr5y', '#epsCagr3y', '#epsCagr5y', '#fcfGrowth'].forEach(selector => {
+['#marketCap', '#russellIndex', '#roe', '#growth', '#techMove', '#divYield', '#instOwn', '#insiderOwn', '#roce', '#debt', '#score', '#peg', '#ps', '#pfcf', '#fcfYield', '#roa', '#grossMargin', '#opMargin', '#netMargin', '#quickRatio', '#currentRatio', '#interestCoverage', '#revCagr3y', '#revCagr5y', '#epsCagr3y', '#epsCagr5y', '#fcfGrowth'].forEach(selector => {
   document.querySelector(selector).addEventListener('change', () => {
     if ((selector === '#instOwn' || selector === '#insiderOwn') && document.querySelector(selector).value !== 'any') loadOwnership();
     resetPresetSelect();
@@ -2269,12 +2309,13 @@ async function loadOwnership() {
 // --- Saved screens: store the current filter/sort/sector/search state ---
 function currentScreenState() {
   const f = activeFilters();
-  return { cap: f.cap, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, advanced: JSON.parse(JSON.stringify(advancedRoot)), sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
+  return { cap: f.cap, russell: f.russell, roe: f.roe, growth: f.growth, peMin: f.peMin, peMax: f.peMax, tech: f.tech, divYield: f.divYield, instOwn: f.instOwn, insiderOwn: f.insiderOwn, roce: f.roce, debt: f.debt, score: f.score, peg: f.peg, ps: f.ps, pfcf: f.pfcf, fcfYield: f.fcfYield, roa: f.roa, grossMargin: f.grossMargin, opMargin: f.opMargin, netMargin: f.netMargin, quickRatio: f.quickRatio, currentRatio: f.currentRatio, interestCoverage: f.interestCoverage, revCagr3y: f.revCagr3y, revCagr5y: f.revCagr5y, epsCagr3y: f.epsCagr3y, epsCagr5y: f.epsCagr5y, fcfGrowth: f.fcfGrowth, advanced: JSON.parse(JSON.stringify(advancedRoot)), sort: `${sortKey}-${sortDir}`, sector: activeSector, query: companyQuery };
 }
 function applyScreenState(state) {
   state = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
   const set = (selector, value, fallback) => { const el = document.querySelector(selector); if (el) el.value = value != null && value !== '' ? value : fallback; };
   set('#marketCap', state.cap, 'all');
+  set('#russellIndex', state.russell, 'all');
   set('#roe', state.roe, 'all');
   set('#growth', state.growth, 'any');
   document.querySelector('#peMin').value = state.peMin != null ? state.peMin : '';
