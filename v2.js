@@ -61,7 +61,7 @@
     var factorNames=['Growth','Profitability','Financial Health','Valuation','Momentum'];
     var factors=factorNames.map(function(f){
       var v=sc&&sc.factors[f]!=null?sc.factors[f]:null;
-      return '<div class="v2-factor">'+esc(f)+' <b>'+(v==null?'N/A':Math.round(v))+'</b><i><b style="width:'+(v==null?0:Math.max(0,Math.min(100,v)))+'%"></b></i></div>';
+      return '<div class="v2-factor">'+esc(f)+' <b>'+(v==null?'N/A':Math.round(v))+'</b><i><b class="v2-factor-fill" data-w="'+(v==null?0:Math.max(0,Math.min(100,v)))+'"></b></i></div>';
     }).join('');
     var cards=metrics().slice(0,6).map(function(m){
       return '<div class="v2-card"><span>'+esc(m[0])+'</span><strong>'+esc(m[1]||'N/A')+'</strong>'+spark(m[1])+'</div>';}).join('')
@@ -74,7 +74,7 @@
     if(prices.length>=2&&cur>0){
       var lo=Math.min.apply(null,prices.concat([cur])),hi=Math.max.apply(null,prices.concat([cur]));
       var pos=hi>lo?((cur-lo)/(hi-lo)*100):50;
-      compass='<div class="v2-compass-bar"><i style="left:'+pos+'%"></i></div><p class="v2-note">White marker: current price '+esc(txt('profilePrice'))+' against existing bear/base/bull DCF scenarios below. Range shown $'+lo.toFixed(2)+' – $'+hi.toFixed(2)+'.</p>';
+      compass='<div class="v2-compass-bar"><i class="v2-compass-marker" data-left="'+pos+'"></i></div><p class="v2-note">White marker: current price '+esc(txt('profilePrice'))+' against existing bear/base/bull DCF scenarios below. Range shown $'+lo.toFixed(2)+' – $'+hi.toFixed(2)+'.</p>';
     }
     var earn=document.querySelectorAll('#earningsTable tbody tr');
     var catalysts=[];
@@ -82,7 +82,7 @@
     var panel=document.createElement('section');
     panel.id='v2Panel';panel.className='v2-panel';panel.dataset.ticker=ticker;panel.dataset.name=name;
     panel.innerHTML='<p class="eyebrow">NORTHSTAR INTELLIGENCE</p><h2>'+esc(name)+' research snapshot</h2>'
-      +'<div class="v2-grid"><div class="v2-score"><div class="v2-ring" style="--p:'+(sc&&sc.score!=null?sc.score:0)+'"><div><b>'+(sc&&sc.score!=null?Math.round(sc.score):'N/A')+'</b><span>Intelligence Score</span></div></div>'
+      +'<div class="v2-grid"><div class="v2-score"><div class="v2-ring" data-p="'+(sc&&sc.score!=null?sc.score:0)+'"><div><b>'+(sc&&sc.score!=null?Math.round(sc.score):'N/A')+'</b><span>Intelligence Score</span></div></div>'
       +'<p class="v2-note">Existing five-factor sector-relative methodology'+(sc&&sc.confidence?' · Confidence '+esc(sc.confidence)+'%':' · open Screener once to load score')+'</p><div class="v2-factors">'+factors+'</div></div>'
       +'<div><div class="v2-cards">'+cards+'</div>'
       +'<div class="v2-bullbear"><div class="v2-bull"><h3>Bull case</h3><ul>'+(bull.length?bull.map(function(x){return '<li>'+esc(x)+'</li>';}).join(''):'<li>N/A</li>')+'</ul></div>'
@@ -91,6 +91,10 @@
       +'<div class="v2-compass"><h3>Valuation compass</h3>'+compass+'</div>'
       +'<div class="v2-compass"><h3>Catalysts on record</h3><p class="v2-note">'+(catalysts.length?catalysts.map(esc).join('<br>'):'N/A — no verified upcoming catalyst in existing data. Dates are never invented.')+'</p></div>'
       +'</div></div>';
+    // CSP blocks inline styles; paint via CSSOM instead.
+    panel.querySelectorAll('.v2-factor-fill').forEach(function(el){el.style.width=(el.getAttribute('data-w')||'0')+'%';});
+    panel.querySelectorAll('.v2-compass-marker').forEach(function(el){el.style.left=(el.getAttribute('data-left')||'50')+'%';});
+    panel.querySelectorAll('.v2-ring').forEach(function(el){el.style.setProperty('--p',el.getAttribute('data-p')||'0');});
     var anchor=document.getElementById('overview');
     if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(panel,anchor);
     else profile.appendChild(panel);

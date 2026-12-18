@@ -358,8 +358,8 @@
           '<span class="ns-row-delta '+((r.delta||0)>=0?'ns-up':'ns-down')+'">'+esc(r.deltaText)+(r.pct?' ('+esc(r.pct)+')':'')+'</span></div>';
         if(r.from||r.to)h+='<div class="ns-row-sub">'+esc(r.from)+(r.from&&r.to?' → ':'')+esc(r.to)+(r.hint?' · '+esc(r.hint):'')+'</div>';
         else if(r.hint)h+='<div class="ns-row-sub">'+esc(r.hint)+'</div>';
-        if(!sec.score)var fillColor=(r.delta||0)>=0?'#0a9d6e':'#d64541';
-        h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'" style="position:relative;display:block;height:10px;background:#d8dee9;border-radius:99px;overflow:hidden"><span class="ns-fill '+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" data-w="'+w+'" style="position:absolute;left:0;top:0;z-index:2;display:block;height:10px;min-height:10px;width:'+w+'%;max-width:'+w+'%;background:'+fillColor+';background-color:'+fillColor+';border-radius:99px"></span></div>';
+        var fillColor=(r.delta||0)>=0?'#0a9d6e':'#d64541';
+        h+='<div class="ns-bar" role="img" aria-label="'+esc(r.name)+' change '+esc(r.deltaText)+'"><span class="ns-fill '+((r.delta||0)>=0?'ns-bar-up':'ns-bar-down')+'" data-w="'+w+'" data-c="'+fillColor+'"></span></div>';
         h+='</div>';});
       h+='</div>';});
     if(m.mix&&m.mix.length){
@@ -368,11 +368,11 @@
       var mixShares=m.mix.map(function(x){return Math.max(1,Math.round(x.share/mixTotal*100));});
       var mixDiff=100-mixShares.reduce(function(s,x){return s+x;},0);
       if(mixShares.length)mixShares[mixShares.indexOf(Math.max.apply(null,mixShares))]+=mixDiff;
-      h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" style="position:relative;display:flex;height:16px;min-height:16px;background:#d8dee9;border-radius:99px;overflow:hidden" aria-label="Funding mix: '+
+      h+='<div class="ns-section"><div class="ns-section-title">Funding mix</div><div class="ns-mix" role="img" aria-label="Funding mix: '+
         esc(m.mix.map(function(x,i){return x.name+' '+mixShares[i]+'%';}).join(', '))+'">'+
-        m.mix.map(function(x,i){return '<span class="ns-mix-seg" data-w="'+mixShares[i]+'" style="position:relative;z-index:2;display:block;flex:0 0 '+mixShares[i]+'%;width:'+mixShares[i]+'%;height:16px;min-height:16px;background:'+colors[i%colors.length]+';background-color:'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
+        m.mix.map(function(x,i){return '<span class="ns-mix-seg" data-w="'+mixShares[i]+'" data-c="'+colors[i%colors.length]+'"></span>';}).join('')+'</div>'+
         '<div class="ns-mix-legend">'+m.mix.map(function(x,i){
-          return '<span><i style="background:'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+mixShares[i]+'%</span>';}).join('')+'</div></div>';}
+          return '<span><i class="ns-mix-dot" data-c="'+colors[i%colors.length]+'"></i>'+esc(x.name)+' '+mixShares[i]+'%</span>';}).join('')+'</div></div>';}
     if(m.read)h+='<div class="ns-read"><span class="ns-read-label">The read</span>'+esc(m.read)+'</div>';
     if(m.caveat)h+='<div class="ns-caveat">'+esc(m.caveat)+'</div>';
     if(m.sources&&m.sources.length)
@@ -443,9 +443,23 @@
         var d = document.createElement('div'); d.className = 'chat-msg ' + who;
         d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
       }
+      function paintBars(root) {
+        // CSP style-src 'self' blocks inline style attributes in markup;
+        // CSSOM assignments are not blocked, so paint widths/colours here.
+        root.querySelectorAll('.ns-fill,.ns-mix-seg').forEach(function (el) {
+          var w = el.getAttribute('data-w') || '0';
+          el.style.width = w + '%'; el.style.maxWidth = w + '%';
+          el.style.flex = '0 0 ' + w + '%';
+          var c = el.getAttribute('data-c'); if (c) el.style.backgroundColor = c;
+        });
+        root.querySelectorAll('.ns-mix-dot').forEach(function (el) {
+          var c = el.getAttribute('data-c'); if (c) el.style.backgroundColor = c;
+        });
+      }
       function addHTML(html) {
         var d = document.createElement('div'); d.className = 'chat-msg bot structured';
-        d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+        d.innerHTML = html; log.appendChild(d); paintBars(d);
+        log.scrollTop = log.scrollHeight; return d;
       }
       log.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('.ns-next-q') : null;

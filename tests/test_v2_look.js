@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('v2.css','utf8'),
 js=fs.readFileSync('v2.js','utf8'),boot=fs.readFileSync('v2-boot.js','utf8'),
 readme=fs.readFileSync('README.md','utf8');
-assert(html.includes('v2-boot.js?v=2')&&html.includes('v2.css?v=2')&&html.includes('v2.js?v=2'),'v2 assets wired');
+assert(html.includes('v2-boot.js?v=2')&&html.includes('v2.css?v=2')&&html.includes('v2.js?v=3'),'v2 assets wired');
 assert(html.includes('chatbot.js'),'chatbot preserved');
 assert(boot.includes("northstar.look")&&boot.includes("'classic'"),'classic default + persistence');
 assert(js.includes('Classic')&&js.includes('V2 Premium'),'switch labels');
