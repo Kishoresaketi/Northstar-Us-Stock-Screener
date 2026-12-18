@@ -22,7 +22,8 @@
     screener:['Stock Screener | Northstar','Filter 5,530 US stocks by valuation, growth, quality, profitability, financial health, dividends and ownership. Presets, custom formulas and export.'],
     watchlists:['Watchlists | Northstar','Your Northstar watchlists, stored only in your browser.'],
     portfolio:['Portfolio | Northstar','Your Northstar portfolio entries, stored only in your browser.'],
-    discover:['Discover | Northstar','Discover US stocks by quality, value, growth and momentum on Northstar.']
+    discover:['Discover | Northstar','Discover US stocks by quality, value, growth and momentum on Northstar.'],
+    'extra-addon':['Extra Add-on: Quiet Volume Spikes | Northstar','Track US and India stocks with big volume spikes and flat prices, then see breakout or breakdown direction.']
   };
   function setMeta(title,desc){
     document.title=title;

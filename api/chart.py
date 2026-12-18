@@ -39,8 +39,14 @@ def get_chart(symbol, period):
     with urllib.request.urlopen(request, timeout=10) as response:
         payload = validate.read_json_bounded(response, 4_000_000)
     result = payload["chart"]["result"][0]
-    closes = result.get("indicators", {}).get("quote", [{}])[0].get("close", [])
-    points = [[stamp, close] for stamp, close in zip(result.get("timestamp", []), closes) if close is not None]
+    quote = result.get("indicators", {}).get("quote", [{}])[0]
+    closes = quote.get("close", [])
+    volumes_raw = quote.get("volume", [])
+    pairs = [(stamp, close, volumes_raw[i] if i < len(volumes_raw) else None)
+             for i, (stamp, close) in enumerate(zip(result.get("timestamp", []), closes))
+             if close is not None]
+    points = [[stamp, close] for stamp, close, _ in pairs]
+    volumes = [volume for _, _, volume in pairs]
     if period in {"5y", "10y"} and len(points) > 300:
         # One point per calendar week (the last close of the week).
         from datetime import datetime, timezone
@@ -54,9 +60,15 @@ def get_chart(symbol, period):
             else:
                 weekly[-1] = [stamp, close]
         points = weekly
+        volumes = []
     meta = result.get("meta", {})
-    return {"symbol": symbol, "range": period, "interval": interval, "points": points, "price": meta.get("regularMarketPrice"),
+    body = {"symbol": symbol, "range": period, "interval": interval, "points": points, "price": meta.get("regularMarketPrice"),
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh"), "fiftyTwoWeekLow": meta.get("fiftyTwoWeekLow")}
+    # Daily volumes aligned with points (1y range feeds the quiet
+    # volume-spike scan in the daily build; the chart UI ignores it).
+    if volumes and len(volumes) == len(points):
+        body["volumes"] = volumes
+    return body
 
 
 def _client_ip(handler):
