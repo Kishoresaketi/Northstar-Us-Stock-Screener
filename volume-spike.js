@@ -137,16 +137,16 @@
   function rowHtml(e) {
     var dirLabel = { breakout: '▲ Breakout', breakdown: '▼ Breakdown', flat: '→ Still flat', pending: '… Pending' }[e.direction] || e.direction;
     return '<tr data-symbol="' + esc(e.symbol) + '">' +
-      '<td style="text-align:left"><strong>' + esc(e.symbol) + '</strong><br><span class="muted">' + esc(e.name || '') + '</span></td>' +
+      '<td class="vs-company"><strong class="vs-ticker">' + esc(e.symbol) + '</strong><span class="vs-name muted">' + esc(e.name || '') + '</span></td>' +
       '<td><span class="vs-badge">' + (e.market === 'IN' ? 'India' : 'US') + '</span></td>' +
       '<td>' + esc(e.date) + (e.spikeDays > 1 ? '<br><span class="muted">' + e.spikeDays + ' spike days</span>' : '') + '</td>' +
       '<td><strong>' + e.multiple20.toFixed(1) + '×</strong><br><span class="muted">' + e.multiple60.toFixed(1) + '× vs 60d</span></td>' +
       '<td>' + fmtVol(e.volume) + '<br><span class="muted">avg ' + fmtVol(e.avgVolume20) + '</span></td>' +
+      '<td>' + probCell(e) + '</td>' +
       '<td>' + money(e) + '<br>' + dayBadge(e) + '</td>' +
       '<td>' + fmtPct(e.follow5Pct) + '</td>' +
       '<td>' + fmtPct(e.follow20Pct) + '<br><span class="vs-badge ' + esc(e.direction) + '">' + dirLabel + '</span></td>' +
       '<td>' + fmtPct(e.sincePct) + (e.latestPrice != null ? '<br><span class="muted">to ' + money({ currency: e.currency, price: e.latestPrice }) + ' latest in scan</span>' : '') + '</td>' +
-      '<td>' + probCell(e) + '</td>' +
       '<td><span class="vs-score">' + e.score.toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, e.score) + '"></span></span></span></td>' +
       '<td><span class="vs-actions">' +
       '<button type="button" data-vs-chart="' + esc(e.symbol) + '" data-vs-date="' + esc(e.spikeDate || e.date) + '" data-vs-color="' + dayColorOf(e) + '">Chart</button>' +
@@ -316,7 +316,7 @@
       '<label>Search<input id="vsQuery" type="search" placeholder="Ticker or company"></label></div>' +
       '<p class="vs-status" id="vsCount" aria-live="polite"></p><p class="vs-status" id="vsStatus" aria-live="polite"></p>' +
       '<div class="vs-table-wrap"><table class="vs-table"><caption class="muted">Quiet volume spikes. Activate a column heading to sort.</caption><thead><tr>' +
-      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike (to latest close in scan)'], ['probUp20', 'Probability +20'], ['score', 'Score']]
+      [['symbol', 'Company'], ['market', 'Market'], ['date', 'Spike date'], ['multiple20', 'Volume spike'], ['volume', 'Volume'], ['probUp20', 'Probability +20'], ['price', 'Price at spike'], ['follow5Pct', '+5 sessions'], ['follow20Pct', '+20 sessions'], ['sincePct', 'Since spike (to latest close in scan)'], ['score', 'Score']]
         .map(function (c) { return '<th scope="col"><button type="button" data-vs-sort="' + c[0] + '">' + c[1] + '</button></th>'; }).join('') +
       '<th scope="col">Actions</th></tr></thead><tbody id="vsBody"></tbody></table></div>';
     ['vsMarket', 'vsMultiple', 'vsFlat', 'vsWindow', 'vsDirection', 'vsDayColor', 'vsProb'].forEach(function (id) {

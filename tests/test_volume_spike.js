@@ -6,7 +6,7 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const vs = fs.readFileSync(path.join(root, 'volume-spike.js'), 'utf8');
 let fail = 0; const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++; } };
 ok(index.includes('id="navVolume"') && index.includes('Extra Add-on') && index.includes('href="#extra-addon"') && index.includes('id="volumeView"') && index.includes('id="volumeRoot"'), 'nav + view');
-ok(index.includes('volume-spike.js?v=4') && index.includes('volume-spike.css?v=3') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
+ok(index.includes('volume-spike.js?v=5') && index.includes('volume-spike.css?v=4') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
 ok(app.includes("volume: document.querySelector('#volumeView')"), 'showView hides other mains');
 ok(app.includes("'extra-addon'].includes(raw)"), 'hash route');
 ok(vs.includes('/api/volume_scan'), 'live scan endpoint');
@@ -49,5 +49,9 @@ ok(filterEvents([{ ...rows[0], probUp20: 0.3996 }], { ...base, minProbUp: 0.4 })
 ok(probCell({ prediction: { h20: { up: 0.396, flat: 0.35, down: 0.254 }, provisional: false } }).includes('39.6% up'), 'prob cell one decimal');
 ok(vs.includes('10:33 IST') && vs.includes('₹4,226') && vs.includes('+32.1%') && vs.includes('₹4,317.10') && vs.includes('+34.9%') && vs.includes('latest close in the scan'), 'BSE intraday vs close reconciled with timestamps');
 ok(bse && Math.abs(bse.sincePct - 34.91) < 0.01 && Math.abs(bse.latestPrice - 4317.1) < 0.01, 'BSE since spike matches fetched close');
+const vsCss = fs.readFileSync(path.join(root, 'volume-spike.css'), 'utf8');
+ok(vs.includes('vs-company') && vs.includes('vs-ticker') && vsCss.includes('max-width:150px') && vsCss.includes('white-space:normal'), 'company column narrow and wraps');
+const rowSrc = vs.slice(vs.indexOf('function rowHtml'), vs.indexOf('function render'));
+ok(vs.includes("['volume', 'Volume'], ['probUp20'") && rowSrc.indexOf('fmtVol(e.volume)') < rowSrc.indexOf('probCell(e)') && rowSrc.indexOf('probCell(e)') < rowSrc.indexOf('money(e)'), 'probability column immediately after volume');
 console.log(fail ? `${fail} failures` : 'test_volume_spike PASS');
 process.exit(fail ? 1 : 0);
