@@ -137,7 +137,7 @@
   function rowHtml(e) {
     var dirLabel = { breakout: '▲ Breakout', breakdown: '▼ Breakdown', flat: '→ Still flat', pending: '… Pending' }[e.direction] || e.direction;
     return '<tr data-symbol="' + esc(e.symbol) + '">' +
-      '<td style="text-align:left"><strong>' + esc(e.symbol) + '</strong><br><span class="muted">' + esc(e.name || '') + '</span></td>' +
+      '<td class="vs-company"><strong class="vs-ticker">' + esc(e.symbol) + '</strong><span class="vs-name muted">' + esc(e.name || '') + '</span></td>' +
       '<td><span class="vs-badge">' + (e.market === 'IN' ? 'India' : 'US') + '</span></td>' +
       '<td>' + esc(e.date) + (e.spikeDays > 1 ? '<br><span class="muted">' + e.spikeDays + ' spike days</span>' : '') + '</td>' +
       '<td><strong>' + e.multiple20.toFixed(1) + '×</strong><br><span class="muted">' + e.multiple60.toFixed(1) + '× vs 60d</span></td>' +

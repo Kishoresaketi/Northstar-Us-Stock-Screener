@@ -11,7 +11,12 @@ html[data-look="v2"] .vs-method,html[data-look="v2"] .vs-coverage{color:var(--v2
 .vs-scan label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--ink);flex:1 1 320px}
 .vs-scan input{min-height:40px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit}
 .vs-table-wrap{overflow-x:auto;border:1px solid var(--line);background:var(--surface);border-radius:8px}
-.vs-table{min-width:980px}
+.vs-table{min-width:1060px;width:100%}
+.vs-table th,.vs-table td{padding:0 8px}
+.vs-table th:first-child,.vs-table td.vs-company{width:150px;min-width:128px;max-width:150px}
+.vs-table td.vs-company{text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding-top:8px;padding-bottom:8px}
+.vs-ticker{display:block;font-size:13px;font-weight:800;white-space:nowrap}
+.vs-name{display:block;font-size:11px;line-height:1.3;overflow-wrap:anywhere}
 .vs-table th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
 .vs-badge{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-size:11px;font-weight:800;white-space:nowrap}
 .vs-badge.breakout{color:var(--green)} .vs-badge.breakdown{color:var(--red)}
