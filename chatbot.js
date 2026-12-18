@@ -165,6 +165,27 @@
     while ((m = re.exec(q))) ys.push(+m[1]);
     return ys;
   }
+
+  // Market cap fallback chain (Dec 18 2026): same source as profile/screener
+  // first (summary cap via capOf, attached as _cap in loadTicker), then
+  // fundamentals fields, quote, and finally price x latest shares.
+  function marketCapOf(data) {
+    var cands = [
+      [data._cap, 'summary cap'],
+      [data._fund && data._fund.marketCap, 'fundamentals marketCap'],
+      [data._fund && data._fund.cap, 'fundamentals cap'],
+      [data._quote && data._quote.marketCap, 'quote marketCap'],
+    ];
+    for (var i = 0; i < cands.length; i++) {
+      var v = Number(cands[i][0]);
+      if (cands[i][0] != null && isFinite(v) && v > 0) return { cap: v, source: cands[i][1] };
+    }
+    var price = data._quote && Number(data._quote.price);
+    var rows = periods(data), shares = null;
+    for (var j = rows.length - 1; j >= 0; j--) { if (rows[j].shares) { shares = rows[j].shares; break; } }
+    if (price > 0 && shares > 0) return { cap: price * shares, source: 'quote price x latest shares' };
+    return { cap: null, source: null };
+  }
   function capBucketLabel(cap) {
     if (cap == null || !isFinite(cap)) return 'Size N/A (no market cap in the fetched data)';
     if (cap >= 200e9) return 'Mega cap ($200B+)';
@@ -177,9 +198,9 @@
     state = state || {};
     var q = String(question || '').toLowerCase();
     if (/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)) {
-      var cap = data._fund && data._fund.marketCap;
+      var mc = marketCapOf(data), cap = mc.cap;
       if (cap == null) return data.symbol + ' is Size N/A: no market cap in the fetched data, so no size bucket is guessed. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
-      return data.symbol + ' is ' + capBucketLabel(cap) + '. Market cap ' + fmt(cap) + ' [' + data.symbol + ' fundamentals marketCap]. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
+      return data.symbol + ' is ' + capBucketLabel(cap) + '. Market cap ' + fmt(cap) + ' [' + data.symbol + ' ' + mc.source + ']. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
     }
     if (/margin|ratio|roe|roa|current ratio|debt.to.equity|free cash|fcf|valuation|p\/e|price/.test(q) &&
         !/why|grow|change/.test(q)) { state.field = 'revenue'; return ratios(data); }
@@ -399,12 +420,12 @@
   function answerModel(data,question,state){
     state=state||{};var q=String(question||'').toLowerCase();
     if(/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)){
-      var cap=data._fund&&data._fund.marketCap;
+      var mc=marketCapOf(data),cap=mc.cap;
       return{verdict:data.symbol+' · '+capBucketLabel(cap),
         nerd:'Size buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.',
         card:{label:'Market cap',from:'',to:cap==null?'N/A':fmt(cap),change:'',pct:'',up:true},
         read:cap==null?'No market cap in the fetched data, so no bucket is guessed.':'Bucket from the fetched market cap, nothing estimated.',
-        sources:cap==null?[]:['['+data.symbol+' fundamentals marketCap]'],next:nextList('revenue')};}
+        sources:cap==null?[]:['['+data.symbol+' '+mc.source+']'],next:nextList('revenue')};}
 
     if(/margin|ratio|roe|roa|current ratio|debt.to.equity|free cash|fcf|valuation|p\/e|price/.test(q)&&!/why|grow|change/.test(q)){
       state.field='revenue';return ratiosModel(data);}
@@ -435,7 +456,7 @@
     '<circle cx="50" cy="53" r="1.4" fill="#fff"/><circle cx="54" cy="53" r="1.4" fill="#fff"/></svg>';
   var api = { answer: answer, answerGrowth: answerGrowth, answerCompare: answerCompare, ratios: ratios,
     tickerFrom: tickerFrom, tickersFrom: tickersFrom, suggestions: suggestions, fmt: fmt, periods: periods, NERD_SVG: NERD_SVG,
-    answerHTML: answerHTML, answerCompareHTML: answerCompareHTML, renderHTML: renderHTML, growthModel: growthModel };
+    answerHTML: answerHTML, answerCompareHTML: answerCompareHTML, renderHTML: renderHTML, growthModel: growthModel, marketCapOf: marketCapOf, capBucketLabel: capBucketLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.NorthstarChat = api;
 
@@ -539,7 +560,25 @@
         var quote = fetchJSON('/api/quotes?symbols=' + encodeURIComponent(sym))
           .then(function (d) { return (d.quotes || [])[0] || null; }).catch(function () { return null; });
         return Promise.all([fin, fund, quote]).then(function (r) {
-          r[0]._fund = r[1]; r[0]._quote = r[2]; return r[0];
+          r[0]._fund = r[1]; r[0]._quote = r[2];
+          var api = window.__northstarCapBuckets;
+          if (api && api.capOf) {
+            var c = api.capOf(sym);
+            if (c != null) { r[0]._cap = c; return r[0]; }
+            if (api.ensureUniverse) return api.ensureUniverse().then(function () {
+              return new Promise(function (resolve) {
+                var tries = 0;
+                (function poll() {
+                  var cc = api.capOf(sym);
+                  if (cc != null || (api.counts && api.counts().loaded) || ++tries > 40) {
+                    if (cc != null) r[0]._cap = cc;
+                    resolve(r[0]);
+                  } else setTimeout(poll, 250);
+                })();
+              });
+            }).catch(function () { return r[0]; });
+          }
+          return r[0];
         });
       }
       form.addEventListener('submit', function (e) {

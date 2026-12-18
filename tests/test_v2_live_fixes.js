@@ -45,6 +45,6 @@ assert(v2.includes("setProperty('--p'"));
 assert(scr.includes('function syncAllColsBtn()'));
 assert((scr.match(/syncAllColsBtn\(\)/g)||[]).length>=4,scr.match(/syncAllColsBtn/g));
 // Cache-busts bumped
-for(const v of ['readability.css?v=7','chatbot.js?v=8','v2.js?v=3','v2-screener.js?v=3'])
+for(const v of ['readability.css?v=7','chatbot.js?v=9','v2.js?v=3','v2-screener.js?v=3'])
   assert(idx.includes(v),v);
 console.log('test_v2_live_fixes.js PASS');
