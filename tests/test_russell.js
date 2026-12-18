@@ -36,7 +36,7 @@ check('home cards', html.includes('id="homeRussell"'));
 check('profile badge', html.includes('id="profileRussellBadge"'));
 check('source note', html.includes('data-russell-source'));
 check('script tag', html.includes('russell.js?v=1'));
-check('cache busts', html.includes('app.js?v=30') && html.includes('chatbot.js?v=9') && html.includes('readability.css?v=8'));
+check('cache busts', html.includes('app.js?v=30') && html.includes('chatbot.js?v=10') && html.includes('readability.css?v=8'));
 
 const wf = fs.readFileSync(path.join(root, '.github/workflows/refresh-data.yml'), 'utf8');
 check('workflow refresh', wf.includes('fetch_russell.py --if-stale') && wf.includes('continue-on-error: true'));
