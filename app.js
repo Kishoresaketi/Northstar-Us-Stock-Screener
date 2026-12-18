@@ -1181,17 +1181,30 @@ function exportResultsXlsx() {
 const PRESET_SCREENS = [
   { id: 'high-growth', name: 'High growth', description: 'Revenue growth over 20%, revenue CAGR 3Y over 20%, EPS CAGR 3Y over 10%.', filters: { growth: '20', revCagr3y: '20', epsCagr3y: '10' } },
   { id: 'undervalued-growth', name: 'Undervalued growth', description: 'PEG under 1, revenue growth over 10%, ROE over 15%.', filters: { peg: '1', growth: '10', roe: '15' } },
-  { id: 'quality-compounders', name: 'High-quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' } },
+  { id: 'quality-compounders', name: 'Quality compounders', description: 'ROE over 25%, ROCE over 20%, revenue CAGR 5Y over 10%, debt/equity under 1.', filters: { roe: '25', roce: '20', revCagr5y: '10', debt: '1' } },
+  { id: 'cheap-profitable', name: 'Cheap and profitable', description: 'P/E at or under 20, ROE over 15%, net margin over 10%.', filters: { peMax: 20, roe: '15', netMargin: '10' } },
+  { id: 'dividend-growers', name: 'Dividend growers', description: 'Dividend yield over 2%, revenue CAGR 5Y over 10%, ROE over 15%. Dividend growth history is not in the data yet, so growth is proxied by revenue.', filters: { divYield: '2', revCagr5y: '10', roe: '15' } },
   { id: 'profitable-small-caps', name: 'Profitable small caps', description: 'Small cap (under $2B), net margin over 10%, ROE over 15%.', filters: { cap: 'small', netMargin: '10', roe: '15' } },
   { id: 'high-fcf', name: 'High free cash flow', description: 'FCF yield over 5%, P/FCF under 15.', filters: { fcfYield: '5', pfcf: '15' } },
   { id: 'low-debt', name: 'Low debt', description: 'Debt/equity under 0.5, interest coverage over 5x.', filters: { debt: '0.5', interestCoverage: '5' } },
 ];
 const PRESET_FILTER_DEFAULTS = { cap: 'all', roe: 'all', growth: 'any', peMin: null, peMax: null, tech: 'any', divYield: 'any', instOwn: 'any', insiderOwn: 'any', roce: 'any', debt: 'any', score: 'any', peg: 'any', ps: 'any', pfcf: 'any', fcfYield: 'any', roa: 'any', grossMargin: 'any', opMargin: 'any', netMargin: 'any', quickRatio: 'any', currentRatio: 'any', interestCoverage: 'any', revCagr3y: 'any', revCagr5y: 'any', epsCagr3y: 'any', epsCagr5y: 'any', fcfGrowth: 'any', advanced: { type: 'group', op: 'and', children: [] } };
+function syncPresetUI(id) {
+  document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === id)));
+  const desc = document.querySelector('#presetDescription');
+  const preset = PRESET_SCREENS.find(p => p.id === id);
+  if (desc) desc.textContent = preset ? `${preset.name}: ${preset.description} Active chips show every condition; Reset all clears them.` : 'Pick a preset or build a custom screen. Active chips show every condition; Reset all clears them.';
+}
 function applyPreset(preset) {
+  if (preset.id === 'dividend-growers' && document.querySelector('#divYield')?.disabled) {
+    showToast('Dividend yield is not in this data build yet, so Dividend growers cannot run honestly.');
+    syncPresetUI('custom'); if (presetSelect) presetSelect.value = 'custom'; return false;
+  }
   // Preserve the current sort (batch 2j): a preset changes the
   // filters, not the sort. The old code took sort from the preset and
   // reset the table to Market cap down on every apply.
   applyScreenState({ ...PRESET_FILTER_DEFAULTS, ...preset.filters, sort: `${sortKey}-${sortDir}`, sector: 'all', query: '' });
+  syncPresetUI(preset.id); return true;
 }
 
 function currentPageStocks() {
@@ -1389,6 +1402,10 @@ function setMarketStatus(status, timeText) {
   const market = marketStatusAt(new Date());
   if (marketStatus) marketStatus.textContent = `${status} · ${market.label}`;
   if (refreshTime) refreshTime.textContent = timeText;
+  const homeStatus = document.querySelector('#homeMarketStatus');
+  if (homeStatus) homeStatus.textContent = `${status} · ${market.label}`;
+  const homeTime = document.querySelector('#homeQuoteTime');
+  if (homeTime) homeTime.textContent = timeText || 'Delayed quotes · Yahoo Finance';
 }
 async function refreshQuotes() {
   const page = currentPageStocks();
@@ -1663,16 +1680,17 @@ async function refreshStrip(attempt = 0) {
   try {
     const { quotes, updatedAt } = await NorthstarAPI.quotes(stripMap.map(([, symbol]) => symbol));
     stripMap.forEach(([selector, symbol]) => {
-      const item = document.querySelector(selector);
       const quote = quotes.find(q => q.symbol === symbol);
-      if (!item || !quote) return;
-      const value = item.querySelector('strong');
-      const change = item.querySelector('em');
-      if (value) value.textContent = fin(quote.price) == null ? '—' : quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      if (change) {
-        change.textContent = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
-        change.className = fin(quote.changePercent) != null && quote.changePercent < 0 ? 'negative' : 'positive';
-      }
+      if (!quote) return;
+      document.querySelectorAll(`${selector}, [data-home-market="${symbol}"]`).forEach(item => {
+        const value = item.querySelector('strong');
+        const change = item.querySelector('em');
+        if (value) value.textContent = fin(quote.price) == null ? '—' : quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (change) {
+          change.textContent = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
+          change.className = fin(quote.changePercent) != null && quote.changePercent < 0 ? 'negative' : 'positive';
+        }
+      });
     });
     lastStripAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
     setMarketStatus('Delayed · Yahoo Finance', lastStripAt ? `Quotes as of ${lastStripAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${marketTime(lastStripAt)} ET` : 'Quote time unknown');
@@ -1877,13 +1895,12 @@ let peTimer = null;
 document.querySelector('#exportCsvBtn').addEventListener('click', exportResultsCsv);
 document.querySelector('#exportXlsxBtn').addEventListener('click', exportResultsXlsx);
 const presetSelect = document.querySelector('#presetScreen');
-function resetPresetSelect() { if (presetSelect) presetSelect.value = 'custom'; }
+function resetPresetSelect() { if (presetSelect) presetSelect.value = 'custom'; syncPresetUI('custom'); }
 if (presetSelect) {
   presetSelect.addEventListener('change', () => {
     const preset = PRESET_SCREENS.find(p => p.id === presetSelect.value);
     if (!preset) return;
-    applyPreset(preset);
-    showToast(`Applied screen "${preset.name}".`);
+    if (applyPreset(preset)) showToast(`Applied screen "${preset.name}".`);
   });
 }
 
@@ -2618,8 +2635,22 @@ document.querySelector('#homeFooterPortfolio').addEventListener('click', event =
 // Mobile bottom nav (visible at <=800px): the same views as the top bar.
 document.querySelectorAll('.mobile-nav button').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 document.querySelector('#homeCardScreens').addEventListener('click', () => showView('screener'));
-document.querySelector('#homeCardFundamentals').addEventListener('click', () => window.openProfile?.('NVDA'));
-document.querySelector('#homeCardValuation').addEventListener('click', () => window.openProfile?.('NVDA', 'valuation'));
+document.querySelector('#homeCardFundamentals').addEventListener('click', () => { document.querySelector('#homeSearchInput')?.focus(); document.querySelector('#homeSearchInput')?.scrollIntoView({ block: 'center' }); });
+function askNerd(question) {
+  const toggle = document.querySelector('#chatToggle');
+  if (toggle && toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+  if (question) setTimeout(() => { const input = document.querySelector('#chatInput'); const form = document.querySelector('#chatForm'); if (input && form) { input.value = question; form.requestSubmit(); } }, 60);
+}
+document.querySelector('#homeCardValuation').addEventListener('click', () => askNerd());
+document.querySelector('#homeExampleAsk')?.addEventListener('click', () => askNerd('Why did AAOI total assets grow since FY2024?'));
+document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', async () => {
+  const preset = PRESET_SCREENS.find(p => p.id === button.dataset.preset);
+  if (!preset) return;
+  showView('screener');
+  await ensureUniverse();
+  if (presetSelect) presetSelect.value = preset.id;
+  if (applyPreset(preset)) showToast(`Applied screen "${preset.name}".`);
+}));
 document.querySelector('#homeFooterWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#homeFooterDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
 // --- Phase 9: watchlists -------------------------------------------
@@ -3144,3 +3175,26 @@ try {
     ] });
   }
 } catch (error) { /* WebMCP is progressive enhancement only */ }
+
+// --- Home story: market strip + real AAOI example (fetched data only) ---
+async function loadHomeExample() {
+  const body = document.querySelector('#homeExampleBody');
+  if (!body) return;
+  try {
+    let data = null;
+    try { const r = await fetch('/api/financials?symbol=AAOI'); if (r.ok) data = await r.json(); } catch (e) { /* fall through */ }
+    if (!data) { const r = await fetch('data/financials/AAOI.json'); if (r.ok) data = await r.json(); }
+    if (!data || !window.NorthstarChat?.growthModel) throw new Error('unavailable');
+    const m = window.NorthstarChat.growthModel(data, 'assets', 2024, null);
+    const drivers = (m.sections?.[0]?.rows || []).slice(0, 3);
+    body.innerHTML = '';
+    const verdict = document.createElement('p'); verdict.className = 'home-example-verdict'; verdict.textContent = m.verdict; body.appendChild(verdict);
+    if (m.card) { const card = document.createElement('p'); card.className = 'home-example-card'; card.textContent = `${m.card.label}: ${m.card.from} → ${m.card.to} (${m.card.change}, ${m.card.pct})`; body.appendChild(card); }
+    if (drivers.length) { const ul = document.createElement('ul'); drivers.forEach(d => { const li = document.createElement('li'); li.textContent = `${d.name}: ${d.deltaText}`; ul.appendChild(li); }); body.appendChild(ul); }
+    if (m.read) { const read = document.createElement('p'); read.textContent = m.read; body.appendChild(read); }
+    const src = document.createElement('p'); src.className = 'home-trust'; src.textContent = `Source: fetched SEC fundamentals · ${(m.sources || []).join(' ')}`; body.appendChild(src);
+  } catch (e) {
+    body.innerHTML = '<p class="home-example-loading">AAOI example unavailable right now. Ask the nerd and it will fetch the same data live.</p>';
+  }
+}
+if (document.querySelector('#homeView')) { refreshStrip(); loadHomeExample(); }
