@@ -2,10 +2,10 @@
 const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('v2-screener.css','utf8'),
 js=fs.readFileSync('v2-screener.js','utf8'),app=fs.readFileSync('app.js','utf8');
-assert(html.includes('v2-screener.css?v=1')&&html.includes('v2-screener.js?v=1'),'screener assets wired');
-assert(html.includes('chatbot.js?v=5')&&html.includes('styles.css?v=14'),'chatbot structured/bar fix preserved');
+assert(html.includes('v2-screener.css?v=2')&&html.includes('v2-screener.js?v=2'),'screener assets wired');
+assert(html.includes('chatbot.js?v=6')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
 // every css rule except .v2-only hiding is v2-scoped
-const unscoped=css.split('}').filter(b=>b.includes('{')&&!b.includes('data-look="v2"')&&!b.includes('.v2-only')&&!b.trim().startsWith('/*')&&!b.includes('@media'));
+const unscoped=css.split('}').filter(b=>b.includes('{')&&!b.includes('data-look="v2"')&&!b.includes('.v2-only')&&!b.includes(':not([data-look="v2"])')&&!b.trim().startsWith('/*')&&!b.includes('@media'));
 assert.strictEqual(unscoped.length,0,'unscoped screener css: '+unscoped.join('|'));
 assert(!/fetch\(|XMLHttpRequest/.test(js),'no new fetching');
 for(const s of ['Fundamentals','Valuation','Profitability','Financial health','Growth','Technical indicators','Dividends','Ownership','Northstar Score','Advanced filters','Custom formulas'])
@@ -25,3 +25,19 @@ assert(ratio('b9c9e6','0a1428')>=4.5,'muted contrast '+ratio('b9c9e6','0a1428'))
 assert(ratio('eef4ff','0a1428')>=4.5,'text contrast');
 assert(ratio('38bdf8','0a1428')>=3,'cyan ui contrast');
 console.log('test_v2_screener PASS');
+
+// live fixes 2026-12-17
+const fixes=fs.readFileSync('fixes.css','utf8'),v2css=fs.readFileSync('v2.css','utf8');
+assert(js.includes("cap.className='sr-only'"),'caption sr-only');
+assert(js.includes('__northstarColumns')&&app.includes('__northstarColumns'),'all-columns hook');
+assert(js.includes('saved formula')&&!js.includes('n+=items.length'),'saved formulas not active');
+assert(js.includes("closest('#advancedFilters')"),'advanced builder inputs not double-counted');
+assert(js.includes('Loading companies'),'first-paint loading state');
+assert(js.includes("count==='1'?'company':'companies'"),'coverage grammar');
+assert(app.includes('resultCountLabel')&&html.includes('resultCountLabel'),'results grammar');
+assert(css.includes('table-layout:fixed')&&css.includes('th[data-col="score"]'),'default cols fit');
+assert(css.includes('#refreshTime'),'timestamp contrast');
+assert(fixes.includes('.popover{z-index:1300}'),'dialog above nerd');
+assert(fixes.includes('thead th{position:sticky'),'sticky header shared');
+assert(v2css.includes('.profile-head{')&&v2css.includes('profile-identity h1'),'profile header contrast');
+console.log('live-fix assertions PASS');

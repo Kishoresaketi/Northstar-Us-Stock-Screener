@@ -1,0 +1,29 @@
+# Northstar | US Stock Screener
+
+> Northstar screens 5,530 listed US companies by valuation, growth, quality, momentum and financial health, with company profiles built from SEC filings.
+
+Northstar is a free, no-login web app. Classic is the default look; a V2 Premium look is available from the Classic | V2 Premium switch in the header (persisted per browser, or forced with ?look=v2 / ?look=classic). Prices are delayed (Yahoo Finance). Fundamentals come from SEC filings; per-company reporting periods vary and missing values are shown as unknown, never guessed.
+
+## Main views
+
+- [Home](https://northstarusstockscreener.vercel.app/): search by company name or ticker, popular-stock chips.
+- [Screener](https://northstarusstockscreener.vercel.app/#screener): filter and sort all 5,530 companies (market cap, P/E, ROE, revenue growth, ROCE, debt/equity, margins, CAGRs, FCF metrics, ownership), predefined screens, custom formulas, configurable columns, CSV/XLSX export.
+- Company profile: https://northstarusstockscreener.vercel.app/#profile-TICKER (replace TICKER, e.g. #profile-AAPL) with price chart (1D to max), statements, ratios, valuation/DCF, peer comparison, dividends, technicals and 13F ownership.
+- [Watchlists](https://northstarusstockscreener.vercel.app/#watchlists) and [Portfolio](https://northstarusstockscreener.vercel.app/#portfolio): stored only in the visitor's browser.
+- Ask Northstar: floating assistant that answers company questions from fetched financials with citations.
+
+## Data endpoints (JSON, same origin)
+
+- /api/search?q=QUERY - ticker/company search
+- /api/quotes?symbols=AAPL,MSFT - delayed quotes
+- /api/fundamentals?symbol=AAPL - fundamentals summary for one company
+- /api/financials?symbol=AAPL - annual and quarterly statements
+- /api/chart?symbol=AAPL - price history
+- /data/search-index.json - the 5,530-company universe list
+- /data/fundamentals-summary.json - screener fundamentals snapshot
+
+## Notes for agents
+
+- A machine-readable discovery manifest is at /.well-known/agent.json
+- Do not treat delayed prices as real-time. Ownership is SEC Form 13F, quarterly and delayed.
+- Nothing on Northstar is investment advice.

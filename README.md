@@ -289,6 +289,33 @@ ownership, SEC filings and research.
   screener files and their tags returns V2 to the earlier look.
 
 
+## Performance, SEO and accessibility (Dec 17, 2026)
+
+- Home no longer downloads the screener universe: `search-index.json`,
+  the 1.35MiB `fundamentals-summary.json` and `top-holders.json` load
+  only when a data view (screener, watchlists, portfolio, discover) is
+  opened, and ownership only when an ownership filter is used. Summary
+  processing is chunked with yields so it is not one long task.
+- Only `styles.css` + `fixes.css` block first paint. Fonts, search,
+  profile and V2 stylesheets preload async and swap in via
+  `v2-boot.js` (V2 sheets stay blocking for V2 users, so no Classic
+  flash). Home cards/hero/chips, top actions, filter toggles and the
+  table footer reserve their dimensions (CLS), with a metric-matched
+  Arial fallback for Inter.
+- Icons: `vendor/lucide-subset.js` (24 icons, ~4.9KB) replaces the
+  511KB full Lucide bundle on the page; same `createIcons()` contract.
+- SEO/agents: meta description, canonical, Open Graph, `robots.txt`,
+  `sitemap.xml`, `llms.txt`, `/.well-known/agent.json`, and guarded
+  WebMCP tools (`open_screener`, `open_company_profile`) where
+  `navigator.modelContext` exists.
+- Headers (Vercel): CSP with `frame-ancestors 'none'` and HSTS are
+  response headers in `vercel.json` (the meta CSP no longer carries
+  the ignored `frame-ancestors`). Trusted Types enforcement is
+  deferred: the app renders with `innerHTML` throughout, so
+  `require-trusted-types-for 'script'` would break rendering until
+  those sinks are migrated.
+- Table headers carry `scope="col"` and managed `aria-sort`; hidden
+  columns get `aria-hidden`. The nerd bob animation is transform-only.
 
 ## Readability / high contrast (Dec 17, 2026)
-`readability.css` loads last and sets root text tokens for both looks: Classic primary #111827, secondary #2f3f55, supporting #3d5069 on light surfaces; V2 Premium primary #FFFFFF, secondary #D1D8E2, supporting #B8C2D0 on midnight panels. Direction uses signs and arrows as well as colour. Contrast pairs are audited by `node tests/test_readability.js`. Remove the `readability.css` link in `index.html` to revert this layer alone.
+`readability.css` loads last. High-Contrast Dark Slate (V2): canvas #0b1220, elevated #121c2e, card #16233a, table header #1b2a44, row #121c2e, alt #17253d, hover #213354, selected #27436e, border #5b7296, primary #ffffff, secondary #d7e0ec, muted/status #b9c6d8, positive #5ed6a5, negative #fca5a5, warning #fcd34d, info #7dd3fc. High-Contrast Daylight (Classic): canvas #f4f7fb, elevated/card #ffffff, table header #e3ebf5, row #ffffff, alt #f1f5fa, hover #e2ecf8, selected #d3e3f5, border #64748b, primary #0f1b2d, secondary #2f4259, muted/status #42576e, positive #046c4e, negative #9b1c1c, warning #92400e, info #1d4ed8. Empty-state/status and N/A text uses the status token, never near-invisible grey. Audited by `node tests/test_readability.js` (49 pairs, WCAG AA). Remove the `readability.css` link to revert this layer alone.

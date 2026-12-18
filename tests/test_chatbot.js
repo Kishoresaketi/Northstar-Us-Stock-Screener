@@ -30,7 +30,7 @@ assert(fu.includes('missing for Q3 FY2026'), fu);
 assert(fu.includes('Debt / equity went from 0.21x'), fu);
 assert(!fu.includes('two comparable periods'), fu);
 assert(css.includes('bottom:auto') && !css.includes('bottom:150px'), css);
-assert(html.includes('styles.css?v=14') && html.includes('chatbot.js?v=5'), html);
+assert(html.includes('styles.css?v=16') && html.includes('chatbot.js?v=6'), html);
 // Ratios and margins
 const r=chat.answer(data,'what are the margins and ratios?',{});
 assert(r.includes('Net margin') && r.includes('Current ratio'), r);
@@ -68,20 +68,40 @@ assert(h4.includes('Head to head') && h4.includes('AAOI') && h4.includes('NVDA')
 assert(css.includes('.ns-bar') && css.includes('.ns-mix') && css.includes('.ns-read'), css);
 
 // Bar widths scale to biggest driver in section and stay put (no 100% animation)
-const barWidths=[...h1.matchAll(/ns-fill[^>]*data-w="(\d+)"[^>]*style="flex:0 0 (\d+)%;width:(\d+)%;max-width:(\d+)%"/g)];
+const barWidths=[...h1.matchAll(/ns-fill[^>]*data-w="(\d+)"[^>]*style="[^"]*width:(\d+)%;max-width:(\d+)%/g)];
 assert(barWidths.length>=8, h1);
-barWidths.forEach(m=>assert(m[1]===m[2]&&m[2]===m[3]&&m[3]===m[4], m[0]));
+barWidths.forEach(m=>assert(m[1]===m[2]&&m[2]===m[3], m[0]));
 const widths=barWidths.map(m=>Number(m[1]));
 assert(widths[0]===100, widths); // Non-current assets, biggest in Where it sits
 assert(widths[1]>=35&&widths[1]<=45, widths); // Cash +$538M vs +$1.35B
 assert(widths.some(w=>w<30), widths); // smaller drivers are not full width
 assert(!widths.every(w=>w===100), widths);
 // Funding mix segments: explicit flex-basis, colors, shares sum to exactly 100
-const segs=[...h1.matchAll(/ns-mix-seg" data-w="(\d+)" style="flex:0 0 (\d+)%;width:(\d+)%;background:(#[0-9a-f]{6})"/gi)];
+const segs=[...h1.matchAll(/ns-mix-seg" data-w="(\d+)" style="[^"]*flex:0 0 (\d+)%;width:(\d+)%;height:16px;[^"]*background:(#[0-9a-f]{6})/gi)];
 assert(segs.length>=2, h1);
 assert(segs.reduce((s,m)=>s+Number(m[1]),0)===100, segs.map(m=>m[1]));
 segs.forEach(m=>assert(m[1]===m[2]&&m[2]===m[3]&&Number(m[1])>0, m[0]));
 assert(css.includes('.ns-bar>.ns-fill')&&css.includes('.ns-mix>.ns-mix-seg')&&css.includes('animation:none'), css);
-assert(css.includes('height:14px')&&css.includes('min-height:14px'), css);
+assert(css.includes('height:16px')&&css.includes('min-height:16px'), css);
+// Fill rendering: explicit inline background/height/width/z-index (computed-style logic)
+const fills=[...h1.matchAll(/class="ns-fill[^"]*" data-w="(\d+)" style="([^"]+)"/g)];
+assert(fills.length>=8, h1);
+fills.forEach(m=>{const st=m[2];
+  assert(st.includes('position:absolute')&&st.includes('left:0')&&st.includes('top:0')&&st.includes('z-index:2'), st);
+  assert(st.includes('height:10px')&&st.includes('width:'+m[1]+'%'), st);
+  assert(/background:#0a9d6e;background-color:#0a9d6e/.test(st), st);});
+const segStyles=[...h1.matchAll(/class="ns-mix-seg" data-w="(\d+)" style="([^"]+)"/g)];
+assert(segStyles.length===2, h1);
+assert(segStyles[0][1]==='84'&&segStyles[1][1]==='16', segStyles.map(m=>m[1]));
+segStyles.forEach(m=>{assert(m[2].includes('height:16px')&&m[2].includes('z-index:2')&&/background:#[0-9a-f]{6};background-color:#[0-9a-f]{6}/.test(m[2]), m[2]);});
+// Period consistency for suggested question: FY2024 -> Q3 FY2026 everywhere, no FY2025
+const gm=chat.growthModel(data,'assets',2024,null);
+assert(gm.fromLabel==='FY2024'&&gm.toLabel==='Q3 FY2026', gm);
+assert(gm.card.label.includes('FY2024')&&gm.card.label.includes('Q3 FY2026'), gm.card);
+assert(!JSON.stringify(gm).includes('FY2025'), JSON.stringify(gm).slice(0,600));
+const st3={fromFy:2024,toFy:2025,field:'assets'};
+const h5=chat.answerHTML(data,'Why did AAOI total assets grow since FY2024?',st3);
+assert(h5.includes('Q3 FY2026')&&!h5.includes('FY2025'), h5.slice(0,800));
+assert(st3.toFy===null, st3);
 console.log(h1.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,900));
 console.log('test_chatbot.js PASS');

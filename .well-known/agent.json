@@ -1,0 +1,20 @@
+{
+  "name": "Northstar | US Stock Screener",
+  "description": "Screen 5,530 listed US companies by valuation, growth, quality and financial health; company profiles from SEC filings with delayed prices. Not investment advice.",
+  "url": "https://northstarusstockscreener.vercel.app/",
+  "llmsTxt": "https://northstarusstockscreener.vercel.app/llms.txt",
+  "capabilities": ["stock-screener", "company-profile", "fundamentals", "ownership-13f", "price-chart"],
+  "views": {
+    "home": "https://northstarusstockscreener.vercel.app/",
+    "screener": "https://northstarusstockscreener.vercel.app/#screener",
+    "profileTemplate": "https://northstarusstockscreener.vercel.app/#profile-{ticker}"
+  },
+  "endpoints": [
+    {"name": "search", "method": "GET", "urlTemplate": "https://northstarusstockscreener.vercel.app/api/search?q={query}", "returns": "application/json"},
+    {"name": "quotes", "method": "GET", "urlTemplate": "https://northstarusstockscreener.vercel.app/api/quotes?symbols={symbols}", "returns": "application/json"},
+    {"name": "fundamentals", "method": "GET", "urlTemplate": "https://northstarusstockscreener.vercel.app/api/fundamentals?symbol={ticker}", "returns": "application/json"},
+    {"name": "financials", "method": "GET", "urlTemplate": "https://northstarusstockscreener.vercel.app/api/financials?symbol={ticker}", "returns": "application/json"},
+    {"name": "chart", "method": "GET", "urlTemplate": "https://northstarusstockscreener.vercel.app/api/chart?symbol={ticker}", "returns": "application/json"}
+  ],
+  "notes": "Prices delayed (Yahoo Finance). Fundamentals from SEC filings; missing values are unknown, never guessed. Ownership is Form 13F, quarterly and delayed."
+}

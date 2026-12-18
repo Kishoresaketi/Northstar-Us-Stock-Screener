@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://northstarusstockscreener.vercel.app/sitemap.xml

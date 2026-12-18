@@ -177,3 +177,29 @@ td, th, .market-item strong, .market-item em, .profile-quote strong,
   .results-tools { flex-wrap: wrap; }
   .workspace-heading { flex-wrap: wrap; gap: 12px; }
 }
+
+/* Screener live fixes 2026-12-17 (shared Classic+V2 bug fixes, no V2 styling) */
+.popover{z-index:1300}
+#configureColumnsBtn{white-space:nowrap;flex:0 0 auto}
+#screenerMain .results-tools{flex-wrap:wrap;align-items:center}
+#screenerMain .table-wrap{overflow:auto;max-height:72vh}
+#screenerMain table{border-collapse:separate;border-spacing:0}
+#screenerMain thead th{position:sticky;top:0;z-index:4;background:var(--th-bg)}
+#screenerMain th:nth-child(2),#screenerMain td:nth-child(2){max-width:220px}
+#screenerMain .company-cell{max-width:210px}
+#screenerMain .company-name{display:block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.market-item span,.market-item em{white-space:nowrap}
+.market-state b{white-space:nowrap}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Perf/CLS reserves (Dec 17 2026) */
+@font-face{font-family:"Inter Fallback";src:local("Arial");size-adjust:107%;ascent-override:90%;descent-override:22%;line-gap-override:0%}
+body{font-family:Inter,"Inter Fallback",Arial,sans-serif}
+.home-hero{min-height:560px}
+.home-wordmark{min-height:70px;line-height:1.15}
+.home-headline{min-height:34px}
+.home-sub{min-height:44px}
+.home-cards{min-height:168px}
+.home-card{min-height:152px}
+.home-card h3{min-height:19px}
+.home-card p{min-height:36px}
+@media (max-width:800px){.home-hero{min-height:520px}.home-cards{min-height:0}.home-card{min-height:128px}}
