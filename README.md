@@ -340,3 +340,16 @@ OTC are excluded by design; SEC fundamentals do not fit them). The
 snapshot was refreshed Dec 18, 2026: 5,530 -> 5,515 common stocks,
 25 new listings added, 40 delisted names removed. The new names appear
 after the next daily full data rebuild (02:07 UTC) or a manual full run.
+
+## Russell indices (Dec 18, 2026)
+
+Russell 1000, 2000 and 3000 membership in `data/russell.json`, built by
+`scripts/fetch_russell.py` from iShares IWB/IWM ETF holdings as
+republished by CompaniesMarketCap (iShares' own CSV endpoint returns an
+HTML shell to non-browser clients). ETF holdings are a proxy for FTSE
+Russell membership and are labelled as such in the app with the as-of
+date. Russell 3000 is the union of the 1000 and 2000 (the IWV fund
+samples ~2,580 names, so it is not used directly). The refresh workflow
+re-runs the fetch weekly at most (`--if-stale`, continue-on-error).
+Screener filter chips with counts, home "Browse by index" cards, profile
+badges and chatbot membership answers all read the one file.

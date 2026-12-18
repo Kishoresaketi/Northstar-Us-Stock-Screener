@@ -173,9 +173,37 @@
     if (cap >= 300e6) return 'Small cap ($300M-$2B)';
     return 'Micro cap (under $300M)';
   }
+  var russellData = null;
+  function setRussellData(d) {
+    russellData = d ? { asOf: d.asOf, source: d.source,
+      sets: Object.fromEntries(Object.entries(d.indices).map(function (e) { return [e[0], new Set(e[1])]; })) } : null;
+  }
+  if (typeof fetch !== 'undefined' && typeof document !== 'undefined') {
+    fetch('data/russell.json').then(function (r) { return r.ok ? r.json() : null; })
+      .then(setRussellData).catch(function () {});
+  }
+  function russellModel(data, q) {
+    var sym = data.symbol;
+    if (!russellData) return { verdict: sym + ' · Russell membership unavailable',
+      nerd: 'The Russell membership file has not loaded, so I will not guess.',
+      read: 'Try again in a moment, or use the Russell filter in the screener.',
+      sources: [], next: nextList('revenue') };
+    var labels = { russell1000: 'Russell 1000', russell2000: 'Russell 2000', russell3000: 'Russell 3000' };
+    var asked = /2000/.test(q) ? 'russell2000' : /1000/.test(q) ? 'russell1000' : /3000/.test(q) ? 'russell3000' : null;
+    var member = Object.keys(labels).filter(function (k) { return russellData.sets[k].has(sym); });
+    var verdict = asked
+      ? sym + (russellData.sets[asked].has(sym) ? ' is in the ' : ' is not in the ') + labels[asked]
+      : sym + (member.length ? ' is in ' + member.map(function (k) { return labels[k]; }).join(' and ') : ' is not in the Russell 1000, 2000 or 3000');
+    return { verdict: verdict,
+      nerd: 'Membership as of ' + russellData.asOf + ', from iShares IWB/IWM ETF holdings, a proxy for FTSE Russell membership. Russell 3000 is the union of the 1000 and 2000.',
+      card: { label: 'Russell membership', from: '', to: member.length ? member.map(function (k) { return labels[k].replace('Russell ', 'R'); }).join(' + ') : 'None', change: '', pct: '', up: member.length > 0 },
+      read: member.length ? 'Screen the whole index from the Russell filter in Fundamentals.' : 'Not held by IWB or IWM on that date, so no membership is claimed.',
+      sources: ['[data/russell.json asOf ' + russellData.asOf + ']'], next: nextList('revenue') };
+  }
   function answer(data, question, state) {
     state = state || {};
     var q = String(question || '').toLowerCase();
+    if (/russell/.test(q)) { var rm = russellModel(data, q); return rm.verdict + '. ' + rm.nerd + ' ' + rm.sources.join(' '); }
     if (/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)) {
       var cap = data._fund && data._fund.marketCap;
       if (cap == null) return data.symbol + ' is Size N/A: no market cap in the fetched data, so no size bucket is guessed. Buckets: Mega $200B+, Large $10B-$200B, Mid $2B-$10B, Small $300M-$2B, Micro under $300M.';
@@ -398,6 +426,7 @@
   }
   function answerModel(data,question,state){
     state=state||{};var q=String(question||'').toLowerCase();
+    if(/russell/.test(q))return russellModel(data,q);
     if(/mega cap|large cap|mid cap|small cap|micro cap|market cap|size bucket|how big/.test(q)){
       var cap=data._fund&&data._fund.marketCap;
       return{verdict:data.symbol+' · '+capBucketLabel(cap),
@@ -435,7 +464,7 @@
     '<circle cx="50" cy="53" r="1.4" fill="#fff"/><circle cx="54" cy="53" r="1.4" fill="#fff"/></svg>';
   var api = { answer: answer, answerGrowth: answerGrowth, answerCompare: answerCompare, ratios: ratios,
     tickerFrom: tickerFrom, tickersFrom: tickersFrom, suggestions: suggestions, fmt: fmt, periods: periods, NERD_SVG: NERD_SVG,
-    answerHTML: answerHTML, answerCompareHTML: answerCompareHTML, renderHTML: renderHTML, growthModel: growthModel };
+    answerHTML: answerHTML, setRussellData: setRussellData, russellModel: russellModel, answerCompareHTML: answerCompareHTML, renderHTML: renderHTML, growthModel: growthModel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.NorthstarChat = api;
 
