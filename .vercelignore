@@ -59,7 +59,6 @@ data/financials/*
 !data/financials/AEP.json
 !data/financials/AER.json
 !data/financials/AERO.json
-!data/financials/AES.json
 !data/financials/AFG.json
 !data/financials/AFL.json
 !data/financials/AFRM.json
@@ -213,7 +212,6 @@ data/financials/*
 !data/financials/BLCO.json
 !data/financials/BLDR.json
 !data/financials/BLK.json
-!data/financials/BLSH.json
 !data/financials/BLTE.json
 !data/financials/BMA.json
 !data/financials/BMI.json
@@ -233,7 +231,6 @@ data/financials/*
 !data/financials/BRKR.json
 !data/financials/BRO.json
 !data/financials/BROS.json
-!data/financials/BRVE.json
 !data/financials/BRX.json
 !data/financials/BRZE.json
 !data/financials/BSAC.json
@@ -266,6 +263,7 @@ data/financials/*
 !data/financials/CART.json
 !data/financials/CASY.json
 !data/financials/CAT.json
+!data/financials/CATY.json
 !data/financials/CAVA.json
 !data/financials/CB.json
 !data/financials/CBC.json
@@ -282,7 +280,6 @@ data/financials/*
 !data/financials/CDE.json
 !data/financials/CDNA.json
 !data/financials/CDNS.json
-!data/financials/CDP.json
 !data/financials/CDW.json
 !data/financials/CE.json
 !data/financials/CECO.json
@@ -335,6 +332,7 @@ data/financials/*
 !data/financials/CNQ.json
 !data/financials/CNR.json
 !data/financials/CNX.json
+!data/financials/COCO.json
 !data/financials/COF.json
 !data/financials/COGT.json
 !data/financials/COHR.json
@@ -347,6 +345,7 @@ data/financials/*
 !data/financials/COP.json
 !data/financials/COR.json
 !data/financials/CORT.json
+!data/financials/CORZ.json
 !data/financials/COST.json
 !data/financials/CP.json
 !data/financials/CPA.json
@@ -448,7 +447,6 @@ data/financials/*
 !data/financials/DXCM.json
 !data/financials/DXF.json
 !data/financials/DY.json
-!data/financials/DYN.json
 !data/financials/E.json
 !data/financials/EAT.json
 !data/financials/EBAY.json
@@ -523,6 +521,7 @@ data/financials/*
 !data/financials/EXR.json
 !data/financials/EXTR.json
 !data/financials/F.json
+!data/financials/FA.json
 !data/financials/FAF.json
 !data/financials/FANG.json
 !data/financials/FAST.json
@@ -726,7 +725,6 @@ data/financials/*
 !data/financials/IPX.json
 !data/financials/IQV.json
 !data/financials/IR.json
-!data/financials/IRDM.json
 !data/financials/IREN.json
 !data/financials/IRM.json
 !data/financials/IRON.json
@@ -776,6 +774,7 @@ data/financials/*
 !data/financials/KMX.json
 !data/financials/KNSA.json
 !data/financials/KNSL.json
+!data/financials/KNTK.json
 !data/financials/KNX.json
 !data/financials/KO.json
 !data/financials/KOD.json
@@ -792,7 +791,6 @@ data/financials/*
 !data/financials/KYMR.json
 !data/financials/KZIA.json
 !data/financials/L.json
-!data/financials/LAB.json
 !data/financials/LAD.json
 !data/financials/LAMR.json
 !data/financials/LAUR.json
@@ -1013,7 +1011,6 @@ data/financials/*
 !data/financials/OCTV.json
 !data/financials/ODFL.json
 !data/financials/OGE.json
-!data/financials/OGN.json
 !data/financials/OGS.json
 !data/financials/OHI.json
 !data/financials/OKE.json
@@ -1089,7 +1086,6 @@ data/financials/*
 !data/financials/PL.json
 !data/financials/PLD.json
 !data/financials/PLMR.json
-!data/financials/PLSE.json
 !data/financials/PLTR.json
 !data/financials/PLXS.json
 !data/financials/PM.json
@@ -1126,6 +1122,7 @@ data/financials/*
 !data/financials/PWR.json
 !data/financials/PYPL.json
 !data/financials/Q.json
+!data/financials/QBTS.json
 !data/financials/QCOM.json
 !data/financials/QGEN.json
 !data/financials/QLYS.json
@@ -1155,6 +1152,7 @@ data/financials/*
 !data/financials/RGEN.json
 !data/financials/RGLD.json
 !data/financials/RGTI.json
+!data/financials/RHI.json
 !data/financials/RHP.json
 !data/financials/RIG.json
 !data/financials/RIO.json
@@ -1296,6 +1294,7 @@ data/financials/*
 !data/financials/SU.json
 !data/financials/SUI.json
 !data/financials/SUNB.json
+!data/financials/SUPN.json
 !data/financials/SUZ.json
 !data/financials/SVRE.json
 !data/financials/SW.json
@@ -1320,7 +1319,6 @@ data/financials/*
 !data/financials/TDS.json
 !data/financials/TDY.json
 !data/financials/TEAM.json
-!data/financials/TECH.json
 !data/financials/TEL.json
 !data/financials/TENB.json
 !data/financials/TER.json
@@ -1395,6 +1393,7 @@ data/financials/*
 !data/financials/UBER.json
 !data/financials/UBS.json
 !data/financials/UBSI.json
+!data/financials/UCB.json
 !data/financials/UDR.json
 !data/financials/UFPI.json
 !data/financials/UGI.json
@@ -1408,6 +1407,7 @@ data/financials/*
 !data/financials/ULTA.json
 !data/financials/UMBF.json
 !data/financials/UMC.json
+!data/financials/UNF.json
 !data/financials/UNH.json
 !data/financials/UNM.json
 !data/financials/UNP.json
