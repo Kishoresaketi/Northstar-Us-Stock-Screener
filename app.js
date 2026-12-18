@@ -2650,10 +2650,10 @@ document.querySelector('#portfolioClear').addEventListener('click', () => {
   renderPortfolio();
 });
 function showView(name) {
-  const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), portfolio: document.querySelector('#portfolioView'), discover: document.querySelector('#discoverView'), profile: document.querySelector('#profileView') };
+  const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), portfolio: document.querySelector('#portfolioView'), discover: document.querySelector('#discoverView'), volume: document.querySelector('#volumeView'), profile: document.querySelector('#profileView') };
   Object.entries(mains).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
   document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
-  const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover' }[name];
+  const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover', volume: '#navVolume' }[name];
   if (link) document.querySelector(link).classList.add('active');
   document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   closeMobileFilters();
@@ -2666,7 +2666,7 @@ function showView(name) {
   // replaceState, not location.hash: switching views must not fill the
   // Back-button history. A profile overwrites this with
   // #profile-TICKER in openProfile (profile.js).
-  const hash = name === 'home' ? '' : `#${name}`;
+  const hash = name === 'home' ? '' : name === 'volume' ? '#extra-addon' : `#${name}`;
   history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   if (window.__northstarRouteMeta) window.__northstarRouteMeta();
   window.scrollTo(0, 0);
@@ -2677,7 +2677,7 @@ function showView(name) {
 function viewFromHash(hash) {
   const raw = String(hash || '').replace(/^#/, '');
   if (!raw) return null;
-  if (['screener', 'watchlists', 'portfolio', 'discover'].includes(raw)) return { view: raw };
+  if (['screener', 'watchlists', 'portfolio', 'discover', 'volume', 'extra-addon'].includes(raw)) return { view: raw === 'extra-addon' ? 'volume' : raw };
   const m = raw.match(/^profile-([A-Za-z0-9.\-]+)$/);
   if (m) return { profile: m[1].toUpperCase() };
   return null;
@@ -2694,6 +2694,7 @@ document.querySelector('#navScreener').addEventListener('click', event => { even
 document.querySelector('#navWatchlists').addEventListener('click', event => { event.preventDefault(); showView('watchlists'); });
 document.querySelector('#navPortfolio').addEventListener('click', event => { event.preventDefault(); showView('portfolio'); });
 document.querySelector('#navDiscover').addEventListener('click', event => { event.preventDefault(); showView('discover'); });
+document.querySelector('#navVolume')?.addEventListener('click', event => { event.preventDefault(); showView('volume'); });
 document.querySelector('.brand').addEventListener('click', event => { event.preventDefault(); showView('home'); });
 document.querySelector('#homeFooterScreener').addEventListener('click', event => { event.preventDefault(); showView('screener'); });
 document.querySelector('#homeFooterPortfolio').addEventListener('click', event => { event.preventDefault(); showView('portfolio'); });

@@ -1,0 +1,36 @@
+// Quiet volume-spike scanner: wiring, filters, sort, coverage honesty.
+const fs = require('fs'); const path = require('path');
+const root = path.join(__dirname, '..');
+const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const vs = fs.readFileSync(path.join(root, 'volume-spike.js'), 'utf8');
+let fail = 0; const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++; } };
+ok(index.includes('id="navVolume"') && index.includes('Extra Add-on') && index.includes('href="#extra-addon"') && index.includes('id="volumeView"') && index.includes('id="volumeRoot"'), 'nav + view');
+ok(index.includes('volume-spike.js?v=1') && index.includes('volume-spike.css?v=1'), 'assets wired');
+ok(app.includes("volume: document.querySelector('#volumeView')"), 'showView hides other mains');
+ok(app.includes("'extra-addon'].includes(raw)"), 'hash route');
+ok(vs.includes('/api/volume_scan'), 'live scan endpoint');
+ok(vs.includes('BSE.NS') && vs.includes('29 Sep 2026'), 'BSE example');
+ok(vs.includes('northstar.v1.volumeSymbols') && vs.includes('northstar.v1.alerts'), 'watch/alert hooks');
+// Pure filter/sort logic, extracted without a DOM.
+global.window = {}; global.document = { querySelector: () => null, addEventListener: () => {}, readyState: 'loading' };
+global.localStorage = { getItem: () => null, setItem: () => {} };
+eval(vs.replace("document.addEventListener('DOMContentLoaded', build);", '').replace("if (document.readyState !== 'loading') build();", '').replace(/window\.addEventListener\('hashchange'[\s\S]*?\}\);/, ''));
+const { filterEvents, sortEvents } = window.__volumeSpike;
+const now = new Date().toISOString().slice(0, 10);
+const rows = [
+  { symbol: 'BSE.NS', name: 'BSE Limited', market: 'IN', date: now, multiple20: 7, dayChangePct: 3.3, direction: 'breakout', score: 60 },
+  { symbol: 'AAOI', name: 'Applied Optoelectronics', market: 'US', date: now, multiple20: 4, dayChangePct: 0.5, direction: 'flat', score: 55 },
+  { symbol: 'OLD', name: 'Old Co', market: 'US', date: '2020-01-01', multiple20: 9, dayChangePct: 0.1, direction: 'breakdown', score: 90 }
+];
+const base = { market: 'ALL', minMultiple: 3, maxDay: 3.5, days: 180, direction: 'ALL', query: '' };
+ok(filterEvents(rows, base).length === 2, 'date window drops old');
+ok(filterEvents(rows, { ...base, market: 'IN' })[0].symbol === 'BSE.NS', 'India filter');
+ok(filterEvents(rows, { ...base, maxDay: 1 }).length === 1, 'flatness filter');
+ok(filterEvents(rows, { ...base, minMultiple: 5 }).length === 1, 'multiple filter');
+ok(sortEvents(rows, 'score', -1)[0].symbol === 'OLD', 'sort by score');
+const data = JSON.parse(fs.readFileSync(path.join(root, 'data/volume-spikes.json'), 'utf8'));
+ok(data.coverage && data.coverage.india.seed >= 100, 'india seed coverage stated');
+ok(data.events.some(e => e.symbol === 'BSE.NS' && e.date === '2026-09-29'), 'BSE Sep 29 event in aggregate');
+console.log(fail ? `${fail} failures` : 'test_volume_spike PASS');
+process.exit(fail ? 1 : 0);

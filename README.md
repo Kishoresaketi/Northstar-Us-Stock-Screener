@@ -353,3 +353,30 @@ samples ~2,580 names, so it is not used directly). The refresh workflow
 re-runs the fetch weekly at most (`--if-stale`, continue-on-error).
 Screener filter chips with counts, home "Browse by index" cards, profile
 badges and chatbot membership answers all read the one file.
+
+## Quiet volume spikes, US + India (Dec 18, 2026)
+
+The Extra Add-on tab (`#extra-addon`, `#volume` alias) tracks accumulation-shaped days: volume at
+least 3x the prior 20-day average (2x vs 60-day) while the price barely
+moves that day (<=3.5%), stays in a tight cluster range (<=8%), and is
+still within 5.5% five sessions later. Direction (breakout, breakdown,
+still flat, pending) comes from session +20; the 0-100 score ranks spike
+size, flatness and persistence and is not a buy signal. Worked example on
+the page: BSE Ltd (BSE.NS), 29 Sep 2026, 7.0x volume at Rs 3,200 inside
+its base, breakout by session +20.
+
+Data: `data/volume-spikes.json`, rebuilt in the daily full build. US
+events read the 1y chart files (they carry daily volumes now), so the
+full listed universe is scanned with no extra fetches. India coverage is
+the seed list in `scripts/universe/india_seed.json` (106 large liquid
+NSE names, `.NS`); it is not the full NSE/BSE list, and coverage plus
+failed symbols are stated in the file and on the page. Any US, `.NS` or
+`.BO` symbol can be scanned live in the view through
+`/api/volume_scan?symbols=BSE.NS,AAOI` (max 25, Yahoo delayed bars).
+Rows expand to a price/volume chart with the spike day highlighted;
+Watch stars US names into Watchlists and saves India symbols to the
+device scan list; Alert +5% creates a US price alert or stores an India
+breakout watch on the device. US profiles with quiet spikes show them
+under the price chart. Detector: `lib/volume_scan.py`, build:
+`scripts/build_volume_spikes.py`, tests: `tests/test_volume_spike.js`
+and `tests/test_volume_scan.py`.

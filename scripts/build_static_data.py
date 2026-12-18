@@ -501,6 +501,18 @@ def main():
     # pass — at 5,530 tickers that would be thousands of filings downloads
     # for numbers the build already has.)
     build_peer_map(tickers, universe, {s: (v.get("cap") or 0) for s, v in summary.items()})
+    # Quiet volume-spike scan: US events read the 1y chart files just
+    # built (they carry volumes now), India seed names are fetched live.
+    # Best-effort like the 13F step: a failure keeps yesterday's file.
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        from build_volume_spikes import build as build_volume_spikes
+        payload = build_volume_spikes(DATA, limit=args.limit)
+        write(os.path.join(DATA, "volume-spikes.json"), payload)
+        print(f"volume spikes: {len(payload['events'])} events, "
+              f"coverage {payload['coverage']}")
+    except Exception as exc:  # noqa: BLE001 - scan must never break rebuild
+        print(f"volume-spike step failed (non-fatal): {exc}")
     if not testing:
         # Monthly 13F refresh: shareholding only changes quarterly, and the
         # gate script is a fast no-op unless a newer completed quarter exists

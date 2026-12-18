@@ -1,0 +1,29 @@
+/* Quiet volume-spike scanner. Tokens only, so Classic and V2 both read. */
+.vs-shell{max-width:1364px;margin:0 auto 48px;padding:0 38px}
+.vs-method,.vs-coverage{color:var(--text-supporting,#3d5069);max-width:900px}
+html[data-look="v2"] .vs-method,html[data-look="v2"] .vs-coverage{color:var(--v2-supporting)}
+.vs-example{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:16px 18px;margin:18px 0}
+.vs-example h2{margin:0 0 6px;font-size:16px}
+.vs-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:16px 0}
+.vs-filters label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--ink)}
+.vs-filters select,.vs-filters input{min-height:40px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit}
+.vs-scan{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:0 0 16px}
+.vs-scan label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--ink);flex:1 1 320px}
+.vs-scan input{min-height:40px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);padding:0 10px;font:inherit}
+.vs-table-wrap{overflow-x:auto;border:1px solid var(--line);background:var(--surface);border-radius:8px}
+.vs-table{min-width:980px}
+.vs-table th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
+.vs-badge{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-size:11px;font-weight:800;white-space:nowrap}
+.vs-badge.breakout{color:var(--green)} .vs-badge.breakdown{color:var(--red)}
+.vs-badge.pending{color:var(--amber)} .vs-badge.flat{color:var(--muted)}
+.vs-score{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.vs-score-track{width:64px;height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+.vs-score-fill{height:100%;background:var(--accent)}
+.vs-actions{display:flex;gap:6px;justify-content:flex-end}
+.vs-actions button{min-height:36px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:5px;padding:0 10px;font:700 12px Inter,sans-serif;cursor:pointer}
+.vs-detail td{text-align:left;white-space:normal}
+.vs-chart{width:100%;height:auto;display:block}
+.vs-status{min-height:24px;color:var(--text-supporting,#3d5069)}
+html[data-look="v2"] .vs-status{color:var(--v2-supporting)}
+.vs-profile-panel{margin:16px 0}
+@media(max-width:800px){.vs-shell{padding:0 18px}.vs-filters label{flex:1 1 140px}}
