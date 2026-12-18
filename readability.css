@@ -1,0 +1,164 @@
+/* Northstar global readability layer (Dec 17, 2026).
+   Loaded last. Root design tokens first, then shared-component rules, so
+   Classic (light) and V2 Premium (dark) both stay readable without layout,
+   data, calculation, or routing changes. No opacity-muted important text. */
+
+/* ---------- Classic tokens (light, default) ---------- */
+:root{
+  --ink:#111827; --text-primary:#111827; --text-secondary:#2f3f55;
+  --text-supporting:#3d5069; --muted:#43566e; --muted-2:#43566e;
+  --body-2:#334155; --placeholder:#4b6179;
+  --green:#065f46; --red:#991b1b; --info:#1d4ed8; --accent:#4338ca;
+  --amber:#92400e; --warn-ink:#713f12;
+  --focus-ring:#1d4ed8;
+  --font:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+/* ---------- V2 Premium tokens (dark) ---------- */
+html[data-look="v2"]{
+  --v2-bg:#050b1d; --v2-panel:#0a1428; --v2-panel2:#0d1a33;
+  --v2-text:#ffffff; --v2-secondary:#d1d8e2; --v2-supporting:#b8c2d0;
+  --v2-muted:#aebdd0; --v2-green:#5eead4; --v2-red:#fca5a5;
+  --v2-cyan:#7dd3fc; --v2-line:#3d5a86; --focus-ring:#7dd3fc;
+  --ink:#ffffff; --muted:#b8c2d0; --muted-2:#b8c2d0; --body-2:#d1d8e2;
+  --placeholder:#aebdd0; --green:#5eead4; --red:#fca5a5; --accent:#93c5fd;
+}
+
+/* ---------- Typography ---------- */
+body{font-family:var(--font);font-size:14px;line-height:1.55;color:var(--ink)}
+h1,h2,h3,h4,h5,h6{color:var(--ink);line-height:1.25;font-weight:750}
+p,li,td,th,label,button,input,select,textarea{line-height:1.5}
+small,.eyebrow,.results-label,.market-item span,.market-state{font-size:11.5px}
+table,.key-metrics,.market-item strong,.ns-card-nums{font-variant-numeric:tabular-nums}
+td,th{font-size:13.5px}
+input,select,textarea{font-size:14px;color:var(--ink)}
+input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
+
+/* ---------- Shared text hierarchy, both looks ---------- */
+.subtitle,.muted,[class*="note"],[class*="description"],[class*="summary"],
+[class*="caption"],[class*="source"],.data-state,.empty-state,.loading-state,
+.filter-note,.holder-group-note,.peer-cmp-note,.dcf-source,.home-data-note,
+.home-sub,.company-description,.chat-sub,.chat-note,.ns-caveat,.ns-note{
+  color:var(--text-supporting,#3d5069);opacity:1}
+html[data-look="v2"] .subtitle,html[data-look="v2"] .muted,
+html[data-look="v2"] [class*="note"],html[data-look="v2"] [class*="description"],
+html[data-look="v2"] [class*="summary"],html[data-look="v2"] [class*="caption"],
+html[data-look="v2"] [class*="source"],html[data-look="v2"] .data-state,
+html[data-look="v2"] .empty-state,html[data-look="v2"] .loading-state,
+html[data-look="v2"] .filter-note,html[data-look="v2"] .home-sub,
+html[data-look="v2"] .company-description,html[data-look="v2"] .chat-sub,
+html[data-look="v2"] .ns-caveat,html[data-look="v2"] .ns-note{color:var(--v2-supporting)}
+html[data-look="v2"] body,html[data-look="v2"] p,html[data-look="v2"] li,
+html[data-look="v2"] td,html[data-look="v2"] label{color:var(--v2-secondary)}
+html[data-look="v2"] h1,html[data-look="v2"] h2,html[data-look="v2"] h3,
+html[data-look="v2"] h4,html[data-look="v2"] strong,html[data-look="v2"] b,
+html[data-look="v2"] .company-name,html[data-look="v2"] td strong{color:#fff}
+html[data-look="v2"] .eyebrow,html[data-look="v2"] .results-label{color:var(--v2-cyan)}
+html[data-look="v2"] a{color:#93c5fd}
+html[data-look="v2"] a:hover{color:#bfdbfe}
+
+/* V2 surfaces: never white text on a leftover light panel */
+html[data-look="v2"] .profile-section,html[data-look="v2"] .data-panel,
+html[data-look="v2"] .home-card,html[data-look="v2"] .filters-panel,
+html[data-look="v2"] .market-strip,html[data-look="v2"] .insight-card,
+html[data-look="v2"] .discover-card,html[data-look="v2"] .dcf-panel,
+html[data-look="v2"] .peer-cmp-panel,html[data-look="v2"] .ownership-panel,
+html[data-look="v2"] .chart-panel,html[data-look="v2"] .chat-panel,
+html[data-look="v2"] .popover,html[data-look="v2"] .chart-tooltip,
+html[data-look="v2"] dialog{background-color:var(--v2-panel);color:var(--v2-secondary)}
+html[data-look="v2"] .profile-head,html[data-look="v2"] .company-header,
+html[data-look="v2"] #profileView>header{background:var(--v2-panel);color:#fff}
+html[data-look="v2"] input,html[data-look="v2"] select,html[data-look="v2"] textarea{
+  background-color:#081228;color:#fff;border-color:var(--v2-line)}
+html[data-look="v2"] input::placeholder,html[data-look="v2"] textarea::placeholder{color:var(--v2-muted);opacity:1}
+
+/* ---------- Tables ---------- */
+th{color:var(--text-secondary,#2f3f55);font-weight:700}
+td{color:var(--ink)}
+tbody tr:hover{background:rgba(29,78,216,.08)}
+tr[aria-selected="true"],tr.selected{background:rgba(29,78,216,.14);color:var(--ink)}
+html[data-look="v2"] th{background-color:#081a38;color:#bae6fd}
+html[data-look="v2"] td{color:var(--v2-secondary)}
+html[data-look="v2"] tbody tr:hover{background:rgba(125,211,252,.12)}
+html[data-look="v2"] tr[aria-selected="true"],html[data-look="v2"] tr.selected{background:rgba(125,211,252,.18)}
+.data-table-wrap,.table-wrap{overflow-x:auto;max-width:100%}
+
+/* ---------- Direction: colour + sign/arrow, never colour alone ---------- */
+.positive,.up,.ns-up{color:var(--green);font-weight:650}
+.negative,.down,.negative-text,.ns-down{color:var(--red);font-weight:650}
+td .positive::before,#profileChange.positive::before,.market-item em.positive::before{content:"▲ " / "";font-size:.82em}
+td .negative::before,#profileChange.negative::before,.market-item em.negative::before{content:"▼ " / "";font-size:.82em}
+html[data-look="v2"] .positive,html[data-look="v2"] .up,html[data-look="v2"] .ns-up{color:var(--v2-green)}
+html[data-look="v2"] .negative,html[data-look="v2"] .down,
+html[data-look="v2"] .negative-text,html[data-look="v2"] .ns-down{color:var(--v2-red)}
+.breadth-up{color:var(--green)} .breadth-down{color:var(--red)}
+html[data-look="v2"] .breadth-up{color:var(--v2-green)}
+html[data-look="v2"] .breadth-down{color:var(--v2-red)}
+
+/* ---------- States, focus, disabled ---------- */
+:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+button:disabled,input:disabled,select:disabled,textarea:disabled,[aria-disabled="true"]{
+  color:#3f4f63;background-color:#e2e8f0;opacity:1;cursor:not-allowed}
+html[data-look="v2"] button:disabled,html[data-look="v2"] input:disabled,
+html[data-look="v2"] select:disabled,html[data-look="v2"] [aria-disabled="true"]{
+  color:#cbd5e1;background-color:#1e293b;opacity:1}
+[role="tooltip"],.tooltip,.popover{color:var(--ink);font-size:13px;line-height:1.5}
+html[data-look="v2"] [role="tooltip"],html[data-look="v2"] .tooltip{color:#fff;background-color:#0d1a33}
+button,a,input,select,textarea,[tabindex]{min-height:24px}
+.chat-panel,.ns-answer{color:var(--ink)}
+html[data-look="v2"] .chat-panel,html[data-look="v2"] .ns-answer{color:var(--v2-secondary)}
+html[data-look="v2"] .ns-verdict,html[data-look="v2"] .ns-card-nums{color:#fff}
+
+/* ---------- Zoom / reflow / motion ---------- */
+img,svg,canvas{max-width:100%}
+p,li,td,th{overflow-wrap:break-word}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media (max-width:480px){body{font-size:14px}td,th{font-size:13px}}
+
+/* ---------- Complete high-contrast token system (Dec 17 2026 spec) ----------
+   Two ready themes. Dark Slate avoids pure #000000 and neon halation.
+   Daylight is the Classic light theme. Every text pair below is audited in
+   tests/test_readability.js at WCAG AA: 4.5:1 body/status, 3:1 large/UI. */
+:root{ /* High-Contrast Daylight */
+  --hc-canvas:#f4f7fb; --hc-elevated:#ffffff; --hc-card:#ffffff;
+  --hc-table-header:#e3ebf5; --hc-row:#ffffff; --hc-row-alt:#f1f5fa;
+  --hc-row-hover:#e2ecf8; --hc-row-selected:#d3e3f5; --hc-border:#64748b;
+  --hc-text-primary:#0f1b2d; --hc-text-secondary:#2f4259;
+  --hc-text-muted:#42576e; --hc-text-status:#42576e;
+  --hc-positive:#046c4e; --hc-negative:#9b1c1c; --hc-warning:#92400e;
+  --hc-info:#1d4ed8; --hc-focus:#1d4ed8;
+}
+html[data-look="v2"]{ /* High-Contrast Dark Slate */
+  --hc-canvas:#0b1220; --hc-elevated:#121c2e; --hc-card:#16233a;
+  --hc-table-header:#1b2a44; --hc-row:#121c2e; --hc-row-alt:#17253d;
+  --hc-row-hover:#213354; --hc-row-selected:#27436e; --hc-border:#5b7296;
+  --hc-text-primary:#ffffff; --hc-text-secondary:#d7e0ec;
+  --hc-text-muted:#b9c6d8; --hc-text-status:#b9c6d8;
+  --hc-positive:#5ed6a5; --hc-negative:#fca5a5; --hc-warning:#fcd34d;
+  --hc-info:#7dd3fc; --hc-focus:#7dd3fc;
+}
+body{background-color:var(--hc-canvas);color:var(--hc-text-primary)}
+html[data-look="v2"] body{background-color:var(--hc-canvas)}
+.card,.panel,.profile-section,.data-panel,.home-card,.filters-panel,
+.insight-card,.discover-card,.dcf-panel,.peer-cmp-panel,.ownership-panel,
+.chart-panel,.chat-panel{background-color:var(--hc-elevated);color:var(--hc-text-secondary)}
+h1,h2,h3,h4,h5,h6,strong,b,.company-name,.ticker,.price{color:var(--hc-text-primary)}
+label,th,.label,.column-header{color:var(--hc-text-secondary)}
+/* Tables: header, alternating, hover, selected, 1px borders */
+table{border-collapse:separate;border-spacing:0}
+th{background-color:var(--hc-table-header);color:var(--hc-text-secondary);
+  border-bottom:1px solid var(--hc-border)}
+td{background-color:var(--hc-row);color:var(--hc-text-primary);
+  border-bottom:1px solid var(--hc-border)}
+tbody tr:nth-child(even) td{background-color:var(--hc-row-alt)}
+tbody tr:hover td{background-color:var(--hc-row-hover)}
+tr[aria-selected="true"] td,tr.selected td{background-color:var(--hc-row-selected);color:var(--hc-text-primary)}
+/* Empty-state / status / N/A: readable, never near-invisible grey */
+.empty-state,.loading-state,.data-state,[class*="-empty"],[class*="status"],
+td[colspan],.na,.not-available,.placeholder-value{
+  color:var(--hc-text-status);opacity:1;font-size:13.5px;line-height:1.55}
+.positive,.up{color:var(--hc-positive)} .negative,.down{color:var(--hc-negative)}
+.warning,.warn,[class*="warning"]{color:var(--hc-warning)}
+.info,[class*="info-text"]{color:var(--hc-info)}
+:focus-visible{outline:3px solid var(--hc-focus);outline-offset:2px}

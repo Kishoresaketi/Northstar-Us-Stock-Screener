@@ -288,3 +288,7 @@ ownership, SEC filings and research.
   reduced motion). Classic screener is unchanged; removing the two
   screener files and their tags returns V2 to the earlier look.
 
+
+
+## Readability / high contrast (Dec 17, 2026)
+`readability.css` loads last and sets root text tokens for both looks: Classic primary #111827, secondary #2f3f55, supporting #3d5069 on light surfaces; V2 Premium primary #FFFFFF, secondary #D1D8E2, supporting #B8C2D0 on midnight panels. Direction uses signs and arrows as well as colour. Contrast pairs are audited by `node tests/test_readability.js`. Remove the `readability.css` link in `index.html` to revert this layer alone.
