@@ -51,5 +51,7 @@ ok(vs.includes('10:33 IST') && vs.includes('₹4,226') && vs.includes('+32.1%') 
 ok(bse && Math.abs(bse.sincePct - 34.91) < 0.01 && Math.abs(bse.latestPrice - 4317.1) < 0.01, 'BSE since spike matches fetched close');
 const vsCss = fs.readFileSync(path.join(root, 'volume-spike.css'), 'utf8');
 ok(vs.includes('vs-company') && vs.includes('vs-ticker') && vsCss.includes('max-width:150px') && vsCss.includes('white-space:normal'), 'company column narrow and wraps');
+const rowSrc = vs.slice(vs.indexOf('function rowHtml'), vs.indexOf('function render'));
+ok(vs.includes("['volume', 'Volume'], ['probUp20'") && rowSrc.indexOf('fmtVol(e.volume)') < rowSrc.indexOf('probCell(e)') && rowSrc.indexOf('probCell(e)') < rowSrc.indexOf('money(e)'), 'probability column immediately after volume');
 console.log(fail ? `${fail} failures` : 'test_volume_spike PASS');
 process.exit(fail ? 1 : 0);
