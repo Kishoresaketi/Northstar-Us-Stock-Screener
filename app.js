@@ -2604,6 +2604,7 @@ function showView(name) {
   // #profile-TICKER in openProfile (profile.js).
   const hash = name === 'home' ? '' : `#${name}`;
   history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
+  if (window.__northstarRouteMeta) window.__northstarRouteMeta();
   window.scrollTo(0, 0);
 }
 // Pure: the view a URL hash restores (batch 2j). Returns { view } for a
