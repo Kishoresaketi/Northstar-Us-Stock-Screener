@@ -423,15 +423,18 @@ function portfolioPerformance(holdings, rows, seriesByTicker, years, nowSec) {
   const rowByTicker = new Map((Array.isArray(rows) ? rows : []).map(row => [row.ticker, row]));
   const included = [];
   const excluded = [];
+  const seen = new Set(); // a duplicated holding must not double-weight
   let weightedSum = 0;
   let weightTotal = 0;
   let partialCount = 0;
   for (const holding of Array.isArray(holdings) ? holdings : []) {
     const ticker = holding && holding.ticker;
+    if (ticker && seen.has(ticker)) continue;
+    if (ticker) seen.add(ticker);
     const row = ticker ? rowByTicker.get(ticker) : null;
     const result = ticker
       ? seriesReturn(wlSeriesLookup(seriesByTicker, ticker), years, nowSec) : null;
-    if (!row || row.value == null || !(row.value > 0) || !result) {
+    if (!row || !Number.isFinite(row.value) || !(row.value > 0) || !result) {
       if (ticker) excluded.push(ticker);
       continue;
     }
@@ -450,10 +453,11 @@ function portfolioPerformance(holdings, rows, seriesByTicker, years, nowSec) {
 // with no total value, gets null — shown as a dash, never 0%.
 function portfolioAllocations(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const total = list.reduce((sum, row) => sum + (row && row.value != null ? row.value : 0), 0);
+  const usable = row => row && Number.isFinite(row.value) && row.value >= 0;
+  const total = list.reduce((sum, row) => sum + (usable(row) ? row.value : 0), 0);
   return list.map(row => ({
     ticker: row ? row.ticker : null,
-    allocation: row && row.value != null && total > 0 ? row.value / total : null,
+    allocation: usable(row) && total > 0 ? row.value / total : null,
   }));
 }
 
@@ -464,6 +468,14 @@ function portfolioAllocations(rows) {
 // and the rest still imports.
 function validateWatchlistImport(obj, knownSet) {
   const errors = [];
+  // P0 audit: cap the error list itself. A 2 MB file of unknown
+  // tickers used to build an unbounded errors array (one long string
+  // per entry) before any section cap applied.
+  let errorsDropped = 0;
+  const pushError = message => {
+    if (errors.length < 100) errors.push(message);
+    else errorsDropped++;
+  };
   const known = wlKnownSet(knownSet);
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return {
@@ -472,21 +484,21 @@ function validateWatchlistImport(obj, knownSet) {
     };
   }
   if (obj.version != null && obj.version !== 1) {
-    errors.push(`Export version ${obj.version} is not version 1; importing what is recognized.`);
+    pushError(`Export version ${String(obj.version).slice(0, 32)} is not version 1; importing what is recognized.`);
   }
   // Phase 11 entry-count caps (the file-size cap is enforced by the
   // caller before parsing): oversized sections are truncated with a
   // note, never imported whole.
   if (Array.isArray(obj.portfolio) && obj.portfolio.length > WL_MAX_HOLDINGS) {
-    errors.push(`Portfolio has ${obj.portfolio.length} entries; only the first ${WL_MAX_HOLDINGS} were considered.`);
+    pushError(`Portfolio has ${obj.portfolio.length} entries; only the first ${WL_MAX_HOLDINGS} were considered.`);
   }
   if (Array.isArray(obj.fundAlerts) && obj.fundAlerts.length > WL_MAX_ALERTS) {
-    errors.push(`Fundamental alerts has ${obj.fundAlerts.length} entries; only the first ${WL_MAX_ALERTS} were considered.`);
+    pushError(`Fundamental alerts has ${obj.fundAlerts.length} entries; only the first ${WL_MAX_ALERTS} were considered.`);
   }
   const rawListsIn = Array.isArray(obj.watchlists) ? obj.watchlists
     : (obj.watchlists && Array.isArray(obj.watchlists.lists) ? obj.watchlists.lists : null);
   if (rawListsIn && rawListsIn.length > WL_MAX_LISTS) {
-    errors.push(`Watchlists has ${rawListsIn.length} lists; only the first ${WL_MAX_LISTS} were considered.`);
+    pushError(`Watchlists has ${rawListsIn.length} lists; only the first ${WL_MAX_LISTS} were considered.`);
   }
   // Watchlists: accept the stored state shape or a bare list array.
   let rawState = obj.watchlists;
@@ -494,19 +506,19 @@ function validateWatchlistImport(obj, knownSet) {
   if (rawState && Array.isArray(rawState.lists) && known) {
     rawState = {
       activeId: rawState.activeId,
-      lists: rawState.lists.map(list => {
+      lists: rawState.lists.slice(0, WL_MAX_LISTS).map(list => {
         if (!list || typeof list !== 'object') return list;
         const kept = [];
-        for (const value of Array.isArray(list.tickers) ? list.tickers : []) {
+        for (const value of (Array.isArray(list.tickers) ? list.tickers : []).slice(0, WL_MAX_TICKERS_PER_LIST)) {
           const ticker = wlCleanTicker(typeof value === 'string' ? value : '');
           if (ticker && known.has(ticker)) kept.push(ticker);
-          else errors.push(`${ticker || String(value)} in list "${list.name || list.id || '?'}" is not in the company universe and was skipped.`);
+          else pushError(`${(ticker || String(value)).slice(0, 32)} in list "${String(list.name || list.id || '?').slice(0, 60)}" is not in the company universe and was skipped.`);
         }
         return { ...list, tickers: kept };
       }),
     };
   } else if (rawState != null && !(rawState && Array.isArray(rawState.lists))) {
-    errors.push('The export has no usable watchlists; starting from the Starred list only.');
+    pushError('The export has no usable watchlists; starting from the Starred list only.');
     rawState = null;
   }
   const importedStarred = rawState && Array.isArray(rawState.lists)
@@ -517,25 +529,22 @@ function validateWatchlistImport(obj, knownSet) {
   const seenHoldings = new Set();
   (Array.isArray(obj.portfolio) ? obj.portfolio.slice(0, WL_MAX_HOLDINGS) : []).forEach((entry, index) => {
     const label = `Portfolio entry ${index + 1}`;
-    if (!entry || typeof entry !== 'object') { errors.push(`${label} is malformed and was skipped.`); return; }
+    if (!entry || typeof entry !== 'object') { pushError(`${label} is malformed and was skipped.`); return; }
     const ticker = wlCleanTicker(typeof entry.ticker === 'string' ? entry.ticker : '');
     if (!ticker || (known && !known.has(ticker))) {
-      errors.push(`${label} (${ticker || 'no ticker'}) is not in the company universe and was skipped.`);
+      pushError(`${label} (${ticker || 'no ticker'}) is not in the company universe and was skipped.`);
       return;
     }
     const shares = Number(entry.shares);
     const cost = Number(entry.cost);
-    if (!Number.isFinite(shares) || shares <= 0) { errors.push(`${label} (${ticker}): shares must be above zero; skipped.`); return; }
-    if (!Number.isFinite(cost) || cost < 0) { errors.push(`${label} (${ticker}): cost per share must be zero or more; skipped.`); return; }
-    const holding = { ticker, shares, cost };
+    if (!wlValidHoldingNumbers(shares, cost)) { pushError(`${label} (${ticker}): shares must be above zero and cost per share zero or more, with a finite total cost; skipped.`); return; }    const holding = { ticker, shares, cost };
     if (entry.date != null && entry.date !== '') {
-      if (typeof entry.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) holding.date = entry.date;
-      else errors.push(`${label} (${ticker}): purchase date "${entry.date}" is not YYYY-MM-DD and was dropped.`);
-    }
+      if (wlValidDateString(entry.date)) holding.date = entry.date;
+      else pushError(`${label} (${ticker}): purchase date is not a real YYYY-MM-DD date and was dropped.`);    }
     if (seenHoldings.has(ticker)) {
       const at = portfolio.findIndex(h => h.ticker === ticker);
       portfolio[at] = holding; // last entry wins, like the add form
-      errors.push(`${label} (${ticker}) replaces an earlier entry for the same ticker.`);
+      pushError(`${label} (${ticker}) replaces an earlier entry for the same ticker.`);
     } else {
       seenHoldings.add(ticker);
       portfolio.push(holding);
@@ -545,15 +554,15 @@ function validateWatchlistImport(obj, knownSet) {
   const fundAlerts = [];
   (Array.isArray(obj.fundAlerts) ? obj.fundAlerts.slice(0, WL_MAX_ALERTS) : []).forEach((entry, index) => {
     const label = `Fundamental alert ${index + 1}`;
-    if (!entry || typeof entry !== 'object') { errors.push(`${label} is malformed and was skipped.`); return; }
+    if (!entry || typeof entry !== 'object') { pushError(`${label} is malformed and was skipped.`); return; }
     const ticker = wlCleanTicker(typeof entry.ticker === 'string' ? entry.ticker : '');
     if (!ticker || (known && !known.has(ticker))) {
-      errors.push(`${label} (${ticker || 'no ticker'}) is not in the company universe and was skipped.`);
+      pushError(`${label} (${ticker || 'no ticker'}) is not in the company universe and was skipped.`);
       return;
     }
-    if (!wlMetricByKey(entry.metric)) { errors.push(`${label} (${ticker}): unknown metric "${entry.metric}"; skipped.`); return; }
-    if (entry.side !== 'above' && entry.side !== 'below') { errors.push(`${label} (${ticker}): condition must be above or below; skipped.`); return; }
-    if (!Number.isFinite(Number(entry.value))) { errors.push(`${label} (${ticker}): threshold is not a number; skipped.`); return; }
+    if (!wlMetricByKey(entry.metric)) { pushError(`${label} (${ticker}): unknown metric "${String(entry.metric).slice(0, 32)}"; skipped.`); return; }
+    if (entry.side !== 'above' && entry.side !== 'below') { pushError(`${label} (${ticker}): condition must be above or below; skipped.`); return; }
+    if (!Number.isFinite(Number(entry.value))) { pushError(`${label} (${ticker}): threshold is not a number; skipped.`); return; }
     fundAlerts.push({
       // Phase 11: imported ids are regenerated, never trusted -- an
       // id from a file must not reach innerHTML.
@@ -564,6 +573,7 @@ function validateWatchlistImport(obj, knownSet) {
       ...(Number.isFinite(entry.triggeredAt) ? { triggeredAt: entry.triggeredAt } : {}),
     });
   });
+  if (errorsDropped) errors.push(`And ${errorsDropped} more skipped items (error list truncated).`);
   return { state, portfolio, fundAlerts, errors };
 }
 
@@ -577,6 +587,28 @@ function validateWatchlistImport(obj, knownSet) {
 // regenerated. Counts are capped so a bloated store cannot wedge the
 // UI or fan out unbounded fetches.
 const WL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// A purchase date must be a real calendar date, not just YYYY-MM-DD
+// shaped (2024-02-31 passed the old regex). Future dates are allowed:
+// the field is a user record, and clock/timezone edges are not ours
+// to police.
+function wlValidDateString(value) {
+  if (typeof value !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+// shares x cost must stay a finite, exactly-representable money
+// figure; 1e308 shares at 1e308 cost otherwise poisons every total
+// with Infinity. The cap is far above any real retail holding.
+const WL_MAX_BASIS = Number.MAX_SAFE_INTEGER;
+function wlValidHoldingNumbers(shares, cost) {
+  return Number.isFinite(shares) && shares > 0
+    && Number.isFinite(cost) && cost >= 0
+    && Number.isFinite(shares * cost) && shares * cost <= WL_MAX_BASIS;
+}
 const WL_IMPORT_MAX_BYTES = 2000000; // 2 MB import file cap (app.js)
 const WL_MAX_LISTS = 100;
 const WL_MAX_TICKERS_PER_LIST = 5530;
@@ -649,9 +681,8 @@ function normalizePortfolio(raw) {
     const ticker = wlCleanTicker(entry.ticker);
     const shares = wlFinite(entry.shares);
     const cost = wlFinite(entry.cost);
-    if (!ticker || shares == null || shares <= 0 || cost == null || cost < 0) continue;
-    const holding = { ticker, shares, cost };
-    if (typeof entry.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+    if (!ticker || shares == null || cost == null || !wlValidHoldingNumbers(shares, cost)) continue;    const holding = { ticker, shares, cost };
+    if (wlValidDateString(entry.date)) {
       holding.date = entry.date;
     }
     if (at.has(ticker)) out[at.get(ticker)] = holding; // last wins, like the add form

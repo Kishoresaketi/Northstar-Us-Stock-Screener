@@ -35,13 +35,28 @@ def parse_scan_symbols(raw):
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        raw = query.get("symbols", [""])[0]
+        symbols = parse_scan_symbols(raw) if len(raw) <= validate.MAX_QUERY_CHARS else []
+        # Cost-weighted like quotes/fundamentals: one symbol is one
+        # upstream Yahoo fetch, so a 25-symbol batch must not cost the
+        # same budget as a single-symbol scan.
         if validate.rate_limited(_rate_buckets, self, RATE_LIMIT_MAX,
-                                 RATE_LIMIT_WINDOW):
+                                 RATE_LIMIT_WINDOW,
+                                 cost=validate.batch_cost(len(symbols), 5)):
             self._send(429, {"error": "Too many requests, try again shortly"},
                        extra_headers={"Retry-After": "60"})
             return
-        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        symbols = parse_scan_symbols(query.get("symbols", [""])[0])
+        if len(raw) > validate.MAX_QUERY_CHARS:
+            self._send(400, {"error": "Symbol list too long"})
+            return
+        # parse_scan_symbols truncates at MAX_SYMBOLS for its other
+        # callers; the API rejects an over-long list instead of
+        # silently scanning a subset the caller did not ask about.
+        requested = {part.strip().upper() for part in raw.split(",") if part.strip()}
+        if len(requested) > validate.MAX_SYMBOLS:
+            self._send(400, {"error": "At most 25 symbols per request"})
+            return
         if not symbols:
             self._send(400, {"error": "Give symbols, e.g. ?symbols=BSE.NS,AAOI"})
             return

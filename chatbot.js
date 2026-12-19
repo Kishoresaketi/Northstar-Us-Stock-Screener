@@ -197,11 +197,21 @@
   var russellData = null;
   function setRussellData(d) {
     russellData = d ? { asOf: d.asOf, source: d.source,
-      sets: Object.fromEntries(Object.entries(d.indices).map(function (e) { return [e[0], new Set(e[1])]; })) } : null;
+      sets: Object.fromEntries(Object.entries(d.indices).map(function (e) { return [e[0], new Set(Array.isArray(e[1]) ? e[1] : [])]; })) } : null;
+  }
+  function fetchJSONTimeout(url, ms) {
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, ms || 15000) : null;
+    var done = function () { if (timer) clearTimeout(timer); };
+    return fetch(url, controller ? { signal: controller.signal } : undefined)
+      .then(function (r) { done(); if (!r.ok) throw new Error(r.status); return r.json(); },
+        function (e) { done(); throw e; });
   }
   if (typeof fetch !== 'undefined' && typeof document !== 'undefined') {
-    fetch('data/russell.json').then(function (r) { return r.ok ? r.json() : null; })
-      .then(setRussellData).catch(function () {});
+    fetchJSONTimeout('data/russell.json')
+      .then(function (d) {
+        if (d && d.indices && typeof d.indices === 'object') setRussellData(d);
+      }).catch(function () {});
   }
   function russellModel(data, q) {
     var sym = data.symbol;
@@ -578,10 +588,20 @@
       }
       syncCtx(); renderCtx(); setInterval(syncCtx, 1500);
       add('Hi, I am the Northstar nerd. I search the data this app already fetched and cite every number. Ask me why a number moved, compare tickers, or try a follow-up like "what about debt?"', 'bot');
-      function fetchJSON(url) {
-        return fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
-      }
+      function fetchJSON(url) { return fetchJSONTimeout(url); }
+      var tickerInFlight = {};
       function loadTicker(sym) {
+        // De-duplicate identical in-flight loads (double submit, or a
+        // compare naming the same ticker twice); a hung fetch now
+        // times out instead of leaving "Searching…" up forever.
+        if (tickerInFlight[sym]) return tickerInFlight[sym];
+        var promise = loadTickerOnce(sym);
+        tickerInFlight[sym] = promise;
+        promise.then(function () { delete tickerInFlight[sym]; },
+          function () { delete tickerInFlight[sym]; });
+        return promise;
+      }
+      function loadTickerOnce(sym) {
         var fin = fetchJSON('/api/financials?symbol=' + encodeURIComponent(sym))
           .catch(function () { return fetchJSON('data/financials/' + encodeURIComponent(sym) + '.json'); });
         var fund = fetchJSON('/api/fundamentals?symbols=' + encodeURIComponent(sym))
@@ -612,14 +632,19 @@
       }
       form.addEventListener('submit', function (e) {
         e.preventDefault();
-        var q = input.value.trim(); if (!q) return;
+        var q = input.value.trim().slice(0, 500); if (!q) return;
         input.value = ''; add(q, 'user');
         var syms = tickersFrom(q, state.ticker || ctx.ticker);
         if (!syms.length) { add('Name a ticker, for example AAOI, so I can search its fetched data.', 'bot'); return; }
         var wait = add('Searching fetched data for ' + syms.join(', ') + '...', 'bot');
         Promise.all(syms.map(loadTicker)).then(function (datas) {
-          wait.remove();
-          addHTML(datas.length > 1 ? answerCompareHTML(datas, q, state) : answerHTML(datas[0], q, state));
+          try {
+            var html = datas.length > 1 ? answerCompareHTML(datas, q, state) : answerHTML(datas[0], q, state);
+            wait.remove();
+            addHTML(html);
+          } catch (e) {
+            wait.textContent = 'I could not build an answer from the fetched data for ' + syms.join(', ') + '. Try a narrower question.';
+          }
         }).catch(function () { wait.textContent = 'No fetched financials found for ' + syms.join(', ') + '. Check the ticker spelling.'; });
       });
     });

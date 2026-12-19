@@ -8,8 +8,8 @@ profile view with price history.
 
 The app runs in two places:
 
-- **GitHub Pages (static):** https://kishoresaketi.github.io/Northstar-Us-Stock-Screener/ . The full 5,530-ticker dataset is built into the site, so the screener, profiles and 13F shareholding all work from stored data.
-- **Vercel (live API):** https://northstarusstockscreener.vercel.app/ . The same app with a live API, so search finds any US ticker, not just the 5,530. Shareholding and a few other built datasets still only cover the 517 index members there.
+- **GitHub Pages (static):** https://kishoresaketi.github.io/Northstar-Us-Stock-Screener/ . The full 5,515-ticker dataset is built into the site, so the screener, profiles and 13F shareholding all work from stored data.
+- **Vercel (live API):** https://northstarusstockscreener.vercel.app/ . The same app with a live API, so search finds any US ticker, not just the 5,515. Shareholding and a few other built datasets still only cover the 517 index members there.
 
 ## What the app does now
 
@@ -18,10 +18,18 @@ The app runs in two places:
   feature cards. No accounts, no login.
 - **Screener:** market cap, P/E, ROE, ROCE, debt/equity, revenue growth,
   dividend yield and a five-factor **score** (quality, growth, valuation,
-  momentum, risk — sector-relative percentile ranks, configurable weights,
-  methodology in `docs/scoring-methodology.md`). Filters for each, plus a
-  **data coverage** group that says plainly which figures are available and
-  which are not (forward P/E, PEG, EV/EBITDA — no estimates or EV data).
+  momentum, risk — percentile ranks within sector for the 517 tagged
+  index members when 5+ sector peers have the input, against the whole
+  listed universe otherwise, with the basis, factor weights, inputs
+  used/missing and confidence on every score; configurable weights,
+  methodology in `docs/scoring-methodology.md`). Default columns:
+  Company (pinned), Price, Market cap, P/E, Revenue growth, ROE, ROCE,
+  Debt / equity, FCF yield, Score, Sector (N/A where untagged); all
+  other columns stay in Configure columns, advanced filters and custom
+  formulas unchanged, and missing values show N/A, never 0. Filters for
+  each, plus a **data coverage** group that says plainly which figures
+  are available and which are not (forward P/E — no analyst estimates;
+  PEG and EV/EBITDA are trailing-figure columns).
   A **market breadth strip** shows advancing / declining / unchanged counts
   from the daily snapshot. Rows hidden only because a needed value is
   missing are counted and reported, never silently dropped.
@@ -44,7 +52,7 @@ The app runs in two places:
 
 ## Universe
 
-The screener covers **all listed US common stocks — 5,530 unique tickers**
+The screener covers **all listed US common stocks — 5,515 unique tickers**
 (snapshot in `scripts/universe/all_listed.json`, fetched by
 `scripts/universe/fetch_universe.py` from the NASDAQ Trader symbol
 directory). Every one of them gets the full profile: price
@@ -88,11 +96,11 @@ from the company's own 10-K and 10-Q filings:
   ticker still returns 404. This keeps the profile loading (ROE,
   debt/equity, EPS) even when the live source is having a bad minute.
 - **Filters & sort:** the Market cap, ROE, and revenue-growth dropdowns
-  filter the full 5,530-row universe, and the Sort control (or clicking a
+  filter the full 5,515-row universe, and the Sort control (or clicking a
   column header) sorts by market cap, P/E, ROE, revenue growth, price, or
   1D change, ascending or descending, on numeric values. Filtering and
   sorting read `data/fundamentals-summary.json` (one compact file with the
-  numeric cap, P/E, ROE, growth, price, and daily change for all 5,530
+  numeric cap, P/E, ROE, growth, price, and daily change for all 5,515
   tickers, rebuilt with the static data), because the table only fetches
   live fundamentals for its visible page. A row missing the value a filter
   needs is excluded, never guessed; missing values always sort last.
@@ -109,7 +117,7 @@ from the company's own 10-K and 10-Q filings:
   says so when nothing stands out either way.
 - **Search** (`GET /api/search?q=...`) matches ticker or company name across
   the universe first, then any SEC-listed ticker. On the Pages site the
-  search index covers the 5,530 built tickers; the live deployment searches
+  search index covers the 5,515 built tickers; the live deployment searches
   any US ticker on demand.
 - The shareholding pattern comes from SEC Form 13F filings
   (`data/top-holders.json`, Q2 2026): institutional and insider ownership
@@ -181,7 +189,7 @@ The site is static plus five Python serverless functions in `api/`:
 
 GitHub Pages cannot run the Python backend, so the Pages site reads pre-built
 data files instead. `scripts/build_static_data.py` fetches the same live data
-the `/api/*` endpoints use and writes it to `data/*.json` for all 5,530
+the `/api/*` endpoints use and writes it to `data/*.json` for all 5,515
 universe tickers plus the four market indices (~55,000 files). A GitHub Action
 (`.github/workflows/refresh-data.yml`) keeps them fresh:
 
@@ -205,7 +213,7 @@ repository → Actions → New workflow → paste
    reads `data/*.json` instead of `/api/*`; nothing else changes.
 
 Trade-off versus Vercel: on Pages the data is as fresh as the last rebuild
-(quotes hourly, everything else daily), and search covers the 5,530 built
+(quotes hourly, everything else daily), and search covers the 5,515 built
 tickers rather than any ticker. The live deployment has no such limits.
 
 ## Endpoints (local and deployed)

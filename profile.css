@@ -146,3 +146,17 @@
 .research-source{margin:10px 0 0;color:var(--muted);font-size:11px;line-height:1.6}
 .research-empty{margin:0;padding:14px 17px;color:var(--muted);font-size:12px}
 @media(max-width:800px){.research-item summary{flex-direction:column;gap:3px}}
+
+/* Audit C: five profile group tabs above the subsection nav. */
+.profile-group-nav{display:flex;gap:4px;flex-wrap:wrap;max-width:1364px;margin:0 auto;padding:10px 0 0}
+.profile-group-nav button{border:1px solid var(--line);background:var(--surface);color:var(--muted-2);font:700 12px Inter;padding:8px 16px;border-radius:999px;cursor:pointer}
+.profile-group-nav button:hover{color:var(--ink)}
+.profile-group-nav button.active{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.profile-group-nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.company-nav a[hidden],.profile-section[hidden]{display:none!important}
+.dcf-terminal-warning:empty{display:none}
+.dcf-warning-high{color:var(--warn-ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:3px;padding:8px 10px;font-weight:600}
+#valSensitivity{margin-top:14px}
+#valSensitivity h4{font-size:12px;margin:0 0 10px}
+.val-inputs label small{display:block;margin-top:4px;max-width:220px}
+@media(max-width:800px){.profile-group-nav{padding:10px 12px 0}.profile-group-nav button{padding:7px 12px}}

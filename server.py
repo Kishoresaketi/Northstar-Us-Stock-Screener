@@ -10,9 +10,13 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+from api.chat import (MAX_ANSWER_CHARS, MAX_BODY_BYTES, MAX_QUESTION_CHARS,
+                      rephrase)
 from api.financials import get_financials
 from api.fundamentals import get_fundamentals
 from api.search import search_companies
+from api.volume_scan import parse_scan_symbols
+from lib.volume_scan import scan_symbol
 import lib.validate as validate  # L2: shared ticker/query validator (NS-02)
 
 CACHE_SECONDS = 15
@@ -77,7 +81,8 @@ def get_chart(symbol, period):
 # directory listings) is a 404, so the local preview never serves the
 # repo's non-runtime surface.
 _STATIC_RE = re.compile(
-    r"^/(?:index\.html|[A-Za-z0-9_-]+\.(?:js|css)"
+    r"^/(?:(?:index|privacy|terms|404)\.html|favicon\.svg"
+    r"|[A-Za-z0-9_-]+\.(?:js|css)"
     r"|vendor/[A-Za-z0-9_.-]+\.js"
     r"|data/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.json)$")
 
@@ -113,7 +118,12 @@ class Server(SimpleHTTPRequestHandler):
         if message and code == 404 and message.startswith("No SEC filings"):
             text = "No SEC filings for that ticker"
         body = json.dumps({"error": text}).encode()
+        if self.command == "POST":
+            # Unread POST body must not be parsed as the next request.
+            self.close_connection = True
         self.send_response(code)
+        if self.command == "POST":
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         if code == 429:
@@ -166,6 +176,61 @@ class Server(SimpleHTTPRequestHandler):
             return
         return super().do_HEAD()
 
+    def do_POST(self):
+        # Local parity with api/chat.py, same guards: loopback Host,
+        # rate limit, JSON only, same-origin, capped body/fields.
+        host = (self.headers.get("Host") or "").strip().lower()
+        hostname = host[1:].split("]")[0] if host.startswith("[") \
+            else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if hostname not in ("localhost", "127.0.0.1", "::1"):
+            self.send_error(403)
+            return
+        if urllib.parse.urlparse(self.path).path != "/api/chat":
+            self.send_error(404)
+            return
+        if validate.rate_limited(_rate_buckets, self, RATE_LIMIT_MAX,
+                                 RATE_LIMIT_WINDOW, cost=10):
+            self.send_error(429)
+            return
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            self.send_error(400, "Content-Type must be application/json")
+            return
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlparse(origin).netloc.lower() != host:
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if length < 0 or length > MAX_BODY_BYTES:
+            self.send_error(400, "Request body too large")
+            return
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except Exception:
+            self.send_error(400, "Request body must be valid JSON")
+            return
+        if not isinstance(payload, dict):
+            self.send_error(400, "Request body must be a JSON object")
+            return
+        question = payload.get("question", "")
+        answer = payload.get("answer", "")
+        if not isinstance(question, str) or not isinstance(answer, str) \
+                or len(question) > MAX_QUESTION_CHARS \
+                or len(answer) > MAX_ANSWER_CHARS:
+            self.send_error(400, "question and answer must be bounded strings")
+            return
+        body = json.dumps(rephrase(question, answer)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         # DNS-rebinding guard: this server binds loopback only, and a
         # request whose Host is not loopback did not come from the
@@ -186,6 +251,8 @@ class Server(SimpleHTTPRequestHandler):
                 cost = validate.batch_cost(count, 5)
             elif parsed.path == "/api/fundamentals":
                 cost = validate.batch_cost(count, 2)
+            elif parsed.path == "/api/volume_scan":
+                cost = validate.batch_cost(count, 5)
             elif parsed.path == "/api/financials":
                 cost = 2
             else:
@@ -277,6 +344,47 @@ class Server(SimpleHTTPRequestHandler):
             except Exception:
                 self.send_error(503, "Chart service temporarily unavailable")
                 return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if parsed.path == "/api/volume_scan":
+            # Local parity with api/volume_scan.py: without this the
+            # Extra Add-on live scan always failed on the local preview.
+            query = urllib.parse.parse_qs(parsed.query)
+            raw = query.get("symbols", [""])[0]
+            if len(raw) > validate.MAX_QUERY_CHARS:
+                self.send_error(400, "Symbol list too long")
+                return
+            requested = {part.strip().upper()
+                         for part in raw.split(",") if part.strip()}
+            if len(requested) > validate.MAX_SYMBOLS:
+                self.send_error(400, "At most 25 symbols per request")
+                return
+            symbols = parse_scan_symbols(raw)
+            if not symbols:
+                self.send_error(400, "Give symbols, e.g. ?symbols=BSE.NS,AAOI")
+                return
+            with_series = query.get("series", ["0"])[0] == "1" and len(symbols) <= 5
+            results, failed = [], []
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                futures = {pool.submit(scan_symbol, sym, "1y", None,
+                                       with_series): sym for sym in symbols}
+                for future in as_completed(futures):
+                    try:
+                        results.append(future.result())
+                    except Exception:
+                        failed.append(futures[future])
+            if not results:
+                self.send_error(503, "Scan service temporarily unavailable")
+                return
+            results.sort(key=lambda r: symbols.index(r["symbol"]))
+            body = json.dumps({"results": results, "failed": sorted(failed),
+                               "source": "Yahoo Finance delayed daily bars"}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")

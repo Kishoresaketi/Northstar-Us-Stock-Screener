@@ -2,8 +2,11 @@
 const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('v2-screener.css','utf8'),
 js=fs.readFileSync('v2-screener.js','utf8'),app=fs.readFileSync('app.js','utf8');
-assert(html.includes('v2-screener.css?v=2')&&html.includes('v2-screener.js?v=3'),'screener assets wired');
-assert(html.includes('chatbot.js?v=10')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
+assert(html.includes('v2-screener.css?v=3')&&html.includes('v2-screener.js?v=4'),'screener assets wired');
+assert(html.includes('chatbot.js?v=11')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
+
+assert(html.includes('v2-screener.css?v=3')&&html.includes('v2-screener.js?v=4'),'screener assets wired');
+assert(html.includes('chatbot.js?v=11')&&html.includes('styles.css?v=16'),'chatbot structured/bar fix preserved');
 // every css rule except .v2-only hiding is v2-scoped
 const unscoped=css.split('}').filter(b=>b.includes('{')&&!b.includes('data-look="v2"')&&!b.includes('.v2-only')&&!b.includes(':not([data-look="v2"])')&&!b.trim().startsWith('/*')&&!b.includes('@media'));
 assert.strictEqual(unscoped.length,0,'unscoped screener css: '+unscoped.join('|'));
@@ -12,7 +15,7 @@ for(const s of ['Fundamentals','Valuation','Profitability','Financial health','G
   assert(js.includes(s)||html.includes(s),'category '+s);
 for(const s of ['v2ActiveBar','Clear all','Apply filters','Reset All','All columns','Restore V2 defaults','Search columns','aria-live','aria-sort','prefers-reduced-motion','focus-visible'])
   assert((js+css).includes(s),'feature '+s);
-for(const c of ['price','change','cap','pe','growth','roe','grossMargin','debt','score'])
+for(const c of ['price','cap','pe','growth','roe','roce','debt','fcfYield','score','sector'])
   assert(js.includes("'"+c+"'"),'default col '+c);
 // existing functionality anchors untouched
 for(const id of ['saveScreenBtn','createAlertBtn','resetFilters','advancedFilters','formulaList','exportCsvBtn','exportXlsxBtn','configureColumnsBtn','sortSelect','companySearch','presetScreen'])
@@ -41,3 +44,18 @@ assert(fixes.includes('.popover{z-index:1300}'),'dialog above nerd');
 assert(fixes.includes('thead th{position:sticky'),'sticky header shared');
 assert(v2css.includes('.profile-head{')&&v2css.includes('profile-identity h1'),'profile header contrast');
 console.log('live-fix assertions PASS');
+
+// audit B: default columns, sticky company, N/A, tooltips, preserved builders
+assert(js.includes("DEFAULT_COLS=['price','cap','pe','growth','roe','roce','debt','fcfYield','score','sector']"),'audit B default cols');
+assert(css.includes('[data-col="sector"]')&&css.includes('[data-col="fcfYield"]')&&css.includes('[data-col="roce"]'),'css whitelist has audit B cols');
+assert(!css.includes(':not([data-col="grossMargin"])'),'gross margin no longer default');
+const fixesCss=fs.readFileSync('fixes.css','utf8'),readCss=fs.readFileSync('readability.css','utf8');
+assert(fixesCss.includes('#screenerMain th:nth-child(2),#screenerMain td:nth-child(2){position:sticky'),'sticky company both looks');
+assert(readCss.includes('tbody tr:nth-child(even) td:nth-child(2)'),'sticky company row backgrounds');
+assert(app.includes('NA_CELL')&&app.includes('score-cell')&&app.includes('conf.'),'N/A and score confidence display');
+assert(html.includes('data-col="sector"')&&html.includes('Sector N/A'),'sector column + N/A honesty');
+for(const c of ['price','cap','pe','growth','roe','roce','debt','fcfYield','score','sector'])
+  assert(new RegExp('data-col="'+c+'"[^>]*title="').test(html),'header tooltip '+c);
+assert(html.includes('id="advancedFilters"')&&html.includes('id="formulaList"')&&app.includes('evalFilterGroup')&&app.includes('parseCustomFormula'),'advanced filters + formulas preserved');
+assert(js.includes('Quality 25')&&js.includes('Risk 15')&&!js.includes('Financial Health'),'score factor chips match real factors');
+console.log('audit B screener assertions PASS');

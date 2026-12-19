@@ -23,7 +23,7 @@ check('AAPL in 1000 and 3000', r1000.has('AAPL') && r3000.has('AAPL') && !r2000.
 check('tickers clean', [...r3000].every(t => /^[A-Z][A-Z0-9-]{0,9}$/.test(t)));
 
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-check('app loads russell.json', app.includes("fetch('data/russell.json'"));
+check('app loads russell.json', app.includes("fetchWithTimeout('data/russell.json'"));
 check('filter applied', app.includes('russellData.sets[filters.russell].has(stock.ticker)'));
 check('pill', app.includes("pills.push(['russell'"));
 check('reset table', app.includes("russell: ['#russellIndex', 'all']"));
@@ -36,7 +36,9 @@ check('home cards', html.includes('id="homeRussell"'));
 check('profile badge', html.includes('id="profileRussellBadge"'));
 check('source note', html.includes('data-russell-source'));
 check('script tag', html.includes('russell.js?v=1'));
-check('cache busts', html.includes('app.js?v=30') && html.includes('chatbot.js?v=10') && html.includes('readability.css?v=8'));
+check('cache busts', html.includes('app.js?v=33') && html.includes('chatbot.js?v=11') && html.includes('readability.css?v=11'));
+
+check('cache busts', html.includes('app.js?v=33') && html.includes('chatbot.js?v=11') && html.includes('readability.css?v=11'));
 
 const wf = fs.readFileSync(path.join(root, '.github/workflows/refresh-data.yml'), 'utf8');
 check('workflow refresh', wf.includes('fetch_russell.py --if-stale') && wf.includes('continue-on-error: true'));

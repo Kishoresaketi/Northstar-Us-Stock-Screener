@@ -263,8 +263,10 @@ check(growthConsistencyCard(aapl.annual) != null, true, 'AAPL gets a growth-cons
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 checkContains(indexHtml, 'id="companyDescription"', 'index.html has the company description block');
 checkContains(indexHtml, 'id="companyDescriptionText"', 'index.html has the description text element');
-checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=36', 'app.js lazy-loads profile.js?v=36 (Phase 12)');
-checkContains(indexHtml, 'profile.css?v=15', 'index.html loads profile.css?v=15');
+checkContains(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'), 'profile.js?v=38', 'app.js lazy-loads profile.js?v=38 (Phase 12)');
+checkContains(indexHtml, 'profile.css?v=16', 'index.html loads profile.css?v=16');
+
+checkContains(indexHtml, 'profile.css?v=16', 'index.html loads profile.css?v=16');
 checkContains(src, 'company-descriptions.json', 'profile.js loads the descriptions data');
 checkContains(src, 'CC BY-SA', 'profile.js attributes the Wikipedia text');
 

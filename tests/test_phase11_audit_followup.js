@@ -109,12 +109,25 @@ eval(extract(appSrc, 'summaryVintageLabel'));
 check(summaryVintageLabel(), 'Summary data built Dec 6, 2026', 'build stamp preferred');
 summaryDataDate = '';
 checkHas(summaryVintageLabel(), 'file date, not a filing date', 'file-date fallback labelled');
-checkHas(appSrc, "profile.js?v=36", 'profile cache bust v36');
+checkHas(appSrc, "profile.js?v=38", 'profile cache bust v36');
+
+checkHas(appSrc, "profile.js?v=38", 'profile cache bust v37');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-checkHas(html, 'app.js?v=25', 'app cache bust v22');
-checkHas(html, 'api-client.js?v=4', 'api-client bust unchanged');
-checkHas(appSrc, "dcf.js?v=2", 'dcf bust unchanged');
-checkHas(appSrc, "peer-compare.js?v=2", 'peer-compare bust unchanged');
-checkHas(html, 'watchlist.js?v=2', 'watchlist bust unchanged');
+checkHas(html, 'app.js?v=33', 'app cache bust v22');
+checkHas(html, 'api-client.js?v=5', 'api-client bust unchanged');
+checkHas(appSrc, "dcf.js?v=3", 'dcf bust unchanged');
+checkHas(appSrc, "peer-compare.js?v=3", 'peer-compare bust unchanged');
+checkHas(html, 'watchlist.js?v=4', 'watchlist bust unchanged');
+
+checkHas(html, 'api-client.js?v=5', 'api-client bust unchanged');
+checkHas(html, 'watchlist.js?v=4', 'watchlist bust unchanged');
+checkHas(html, 'app.js?v=33', 'app cache bust v32');
+checkHas(html, 'api-client.js?v=5', 'api-client bust v3');
+checkHas(appSrc, "dcf.js?v=3", 'dcf bust v3');
+checkHas(appSrc, "peer-compare.js?v=3", 'peer-compare bust v3');
+checkHas(html, 'watchlist.js?v=4', 'watchlist bust v3');
+
+checkHas(appSrc, "peer-compare.js?v=3", 'peer-compare bust unchanged');
+checkHas(html, 'watchlist.js?v=4', 'watchlist bust unchanged');
 
 console.log(`test_phase11_audit_followup: ${checks} checks passed`);

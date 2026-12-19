@@ -5,7 +5,7 @@
 // hidden .v2-only mounts.
 (function(){
   'use strict';
-  var DEFAULT_COLS=['price','change','cap','pe','growth','roe','grossMargin','debt','score'];
+  var DEFAULT_COLS=['price','cap','pe','growth','roe','roce','debt','fcfYield','score','sector'];
   var CATS={
     'Predefined screens':['◈','Tested filter combinations',0],
     'Fundamentals':['▦','Size, earnings and returns',1],
@@ -21,7 +21,7 @@
     'Custom formulas':['ƒx','Your own computed columns',11],
     'Data coverage':['▤','What the data covers',12]
   };
-  var COL_GROUPS=[['Core',['price','change','cap']],['Valuation',['pe','ev','ps','pfcf','fcfYield','peg','evEbitda']],['Profitability & growth',['roe','growth','roce','roa','grossMargin','opMargin','netMargin','revCagr3y','revCagr5y','epsCagr3y','epsCagr5y','fcfGrowth','roic']],['Health & cash flow',['debt','quickRatio','currentRatio','interestCoverage','fcfTtm','netDebt','fcfMargin','cashConversion','netDebtEbitda','sharesCagr3y','sbcPct']],['Northstar Score',['score']]];
+  var COL_GROUPS=[['Core',['price','cap','sector','change','capBucket']],['Valuation',['pe','ev','ps','pfcf','fcfYield','peg','evEbitda']],['Profitability & growth',['roe','growth','roce','roa','grossMargin','opMargin','netMargin','revCagr3y','revCagr5y','epsCagr3y','epsCagr5y','fcfGrowth','roic']],['Health & cash flow',['debt','quickRatio','currentRatio','interestCoverage','fcfTtm','netDebt','fcfMargin','cashConversion','netDebtEbitda','sharesCagr3y','sbcPct']],['Northstar Score',['score']]];
   function isV2(){return document.documentElement.dataset.look==='v2';}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function groupName(g){var t=g.querySelector('.filter-toggle');if(!t)return'';
@@ -124,9 +124,9 @@
       if(chev)toggle.appendChild(chev);
       if(name==='Score'){
         var factors=document.createElement('div');factors.className='v2-score-factors';
-        factors.innerHTML=['Growth','Profitability','Financial Health','Valuation','Momentum'].map(function(f){
-          return '<span tabindex="0" title="'+f+': sector-relative factor in the existing five-factor score. Missing data is left out and the score rescaled, never counted as zero.">'+f+'</span>';}).join('')+
-          '<span tabindex="0" title="Unavailable scores show as a dash, which is different from a real score of zero.">N/A ≠ 0</span>';
+        factors.innerHTML=[['Quality 25','ROE and ROCE (TTM)'],['Growth 20','revenue growth, TTM vs prior TTM'],['Valuation 25','P/E (TTM) and price/book, lower ranks higher'],['Momentum 15','price change today in the summary snapshot'],['Risk 15','debt/equity, lower ranks higher']].map(function(f){
+          return '<span tabindex="0" title="'+f[0]+': '+f[1]+'. Percentile rank within sector when a sector tag exists (517 index members) with 5+ peers per input, otherwise against the whole listed universe. Missing data is left out and the score rescaled, never counted as zero. Ranking aid, not a buy recommendation.">'+f[0]+'</span>';}).join('')+
+          '<span tabindex="0" title="Unavailable scores show N/A, which is missing data and different from a real score of zero. Confidence and input count show under each score.">N/A ≠ 0</span>';
         content.appendChild(factors);
       }
       if(isV2()&&(name==='Fundamentals'||name==='Valuation')&&toggle.getAttribute('aria-expanded')!=='true')toggle.click();

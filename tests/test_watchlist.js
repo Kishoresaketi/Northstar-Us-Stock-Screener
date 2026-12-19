@@ -12,13 +12,13 @@ const api = (() => eval(src + `
     wlAddTicker, wlRemoveTicker, wlSetColumns, wlSetNote, wlSetActive,
     evaluateFundamentalAlerts, metricChangesFromAnnual, seriesReturn,
     equalWeightPerformance, portfolioPerformance, portfolioAllocations,
-    validateWatchlistImport })`))();
+    validateWatchlistImport, wlValidDateString, wlValidHoldingNumbers, normalizePortfolio })`))();
 const { WL_METRICS, WL_STARRED_ID, wlMetricByKey, wlDefaultColumns, wlDisplayValue,
   wlMetricUnit, normalizeWatchlists, wlCreateList, wlRenameList, wlDeleteList,
   wlAddTicker, wlRemoveTicker, wlSetColumns, wlSetNote, wlSetActive,
   evaluateFundamentalAlerts, metricChangesFromAnnual, seriesReturn,
   equalWeightPerformance, portfolioPerformance, portfolioAllocations,
-  validateWatchlistImport } = api;
+  validateWatchlistImport, wlValidDateString, wlValidHoldingNumbers, normalizePortfolio } = api;
 
 let checks = 0;
 function check(actual, expected, label) {
@@ -358,9 +358,35 @@ check(imported.state.lists.length, 1, 'bare-array watchlists accepted');
 imported = validateWatchlistImport({ watchlists: { lists: 'junk' } }, known);
 checkHas(imported.errors.join(' '), 'no usable watchlists', 'unusable watchlists noted, not thrown');
 
+
+// --- Audit D guards ---
+check(portfolioAllocations([{ ticker: 'X', value: NaN }, { ticker: 'Y', value: 100 }])[0].allocation,
+  null, 'NaN value allocation is null, not NaN');
+checkClose(portfolioAllocations([{ ticker: 'X', value: NaN }, { ticker: 'Y', value: 100 }])[1].allocation,
+  1, 'NaN value does not poison allocation total');
+check(portfolioAllocations([{ ticker: 'X', value: -50 }, { ticker: 'Y', value: 100 }])[0].allocation,
+  null, 'negative value allocation is null');
+perf = portfolioPerformance(
+  [{ ticker: 'NVDA', shares: 1, cost: 1 }, { ticker: 'NVDA', shares: 1, cost: 1 }],
+  [{ ticker: 'NVDA', value: 1000 }], { NVDA: fullSeries }, 5, NOW);
+check(perf.included.length, 1, 'duplicate holding not double-weighted in performance');
+check(wlValidDateString('2024-02-29'), true, 'leap day is real');
+check(wlValidDateString('2023-02-29'), false, 'non-leap Feb 29 rejected');
+check(wlValidDateString('2024-02-31'), false, 'Feb 31 rejected');
+check(wlValidDateString('2024-13-01'), false, 'month 13 rejected');
+check(wlValidHoldingNumbers(10, 100), true, 'normal holding numbers valid');
+check(wlValidHoldingNumbers(1e308, 1e308), false, 'overflow basis rejected');
+check(normalizePortfolio([{ ticker: 'NVDA', shares: 1e308, cost: 1e308 }]).length, 0,
+  'stored overflow holding dropped on load');
+check(normalizePortfolio([{ ticker: 'NVDA', shares: 1, cost: 1, date: '2024-02-31' }])[0].date,
+  undefined, 'stored impossible date dropped on load');
+imported = validateWatchlistImport({ version: 1, watchlists: [], portfolio: [
+  { ticker: 'NVDA', shares: 1e308, cost: 1e308 }] }, known);
+check(imported.portfolio.length, 0, 'imported overflow holding skipped');
+
 // --- Wiring pins: ids and cache-bust versions the UI depends on ---
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const needle of ['watchlist.js?v=2', 'app.js?v=25', 'styles.css?v=16',
+for (const needle of ['watchlist.js?v=4', 'app.js?v=33', 'styles.css?v=16',
   'id="wlTabs"', 'id="wlCreateForm"', 'id="wlRenameForm"', 'id="wlDeleteList"',
   'id="wlAddForm"', 'id="wlColumns"', 'id="watchlistTable"', 'id="watchlistEmpty"',
   'id="wlPerfSwitch"', 'id="wlPerformance"', 'id="fundAlertForm"', 'id="wlFundAlerts"',
@@ -369,13 +395,13 @@ for (const needle of ['watchlist.js?v=2', 'app.js?v=25', 'styles.css?v=16',
   'id="thesisNotes"',
   'In-app alerts, checked when the app loads and on refresh while open. Not real-time monitoring; no email/push.',
   'Earnings calendar: not available',
-  'Local tracker stored in this browser only. Not a brokerage record or investment advice.']) {
+  'Local tracker stored in this browser only, in local storage.']) {
   checkHas(html, needle, `index.html carries ${needle.slice(0, 40)}`);
 }
-check(html.indexOf('watchlist.js?v=2') < html.indexOf('app.js?v=25'),
+check(html.indexOf('watchlist.js?v=4') < html.indexOf('app.js?v=33'),
   true, 'watchlist.js loads before app.js');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-for (const needle of ['profile.js?v=36', 'northstar.v2.watchlists', 'northstar.v1.fundAlerts',
+for (const needle of ['profile.js?v=38', 'northstar.v2.watchlists', 'northstar.v1.fundAlerts',
   'normalizeWatchlists(lsGet(LS_KEYS.watchlists, null), [...favorites])',
   'syncStarredFromFavorites', 'syncFavoritesFromStarred',
   'evaluateFundamentalAlertsNow', 'portfolioAllocations(rows)',

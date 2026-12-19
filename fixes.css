@@ -203,3 +203,14 @@ body{font-family:Inter,"Inter Fallback",Arial,sans-serif}
 .home-card h3{min-height:19px}
 .home-card p{min-height:36px}
 @media (max-width:800px){.home-hero{min-height:520px}.home-cards{min-height:0}.home-card{min-height:128px}}
+
+/* Audit B: sticky watchlist + company columns in both looks (V2 already
+   had them; Classic scrolled the company away), score confidence/inputs
+   subline, and N/A cells distinct from a real zero. */
+#screenerMain th:first-child,#screenerMain td:first-child{position:sticky;left:0;z-index:3;background:var(--surface)}
+#screenerMain th:nth-child(2),#screenerMain td:nth-child(2){position:sticky;left:38px;z-index:3;background:var(--surface);box-shadow:6px 0 8px -6px rgba(0,0,0,.25)}
+#screenerMain thead th:first-child,#screenerMain thead th:nth-child(2){background:var(--th-bg);z-index:6}
+#screenerMain tbody tr:nth-child(even) td:first-child,#screenerMain tbody tr:nth-child(even) td:nth-child(2){background:var(--surface)}
+.score-cell{display:inline-grid;justify-items:end;gap:1px;cursor:help}
+.score-cell small{font-size:9px;color:var(--muted);white-space:nowrap}
+.na-cell{color:var(--muted);cursor:help}

@@ -5,28 +5,84 @@
 // Conventions: FCF is trailing-twelve-month free cash flow in currency
 // units; rates are decimals (0.05 = 5%). A DCF is meaningless for
 // non-positive FCF, so those cases return null rather than a number.
-function dcfEnterpriseValue(params) {
+// Audit (workstream C): the breakdown is the single source for the
+// enterprise value, so the explicit-period PV, terminal PV and
+// terminal share shown in the UI always sum to the headline value:
+//   EV = sum_t FCF*(1+g)^t/(1+r)^t  +  [FCF*(1+g)^n*(1+tg)/(r-tg)]/(1+r)^n
+//   terminalShare = PV(terminal value) / EV   (null when EV <= 0: a
+//   share of a non-positive total is not a meaningful percentage).
+// No mid-year discounting: year-t cash flow is discounted t full years.
+function dcfEnterpriseValueBreakdown(params) {
   const fcf = params.fcf;
   const years = params.years == null ? 5 : params.years;
   const growthRate = params.growthRate;
   const discountRate = params.discountRate;
   const terminalGrowth = params.terminalGrowth;
   if (fcf == null || !Number.isFinite(fcf) || fcf <= 0) return null;
-  if (discountRate == null || !Number.isFinite(discountRate)) return null;
-  if (terminalGrowth == null || !Number.isFinite(terminalGrowth) || terminalGrowth < 0) return null;
+  if (discountRate == null || !Number.isFinite(discountRate) || discountRate <= 0) return null;
+  // Negative terminal growth is mathematically valid (a shrinking
+  // perpetuity) and the calculator already allows it; only tg <= -100%
+  // or tg >= discount rate is undefined.
+  if (terminalGrowth == null || !Number.isFinite(terminalGrowth) || terminalGrowth <= -1) return null;
   if (discountRate <= terminalGrowth) return null;
-  if (growthRate == null || !Number.isFinite(growthRate)) return null;
+  if (growthRate == null || !Number.isFinite(growthRate) || growthRate <= -1) return null;
   if (!Number.isInteger(years) || years < 1 || years > 20) return null;
-  let pv = 0;
+  let explicitPv = 0;
   let projected = fcf;
   for (let year = 1; year <= years; year++) {
     projected *= (1 + growthRate);
-    pv += projected / Math.pow(1 + discountRate, year);
+    explicitPv += projected / Math.pow(1 + discountRate, year);
   }
   const terminalFcf = projected * (1 + terminalGrowth);
   const terminalValue = terminalFcf / (discountRate - terminalGrowth);
-  pv += terminalValue / Math.pow(1 + discountRate, years);
-  return pv;
+  const terminalPv = terminalValue / Math.pow(1 + discountRate, years);
+  const enterpriseValue = explicitPv + terminalPv;
+  return {
+    enterpriseValue, explicitPv, terminalValue, terminalPv,
+    terminalShare: enterpriseValue > 0 ? terminalPv / enterpriseValue : null,
+  };
+}
+
+function dcfEnterpriseValue(params) {
+  const breakdown = dcfEnterpriseValueBreakdown(params);
+  return breakdown == null ? null : breakdown.enterpriseValue;
+}
+
+// Terminal-share warning bands (audit workstream C). The share itself
+// is reported at every level; only the wording escalates. >=75% is
+// the warning threshold: three quarters of the value then rests on
+// assumptions about years after the explicit projection. >100% can
+// only happen when the explicit-period PV is negative.
+function dcfTerminalWarning(share) {
+  if (share == null || !Number.isFinite(share)) {
+    return { level: 'undefined', message: 'Terminal share is not meaningful here because the enterprise value is not positive.' };
+  }
+  if (share < 0) {
+    return { level: 'negative', message: 'Warning: the terminal value is negative under these assumptions, so the explicit projection is carrying the whole value.' };
+  }
+  if (share > 1) {
+    return { level: 'dominant', message: 'Warning: the terminal value is more than 100% of enterprise value, which means the explicit-period cash flows have negative present value. The result is almost entirely a terminal assumption.' };
+  }
+  if (share >= 0.9) {
+    return { level: 'dominant', message: 'Warning: at least 90% of this value comes from the terminal value, not the five projected years. Treat small changes in WACC or terminal growth as decisive.' };
+  }
+  if (share >= 0.75) {
+    return { level: 'high', message: 'Warning: at least 75% of this value comes from the terminal value. The result leans heavily on the terminal assumptions.' };
+  }
+  if (share >= 0.5) {
+    return { level: 'watch', message: 'More than half of this value comes from the terminal value rather than the five projected years.' };
+  }
+  return { level: 'none', message: 'Less than half of this value comes from the terminal value.' };
+}
+
+// FCF-DCF sensitivity: value per share as discount rate (rows, the
+// FCF model's WACC analogue) and terminal growth (columns) vary
+// around the base case. Null cell = undefined combination (discount
+// at or below terminal growth, or missing shares/net debt), never a
+// clamped number.
+function dcfFcfSensitivity(params, discountValues, terminalValues) {
+  return discountValues.map(discountRate => terminalValues.map(terminalGrowth =>
+    dcfPerShare(Object.assign({}, params, { discountRate, terminalGrowth }))));
 }
 
 function dcfPerShare(params) {
@@ -56,8 +112,8 @@ function impliedGrowthRate(params) {  // Reverse DCF: the constant FCF growth ra
   if (shares == null || !Number.isFinite(shares) || shares <= 0) return null;
   if (price == null || !Number.isFinite(price) || price <= 0) return null;
   if (discountRate == null || !Number.isFinite(discountRate)) return null;
-  if (terminalGrowth == null || !Number.isFinite(terminalGrowth) || terminalGrowth < 0) return null;
-  if (discountRate <= terminalGrowth) return null;
+  if (terminalGrowth == null || !Number.isFinite(terminalGrowth) || terminalGrowth <= -1) return null;
+  if (discountRate == null || discountRate <= 0 || discountRate <= terminalGrowth) return null;
   if (params.netDebt == null || !Number.isFinite(params.netDebt)) return null;
   const netDebt = params.netDebt;
   const targetEv = price * shares + netDebt;
@@ -119,18 +175,39 @@ function dcfScenarios(params) {
   const baseDiscount = params.baseDiscount != null ? params.baseDiscount : 0.10;
   const baseTerminal = params.baseTerminal != null ? params.baseTerminal : 0.025;
   const bullGrowth = Math.min(baseGrowth + 0.05, 0.20);
+  // An edited base case can be undefined (discount at or below
+  // terminal growth) while the fixed bear/bull cases still compute;
+  // name that instead of returning a null the caller might dereference.
+  const invalid = [];
+  if (!Number.isFinite(baseGrowth) || baseGrowth <= -1) invalid.push('base growth must be above -100%');
+  if (!Number.isFinite(baseDiscount) || baseDiscount <= 0) invalid.push('base discount rate must be above 0%');
+  else if (Number.isFinite(baseTerminal) && baseDiscount <= baseTerminal) invalid.push('base discount rate must be above terminal growth');
+  if (!Number.isFinite(baseTerminal) || baseTerminal <= -1) invalid.push('terminal growth must be above -100%');
   const run = (growthRate, discountRate, terminalGrowth) => {
+    const breakdown = dcfEnterpriseValueBreakdown({ fcf, years: 5, growthRate, discountRate, terminalGrowth });
     const value = dcfPerShare({ fcf, shares, netDebt, years: 5, growthRate, discountRate, terminalGrowth });
-    return value == null ? null : {
+    if (value == null || breakdown == null) return null;
+    // (value - price) / price is upside versus the current price, not
+    // a textbook margin of safety ((value - price) / value); the UI
+    // labels it "vs current price". marginOfSafety is kept as a
+    // deprecated alias so existing callers/tests do not break.
+    const upsideVsPrice = price != null && price > 0 ? (value - price) / price : null;
+    return {
       value,
       growthRate, discountRate, terminalGrowth,
-      marginOfSafety: price != null && price > 0 ? (value - price) / price : null,
+      upsideVsPrice, marginOfSafety: upsideVsPrice,
+      enterpriseValue: breakdown.enterpriseValue,
+      explicitPv: breakdown.explicitPv,
+      terminalPv: breakdown.terminalPv,
+      terminalShare: breakdown.terminalShare,
+      terminalWarning: dcfTerminalWarning(breakdown.terminalShare),
     };
   };
   const peerMedianPe = medianValue(params.peerPes);
   const epsTtm = params.epsTtm;
   return {
     missing,
+    invalid,
     base: missing.length ? null : run(baseGrowth, baseDiscount, baseTerminal),
     bear: missing.length ? null : run(0, 0.12, 0.02),
     bull: missing.length ? null : run(bullGrowth, 0.08, 0.03),
@@ -186,26 +263,30 @@ function dcfModel(params) {
     + rev * depreciationPct
     - rev * capexPct
     - workingCapitalPct * (rev - prevRev);
-  let enterpriseValue = 0;
+  let explicitPv = 0;
   let prevRevenue = revenue;
   const projectedFcf = [];
   for (let year = 1; year <= years; year++) {
     const rev = prevRevenue * (1 + growth);
     const fcf = freeCashFlow(rev, prevRevenue);
     projectedFcf.push(fcf);
-    enterpriseValue += fcf / Math.pow(1 + wacc, year);
+    explicitPv += fcf / Math.pow(1 + wacc, year);
     prevRevenue = rev;
   }
   const terminalRevenue = prevRevenue * (1 + terminalGrowth);
   const terminalFcf = freeCashFlow(terminalRevenue, prevRevenue);
   const terminalValue = terminalFcf / (wacc - terminalGrowth);
-  enterpriseValue += terminalValue / Math.pow(1 + wacc, years);
+  const terminalPv = terminalValue / Math.pow(1 + wacc, years);
+  const enterpriseValue = explicitPv + terminalPv;
   const netDebt = params.netDebt;
   const shares = params.shares;
   const equityValue = finite(netDebt) ? enterpriseValue - netDebt : null;
   const perShare = (equityValue != null && finite(shares) && shares > 0)
     ? equityValue / shares : null;
-  return { enterpriseValue, equityValue, perShare, terminalValue, projectedFcf };
+  const terminalShare = enterpriseValue > 0 ? terminalPv / enterpriseValue : null;
+  return { enterpriseValue, equityValue, perShare, terminalValue, projectedFcf,
+    explicitPv, terminalPv, terminalShare,
+    terminalWarning: dcfTerminalWarning(terminalShare) };
 }
 
 // Bear / base / bull for the calculator: the base is the user's own

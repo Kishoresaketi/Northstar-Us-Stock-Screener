@@ -17,9 +17,9 @@
   if(!choice()){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',banner);else banner();}
   /* Per-route title/meta for the SPA hash routes. */
   var ROUTES={
-    '':['Northstar | US Stock Screener','Northstar is a US stock screener for 5,530 listed companies: filter by valuation, growth, quality and financial health, then open a company profile with SEC fundamentals, statements, ownership and charts.'],
-    home:['Northstar | US Stock Screener','Find quality companies at the right price, and see why the numbers moved. Screen 5,530 US stocks with SEC fundamentals and delayed prices.'],
-    screener:['Stock Screener | Northstar','Filter 5,530 US stocks by valuation, growth, quality, profitability, financial health, dividends and ownership. Presets, custom formulas and export.'],
+    '':['Northstar | US Stock Screener','Northstar is a US stock screener for 5,515 listed companies: filter by valuation, growth, quality and financial health, then open a company profile with SEC fundamentals, statements, ownership and charts.'],
+    home:['Northstar | US Stock Screener','Find quality companies at the right price, and see why the numbers moved. Screen 5,515 US stocks with SEC fundamentals and delayed prices.'],
+    screener:['Stock Screener | Northstar','Filter 5,515 US stocks by valuation, growth, quality, profitability, financial health, dividends and ownership. Presets, custom formulas and export.'],
     watchlists:['Watchlists | Northstar','Your Northstar watchlists, stored only in your browser.'],
     portfolio:['Portfolio | Northstar','Your Northstar portfolio entries, stored only in your browser.'],
     discover:['Discover | Northstar','Discover US stocks by quality, value, growth and momentum on Northstar.'],

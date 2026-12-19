@@ -69,8 +69,9 @@ let currentPage = 1;
 const SORT_NUM = eval('(' + extractLiteral('BASE_SORT_NUM', '{') + ')');
 const DEFAULT_WEIGHTS = eval('(' + extractLiteral('DEFAULT_WEIGHTS', '{') + ')');
 const SCORE_INPUTS = eval('(' + extractLiteral('SCORE_INPUTS', '{') + ')');
+const CAP_BUCKETS = eval('(' + extractLiteral('CAP_BUCKETS', '[') + ')');
 for (const name of ['percentileRank', 'percentileRankSorted', 'normalizeWeights',
-  'computeScores', 'passesFilters', 'evalRule', 'evalFilterGroup', 'sortRows',
+  'computeScores', 'capBucketOf', 'passesFilters', 'evalRule', 'evalFilterGroup', 'sortRows',
   'pageLabels', 'escapeHtml', 'loadProfileScripts']) {
   eval(extract(name));
 }
@@ -268,7 +269,10 @@ checkHas(profileSrc, '${escapeHtml(n.note)}', 'profile thesis note escaped');
 checkHas(profileSrc, '${escapeHtml(n.list)}', 'profile thesis list name escaped');
 
 // --- Lazy profile loader ----------------------------------------------
-const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=36'];
+const PROFILE_SCRIPTS = ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1', 'profile.js?v=38'];
+
+const PROFILE_SCRIPTS = ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1', 'profile.js?v=38'];
+const PROFILE_SCRIPTS = ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1', 'profile.js?v=38'];
 checkHas(src, `const PROFILE_SCRIPTS = [${PROFILE_SCRIPTS.map(s => `'${s}'`).join(', ')}];`,
   'loader script list matches the pinned versions');
 const profileScriptsLoaded = new Set();
@@ -299,11 +303,13 @@ global.document = {
   let rejected = false;
   try { await loadProfileScripts(); } catch (e) { rejected = true; }
   check(rejected, true, 'failed script load rejects');
-  checkDeep(inserted, ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1'],
+  checkDeep(inserted, ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1'],
+
+  checkDeep(inserted, ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1'],
     'load stops at the failed script');
   inserted.length = 0;
   await loadProfileScripts();
-  checkDeep(inserted, ['research.js?v=1', 'profile.js?v=36'],
+  checkDeep(inserted, ['research.js?v=1', 'profile.js?v=38'],
     'retry resumes from the failed script only');
 
   // Concurrent first clicks share one load.
@@ -317,7 +323,9 @@ global.document = {
   // --- Initial-load wiring pins ---------------------------------------
   checkHas(html, '<script src="vendor/lucide-subset.js?v=1" defer></script>',
     'lucide deferred and versioned (was render-blocking, unversioned)');
-  for (const tag of ['api-client.js?v=4', 'watchlist.js?v=2', 'app.js?v=25']) {
+  for (const tag of ['api-client.js?v=5', 'watchlist.js?v=4', 'app.js?v=33']) {
+
+  for (const tag of ['api-client.js?v=5', 'watchlist.js?v=4', 'app.js?v=33']) {
     checkHas(html, `<script src="${tag}" defer></script>`, `${tag} deferred`);
   }
   for (const eager of ['dcf.js', 'peer-compare.js', 'research.js', 'profile.js']) {
@@ -325,7 +333,7 @@ global.document = {
   }
   check(html.indexOf('vendor/lucide-subset.js') < html.indexOf('api-client.js'),
     true, 'lucide still executes before app code (defer preserves order)');
-  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=25'),
+  check(html.indexOf('watchlist.js') < html.indexOf('app.js?v=33'),
     true, 'watchlist.js before app.js');
   checkHas(src, 'restoreViewFromHash();', 'app.js restores the hash view without profile modules');
   checkHas(profileSrc, 'if (!window.__northstarProfileOpened) restoreViewFromHash();',
@@ -390,13 +398,16 @@ global.document = {
   client = loadClient({ fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
   err = await client.financials('AAPL').catch(e => e);
   check(err instanceof TypeError, true, 'network failure propagates');
-  // Injection-shaped symbol is URL-encoded, never spliced raw.
+  // Injection-shaped symbols are rejected before any fetch (P0 audit:
+  // stronger than the old URL-encode-and-send behaviour).
   let seenUrl = '';
-  client = loadClient({ fetchImpl: async url => { seenUrl = url; return { ok: true, status: 200, json: async () => ({}) }; } });
-  await client.chart('A&B?range=max', '1y');
-  check(seenUrl, '/api/chart?symbol=A%26B%3Frange%3Dmax&range=1y', 'chart symbol encoded');
-  await client.financials('../etc/passwd');
-  check(seenUrl, '/api/financials?symbol=..%2Fetc%2Fpasswd', 'financials symbol encoded');
+  client = loadClient({ fetchImpl: async url => { seenUrl = url; return { ok: true, status: 200, json: async () => (url.includes('fundamentals') ? { fundamentals: { AAPL: {}, 'BRK.B': {} } } : { points: [] }) }; } });
+  err = await client.chart('A&B?range=max', '1y').catch(e => e);
+  check(err.message, 'Chart data unavailable', 'injection-shaped chart symbol rejected');
+  check(seenUrl, '', 'rejected symbol never fetched');
+  err = await client.financials('../etc/passwd').catch(e => e);
+  check(err.message, 'Financials unavailable', 'path-shaped financials symbol rejected');
+  check(seenUrl, '', 'rejected financials symbol never fetched');
   await client.fundamentals(['AAPL', 'BRK.B']);
   check(seenUrl, '/api/fundamentals?symbols=AAPL%2CBRK.B', 'fundamentals symbols encoded');
   // Empty search never hits the network.
@@ -418,8 +429,9 @@ global.document = {
   // Static file names sanitize path-shaped symbols.
   seenUrl = '';
   client = loadClient({ hostname: 'x.github.io', fetchImpl: async url => { seenUrl = url; return { ok: true, status: 200, json: async () => ({}) }; } });
-  await client.financials('../../secret');
-  check(seenUrl, 'data/financials/.._.._secret.json', 'static file name sanitized');
+  err = await client.financials('../../secret').catch(e => e);
+  check(err.message, 'Financials unavailable', 'static path-shaped symbol rejected');
+  check(seenUrl, '', 'static rejected symbol never fetched');
   // Static search: prefix matches first, capped at 10.
   const index = Array.from({ length: 15 }, (_, i) => ({ symbol: 'AA' + i, name: 'Co ' + i, sector: null }));
   index.push({ symbol: 'ZZZ', name: 'Aardvark', sector: null });

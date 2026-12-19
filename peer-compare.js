@@ -335,7 +335,7 @@ function peerCsvCell(value) {
   // Phase 11: neutralize spreadsheet formula injection in text cells
   // (company names, period labels): a leading =, +, -, @ (or tab/CR
   // before one) would execute as a formula; an apostrophe forces text.
-  if (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
+  if (/^[\s\uFEFF\u0000-\u001F]*[=+\-@|]/.test(text) || /^[\t\r\uFEFF]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) || text !== text.trim()
     ? `"${text.replace(/"/g, '""')}"` : text;
 }

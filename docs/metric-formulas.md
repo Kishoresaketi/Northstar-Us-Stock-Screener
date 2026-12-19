@@ -159,7 +159,18 @@ Two models sit in the Intrinsic value section:
   (bisection over −50% to +50%). Unknown (`null`, shown as a dash or an
   "unavailable" line naming the missing figure) when FCF ≤ 0 or
   missing, shares or price missing, or discount rate ≤ terminal
-  growth.
+  growth. Audit C: an edited base case in that state is named
+  (`invalid`) and shown undefined while the fixed bear/bull cases
+  still compute; negative terminal growth (> −100%) is valid, as in
+  the calculator. Each case reports its terminal share,
+  PV(terminal value) / enterprise value (null when EV ≤ 0), with a
+  warning at ≥75% and a stronger one at ≥90% / >100%. The figure
+  formerly labelled "margin of safety" is (value − price) / price,
+  i.e. upside vs the current price, and is labelled that way.
+  A sensitivity grid shows base-case value per share across discount
+  rate (the FCF model's WACC analogue, ±2 points) × terminal growth
+  (±1 point); undefined pairs are blank cells. Cash flows are
+  discounted a full year each (no mid-year discounting).
 - **Customizable DCF calculator** (batch 5b, `dcfModel`): revenue is
   projected five years at the assumed revenue growth. Each year's
   free cash flow to the firm is
@@ -180,7 +191,11 @@ Two models sit in the Intrinsic value section:
   terminal growth ∓0.5 points). Sensitivity grids show value per
   share across WACC × terminal growth and revenue growth × operating
   margin, with the base case highlighted; a combination with WACC ≤
-  terminal growth is a blank cell.
+  terminal growth is a blank cell. The calculator likewise reports
+  terminal share = PV(terminal value) / EV from the model's own
+  breakdown (`explicitPv + terminalPv = enterpriseValue`), with the
+  same 75% / 90% warning bands; a non-positive EV has no terminal
+  share rather than a meaningless percentage.
 
 Calculator defaults, each labelled in the UI with its source:
 
@@ -253,6 +268,36 @@ marks it as the user's own assumption.
 | Shares outstanding | `shares_outstanding` | see Inputs | no current share count |
 | Period label | `period_label` | e.g. `Q4 FY2025` for the latest quarter | no quarterly series |
 
+## Screener display, sector and score inputs
+
+- **Universe.** The screener covers the listed US common-stock universe
+  (5,515 companies in the Dec 18, 2026 snapshot in
+  `scripts/universe/all_listed.json`; ETFs, warrants, preferreds and OTC
+  excluded). It is not limited to the S&P 500 + Nasdaq-100.
+- **Sector.** Sector tags exist only for the 517 S&P 500 + Nasdaq-100
+  members. Every other company shows Sector **N/A** in the table and
+  exports; no sector is guessed. The five-factor score ranks a tagged
+  company's inputs within its sector when 5+ sector peers have the
+  input, and ranks every other input against the whole listed universe
+  (see `docs/scoring-methodology.md`; each score tooltip states its
+  basis, factors, weights, inputs used/missing, confidence and vintage).
+- **Score inputs** are the metrics defined above: ROE, ROCE, revenue
+  growth (TTM), P/E (TTM), price / book (snapshot price / book value
+  per share, only when book value is positive), price change today
+  (summary snapshot) and debt / equity, at default weights
+  25 / 20 / 25 / 15 / 15. A missing factor is left out and the composite
+  rescaled; confidence is the share of total weight with data.
+- **Default columns** are Company (pinned while scrolling), Price,
+  Market cap, P/E, Revenue growth, ROE, ROCE, Debt / equity, FCF yield,
+  Score and Sector. All other columns, the advanced AND/OR filters and
+  custom formulas remain available unchanged. Header tooltips give each
+  column's formula, source and period; the table footer names the
+  summary snapshot vintage. Live refresh updates visible-row price and
+  1D change only, never the fundamentals or scores beside them.
+- **N/A, never zero.** In the screener table a missing value shows
+  `N/A` (exports keep the cell empty); a reported zero still shows as
+  zero. Profile and statement tables keep the dash convention below.
+
 ## Conventions
 
 - **Liquidity basis (Phase 11).** Quick/current ratios use the latest
@@ -269,7 +314,7 @@ marks it as the user's own assumption.
   (COGS over 10x revenue while revenue is under 1% of assets) become
   unknown (dash), not a multiplied guess.
 - **Never zero for missing; zero is a real figure.** A missing input
-  makes the metric `None`, shown as a dash. A reported zero (zero TTM
+  makes the metric `None`, shown as N/A in the screener table and a dash in profile/statement tables. A reported zero (zero TTM
   income, zero dividends, zero equity in book value) computes as zero
   where the denominator allows, never as unknown.
 - **Freshness schema.** Financials carry `asOf`/`generatedAt` stamped

@@ -73,7 +73,7 @@ html[data-look="v2"] #screenerMain .positive,html[data-look="v2"] #screenerMain 
 html[data-look="v2"] #screenerMain .negative{color:var(--v2-red)}
 /* V2 default results columns; All columns toggle reveals the rest.
    Underlying columns/data are untouched and exports keep every column. */
-html[data-look="v2"] #screenerMain:not(.v2-show-all) th[data-col]:not([data-col="price"]):not([data-col="change"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="grossMargin"]):not([data-col="debt"]):not([data-col="score"]){display:none}
+html[data-look="v2"] #screenerMain:not(.v2-show-all) th[data-col]:not([data-col="price"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="roce"]):not([data-col="debt"]):not([data-col="fcfYield"]):not([data-col="score"]):not([data-col="sector"]){display:none}
 html[data-look="v2"] #screenerMain .table-footer{padding:12px 18px;flex-wrap:wrap;gap:10px;color:var(--v2-muted)}
 html[data-look="v2"] #screenerMain .pager button{min-width:36px;min-height:36px;background:var(--v2-panel2);color:#dbeafe;border:1px solid var(--v2-line);border-radius:8px}
 html[data-look="v2"] .popover{background:#0a1428;color:#eef4ff;border:1px solid #24365c;border-radius:14px;max-height:82vh;overflow:auto}
@@ -97,7 +97,7 @@ html[data-look="v2"] .v2-move button{width:28px;height:28px;border-radius:7px;bo
 }
 @media(prefers-reduced-motion:reduce){html[data-look="v2"] #screenerMain *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
-html[data-look="v2"] #screenerMain:not(.v2-show-all) td[data-col]:not([data-col="price"]):not([data-col="change"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="grossMargin"]):not([data-col="debt"]):not([data-col="score"]){display:none}
+html[data-look="v2"] #screenerMain:not(.v2-show-all) td[data-col]:not([data-col="price"]):not([data-col="cap"]):not([data-col="pe"]):not([data-col="growth"]):not([data-col="roe"]):not([data-col="roce"]):not([data-col="debt"]):not([data-col="fcfYield"]):not([data-col="score"]):not([data-col="sector"]){display:none}
 
 /* Live fixes 2026-12-17 */
 /* Classic separation: V2 category decorations never show in Classic */
@@ -112,14 +112,15 @@ html[data-look="v2"] #configureColumnsBtn{white-space:nowrap;flex:0 0 auto;width
 html[data-look="v2"] #screenerMain table{table-layout:fixed;min-width:0;width:100%}
 html[data-look="v2"] #screenerMain th:nth-child(2),html[data-look="v2"] #screenerMain td:nth-child(2){width:200px;max-width:200px}
 html[data-look="v2"] #screenerMain th[data-col="price"]{width:86px}
-html[data-look="v2"] #screenerMain th[data-col="change"]{width:72px}
+html[data-look="v2"] #screenerMain th[data-col="roce"]{width:72px}
+html[data-look="v2"] #screenerMain th[data-col="fcfYield"]{width:86px}
+html[data-look="v2"] #screenerMain th[data-col="sector"]{width:150px}
 html[data-look="v2"] #screenerMain th[data-col="cap"]{width:112px}
 html[data-look="v2"] #screenerMain th[data-col="pe"]{width:70px}
 html[data-look="v2"] #screenerMain th[data-col="growth"]{width:118px}
 html[data-look="v2"] #screenerMain th[data-col="roe"]{width:72px}
-html[data-look="v2"] #screenerMain th[data-col="grossMargin"]{width:104px}
 html[data-look="v2"] #screenerMain th[data-col="debt"]{width:104px}
-html[data-look="v2"] #screenerMain th[data-col="score"]{width:72px}
+html[data-look="v2"] #screenerMain th[data-col="score"]{width:104px}
 html[data-look="v2"] #screenerMain.v2-show-all table{min-width:3400px}
 html[data-look="v2"] #screenerMain thead th{position:sticky;top:0;z-index:5}
 html[data-look="v2"] #screenerMain th:nth-child(2){z-index:6}
