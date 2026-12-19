@@ -1,5 +1,6 @@
-// The screener list is the full listed US common-stock universe (5,530
-// companies), loaded from the pre-built search index — the same file the
+// The screener list is the full listed US common-stock universe (5,515
+// companies in the Dec 18, 2026 snapshot), loaded from the pre-built
+// search index — the same file the
 // search box uses. It is a static snapshot (names/sectors change rarely);
 // prices and fundamentals are fetched live per page, below.
 let stocks = [];
@@ -8,8 +9,9 @@ const PAGE_SIZE = 15;
 // The count in user-facing strings comes from the loaded universe, so it
 // can never go stale when the universe grows. Before the list loads, the
 // current full-universe size is the honest fallback.
+const UNIVERSE_FALLBACK_COUNT = 5515;
 function universeCountLabel() {
-  return (stocks.length || 5530).toLocaleString('en-US');
+  return (stocks.length || UNIVERSE_FALLBACK_COUNT).toLocaleString('en-US');
 }
 let currentPage = 1;
 const tbody = document.querySelector('#stockRows');
@@ -20,7 +22,30 @@ let companyQuery = '';
 // column choices all use these helpers.
 const LS_KEYS = { favorites: 'northstar.v1.favorites', screens: 'northstar.v1.screens', alerts: 'northstar.v1.alerts', notifications: 'northstar.v1.notifications', columns: 'northstar.v1.columns', scoreWeights: 'northstar.v1.scoreWeights', columnsSeen: 'northstar.v1.columnsSeen', portfolio: 'northstar.v1.portfolio', watchlists: 'northstar.v2.watchlists', fundAlerts: 'northstar.v1.fundAlerts', formulas: 'northstar.v1.formulas', columnOrder: 'northstar.v1.columnOrder', peerGroups: 'northstar.v1.peerGroups' };
 function lsGet(key, fallback) { try { const raw = localStorage.getItem(key); return raw == null ? fallback : JSON.parse(raw); } catch (error) { return fallback; } }
-function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or unavailable: features keep working in memory */ } }
+let lsSetWarned = false;
+function lsSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (error) {
+    // Storage full/blocked (private mode, quota): features keep working
+    // in memory, but never claim a save that will not survive reload.
+    if (!lsSetWarned) {
+      lsSetWarned = true;
+      try { showToast('This browser could not save your data (storage full or blocked), so changes will not survive a reload. Export a backup.'); } catch (e) { /* toast not ready during early init */ }
+    }
+    return false;
+  }
+}// P0 audit: one time-bounded fetch for the static data files app.js
+// loads directly (api-client.js bounds its own). A hung fetch must
+// reach an error/empty state, never sit on "Loading…"/"Connecting…".
+async function fetchWithTimeout(url, timeoutMs = 20000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, controller
+      ? { cache: 'default', signal: controller.signal } : { cache: 'default' });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 let favorites = new Set(wlCleanTickers(lsGet(LS_KEYS.favorites, [])));
 function saveFavorites() { lsSet(LS_KEYS.favorites, [...favorites]); }
 // Phase 9: named watchlists (watchlist.js holds the pure logic).
@@ -77,12 +102,17 @@ function sectorSlug(gics) {
     'Utilities': 'utilities', 'Real Estate': 'real-estate',
     'Communication Services': 'communication-services',
   };
-  return map[gics] || (gics || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  // Unknown sector stays unknown (null), never the 'all' filter sentinel:
+  // sector tags exist only for the 517 S&P 500 + Nasdaq-100 members, and
+  // bucketing the other ~5,000 companies as one pseudo-sector made the
+  // score rank them against each other while claiming sector-relative.
+  if (!gics) return null;
+  return map[gics] || gics.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
 // Numeric fundamentals for the whole universe, from the pre-built summary
 // (data/fundamentals-summary.json, rebuilt with the static data). Filtering
-// and sorting need numbers for all 5,530 rows, and the per-page live fetch
+// and sorting need numbers for all 5,515 rows, and the per-page live fetch
 // only covers 15 — so the summary is the source for filter/sort AND for the
 // displayed fundamentals. One snapshot, no mixing: live refresh updates
 // only price and daily change (market data), never the fundamental numbers.
@@ -101,19 +131,33 @@ function summaryVintageLabel() {
   return 'Summary date unknown';
 }
 // Yield to the browser between chunks of universe-wide work so parsing
-// 5,530 summary rows is not one long task (TBT). scheduler.yield where
+// 5,515 summary rows is not one long task (TBT). scheduler.yield where
 // available, a macrotask otherwise.
 function yieldToMain() {
   if (typeof scheduler !== 'undefined' && scheduler.yield) return scheduler.yield();
   return new Promise(resolve => setTimeout(resolve, 0));
 }
-async function loadSummary() {
+let summaryPromise = null;
+function loadSummary() {
+  if (summaryLoaded) return Promise.resolve(true);
+  if (!summaryPromise) {
+    summaryPromise = loadSummaryOnce().then(ok => {
+      if (!ok) summaryPromise = null; // a later visit retries
+      return ok;
+    });
+  }
+  return summaryPromise;
+}
+async function loadSummaryOnce() {
   try {
-    const response = await fetch('data/fundamentals-summary.json', { cache: 'default' });
-    if (!response.ok) return;
+    const response = await fetchWithTimeout('data/fundamentals-summary.json', 30000);
+    if (!response.ok) throw new Error(`Summary unavailable: ${response.status}`);
     const lastModified = response.headers.get('last-modified');
     if (lastModified) summaryFileDate = new Date(lastModified).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
     const data = await response.json();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('Summary data is malformed');
+    }
     const stamps = Object.values(data)
       .map(v => v && (v.generatedAt || v.asOf))
       .filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
@@ -125,12 +169,14 @@ async function loadSummary() {
     for (let chunkStart = 0; chunkStart < stocks.length; chunkStart += 700) {
      for (const stock of stocks.slice(chunkStart, chunkStart + 700)) {
       const raw = data[stock.ticker];
-      if (!raw) continue;
-      // Non-finite stored values become unknown (null -> dash), never
-      // NaN arithmetic or a toFixed crash downstream.
+      if (!raw || typeof raw !== 'object') continue;
+      // Non-finite / non-numeric stored values become unknown
+      // (null -> dash), never NaN arithmetic or a toFixed crash
+      // downstream (a string pe used to throw mid-load and leave the
+      // summary half-applied with filters silently off).
       const v = {};
       for (const [key, value] of Object.entries(raw)) {
-        v[key] = (typeof value === 'number' && !Number.isFinite(value)) ? null : value;
+        v[key] = (typeof value === 'number' && Number.isFinite(value)) ? value : null;
       }
       stock.capNum = v.cap ?? null; stock.peNum = v.pe ?? null;
       stock.roeNum = v.roe ?? null; stock.growthNum = v.growth ?? null;
@@ -204,7 +250,7 @@ async function loadSummary() {
     computeScores(stocks, scoreWeights);
     const scoreSelect = document.querySelector('#score');
     if (scoreSelect && stocks.some(s => s.scoreNum != null)) scoreSelect.disabled = false;
-    // Coverage (Phase 5): show, per field, how many of the 5,530 have a
+    // Coverage (Phase 5): show, per field, how many of the 5,515 have a
     // value, so a filter's reach is visible before it is used.
     const coverage = computeCoverage(stocks);
     const total = stocks.length;
@@ -229,7 +275,7 @@ async function loadSummary() {
       divNote.textContent = 'Dividend yield is not in this data build yet. The screener data builder now records it, so the filter turns on automatically once a rebuild includes it.';
     }
     const state = document.querySelector('#dataState');
-    if (state) state.textContent = `Fundamentals from SEC filings (TTM, per-company reporting periods vary)${summaryFileDate ? ` · Summary file dated ${summaryFileDate} (file date, not a filing date)` : ''} · Prices delayed · Yahoo Finance`;
+    if (state) state.textContent = `Fundamentals from SEC filings (TTM, per-company reporting periods vary) · ${summaryVintageLabel()} · Prices delayed · Yahoo Finance · N/A means missing data, never 0`;
     renderBreadth();
     renderRows();
     document.dispatchEvent(new CustomEvent('northstar:summary-loaded'));
@@ -243,8 +289,16 @@ async function loadSummary() {
     // Ownership (top-holders.json, ~197KB) loads only when an ownership
     // filter or a saved screen using one is applied (Dec 17 perf): the
     // note now says so instead of promising a load that may not happen.
+    return true;
   } catch (error) {
-    /* without the summary, filters/sort use only the loaded page's values */
+    // Honest error state instead of silently disabled filters: the
+    // table still shows the company list, and the next visit to a
+    // data view retries (summaryPromise resets above).
+    const state = document.querySelector('#dataState');
+    if (state) state.textContent = 'Fundamentals summary could not be loaded, so fundamental filters are off. Reopen the screener to retry. Prices delayed · Yahoo Finance';
+    const fundCov = document.querySelector('#fundamentalsCoverage');
+    if (fundCov) fundCov.textContent = 'Coverage unavailable: the fundamentals summary did not load.';
+    return false;
   }
 }
 
@@ -278,7 +332,7 @@ function capBucketCounts() {
   return { loaded: true, total: stocks.length, counts };
 }
 window.__northstarCapBuckets = { buckets: CAP_BUCKETS, of: capBucketOf, counts: capBucketCounts,
-  capOf: ticker => { const s = stocks.find(x => x.ticker === ticker); return s ? s.capNum : null; },
+  capOf: ticker => { const s = stockByTicker(ticker); return s ? s.capNum : null; },
   ensureUniverse: () => ensureUniverse() };
 
 // Russell index membership (Dec 18 2026): data/russell.json, built by
@@ -292,11 +346,15 @@ const RUSSELL_INDICES = [
 let russellData = null, russellPromise = null;
 function loadRussell() {
   if (!russellPromise) {
-    russellPromise = fetch('data/russell.json', { cache: 'default' })
+    russellPromise = fetchWithTimeout('data/russell.json')
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(d => {
+        if (!d || typeof d !== 'object' || !d.indices || typeof d.indices !== 'object') {
+          throw new Error('Russell data is malformed');
+        }
         russellData = { asOf: d.asOf, source: d.source,
-          sets: Object.fromEntries(Object.entries(d.indices).map(([k, v]) => [k, new Set(v)])) };
+          sets: Object.fromEntries(Object.entries(d.indices).map(([k, v]) =>
+            [k, new Set(Array.isArray(v) ? v.filter(t => typeof t === 'string') : [])])) };
         document.dispatchEvent(new CustomEvent('northstar:russell-loaded'));
         const sel = document.querySelector('#russellIndex');
         if (sel && sel.value !== 'all') refilter();
@@ -357,7 +415,7 @@ function activeFilters() {
 // --- Data coverage and missing-data indicators (Phase 5) ---
 // Coverage is honest: a field with no value in the summary is counted,
 // never estimated, and its filter stays off until a rebuild carries it.
-// Phase 9: market breadth — how many of the 5,530 moved up, down or flat
+// Phase 9: market breadth — how many of the 5,515 moved up, down or flat
 // today, from the summary snapshot's daily change. Pure: no DOM.
 function marketBreadth(stocks) {
   let up = 0, down = 0, flat = 0, missing = 0;
@@ -446,29 +504,33 @@ function missingFilterCounts(stocks, filters) {
 
 // --- Five-factor scoring engine (Phase 6) ---
 // Each factor is the average of its inputs' percentile ranks WITHIN the
-// company's sector (falling back to the whole universe when a sector has
-// fewer than 5 companies with that input). Lower-is-better inputs
-// (P/E, P/B, debt/equity) are inverted. A factor with no inputs is
-// unknown, never zero; the composite renormalizes over the known
-// factors, and confidence is the share of the total weight it rests on.
+// company's sector when a sector tag exists and at least 5 companies in
+// that sector have the input; otherwise the rank is against the whole
+// listed universe. Sector tags cover only the 517 S&P 500 + Nasdaq-100
+// members, so most companies rank universe-wide — scoreBreakdown says
+// which basis each score used. Lower-is-better inputs (P/E, P/B,
+// debt/equity) are inverted. A factor with no inputs is unknown, never
+// zero; the composite renormalizes over the known factors, and
+// confidence is the share of the total weight it rests on. The score is
+// a ranking aid, not a buy recommendation.
 const DEFAULT_WEIGHTS = { quality: 25, growth: 20, valuation: 25, momentum: 15, risk: 15 };
 const SCORE_INPUTS = {
   quality: [
-    { key: 'roe', get: s => s.roeNum, dir: 'high' },
-    { key: 'roce', get: s => s.roceNum, dir: 'high' },
+    { key: 'roe', label: 'ROE (TTM)', get: s => s.roeNum, dir: 'high' },
+    { key: 'roce', label: 'ROCE (TTM)', get: s => s.roceNum, dir: 'high' },
   ],
   growth: [
-    { key: 'growth', get: s => s.growthNum, dir: 'high' },
+    { key: 'growth', label: 'Revenue growth (TTM vs prior TTM)', get: s => s.growthNum, dir: 'high' },
   ],
   valuation: [
-    { key: 'pe', get: s => s.peNum, dir: 'low' },
-    { key: 'pb', get: s => (s.priceNum != null && s.bvNum != null && s.bvNum > 0) ? s.priceNum / s.bvNum : null, dir: 'low' },
+    { key: 'pe', label: 'P/E (TTM)', get: s => s.peNum, dir: 'low' },
+    { key: 'pb', label: 'Price / book', get: s => (s.priceNum != null && s.bvNum != null && s.bvNum > 0) ? s.priceNum / s.bvNum : null, dir: 'low' },
   ],
   momentum: [
-    { key: 'change', get: s => s.changeNum, dir: 'high' },
+    { key: 'change', label: "Price change today (snapshot)", get: s => s.changeNum, dir: 'high' },
   ],
   risk: [
-    { key: 'debt', get: s => s.debtNum, dir: 'low' },
+    { key: 'debt', label: 'Debt / equity', get: s => s.debtNum, dir: 'low' },
   ],
 };
 const SCORE_FACTOR_LABELS = { quality: 'Quality', growth: 'Growth', valuation: 'Valuation', momentum: 'Momentum', risk: 'Risk' };
@@ -515,11 +577,11 @@ function computeScores(stocks, weights) {
   const totalWeight = Object.values(w).reduce((a, b) => a + b, 0);
   // Value lists per input, per sector, built once and sorted once so
   // each rank below is a binary search (Phase 12: the old full scan
-  // per stock was quadratic, 248 ms at 5,530 rows). The universe list
-  // is only built when some sector is too small to rank within —
-  // at full-universe scale every sector clears the bar, so building
-  // and sorting it was pure waste. The plan is flattened once so the
-  // per-stock loop does no Object.entries or key lookups.
+  // per stock was quadratic). Companies with no sector tag never join a
+  // sector list; they rank against the universe list, which is built
+  // whenever any company needs it (unknown sector, or a sector with
+  // fewer than 5 values for the input). The plan is flattened once so
+  // the per-stock loop does no Object.entries or key lookups.
   let totalInputs = 0;
   const plan = Object.entries(SCORE_INPUTS).map(([factor, inputs]) => ({
     factor,
@@ -527,22 +589,21 @@ function computeScores(stocks, weights) {
     inputs: inputs.map(input => {
       totalInputs++;
       const sectors = {};
+      const allValues = [];
+      let needsUniverse = false;
       for (const stock of stocks) {
         const v = input.get(stock);
         if (v == null || !Number.isFinite(v)) continue;
-        const sec = stock.sector || 'all';
-        (sectors[sec] = sectors[sec] || []).push(v);
+        allValues.push(v);
+        if (stock.sector) (sectors[stock.sector] = sectors[stock.sector] || []).push(v);
+        else needsUniverse = true;
       }
-      let universe = null;
       for (const list of Object.values(sectors)) {
         list.sort((a, b) => a - b);
-        if (list.length < 5 && !universe) universe = [];
+        if (list.length < 5) needsUniverse = true;
       }
-      if (universe) {
-        for (const list of Object.values(sectors)) universe.push(...list);
-        universe.sort((a, b) => a - b);
-      }
-      return { get: input.get, dir: input.dir, sectors, universe };
+      const universe = needsUniverse ? allValues.sort((a, b) => a - b) : null;
+      return { get: input.get, label: input.label || input.key, dir: input.dir, sectors, universe };
     }),
   }));
   for (const stock of stocks) {
@@ -550,19 +611,25 @@ function computeScores(stocks, weights) {
     let presentInputs = 0;
     let weighted = 0;
     let weightSum = 0;
+    const presentLabels = [];
+    const missingLabels = [];
+    const basisCounts = { sector: 0, universe: 0 };
     for (const { factor, weight, inputs } of plan) {
       let sum = 0;
       let n = 0;
       for (const input of inputs) {
         const value = input.get(stock);
-        if (value == null || !Number.isFinite(value)) continue;
-        const sectorList = input.sectors[stock.sector || 'all'] || [];
-        const list = sectorList.length >= 5 ? sectorList : input.universe;
+        if (value == null || !Number.isFinite(value)) { missingLabels.push(input.label); continue; }
+        const sectorList = stock.sector ? (input.sectors[stock.sector] || []) : [];
+        const useSector = sectorList.length >= 5;
+        const list = useSector ? sectorList : input.universe;
         const rank = percentileRankSorted(list, value);
-        if (rank == null) continue;
+        if (rank == null) { missingLabels.push(input.label); continue; }
         sum += input.dir === 'low' ? 100 - rank : rank;
         n++;
         presentInputs++;
+        presentLabels.push(input.label);
+        basisCounts[useSector ? 'sector' : 'universe']++;
       }
       const score = n ? sum / n : null;
       factorScores[factor] = score;
@@ -575,17 +642,34 @@ function computeScores(stocks, weights) {
     stock.scoreNum = weightSum > 0 ? weighted / weightSum : null;
     stock.scoreConfidence = totalWeight > 0 ? weightSum / totalWeight : 0;
     stock.scoreInputs = `${presentInputs} of ${totalInputs} inputs`;
-    stock.score = stock.scoreNum != null ? String(Math.round(stock.scoreNum)) : '—';
+    stock.scoreInputsPresent = presentLabels;
+    stock.scoreInputsMissing = missingLabels;
+    stock.scoreBasisCounts = basisCounts;
+    stock.score = stock.scoreNum != null ? String(Math.round(stock.scoreNum)) : 'N/A';
   }
   return stocks;
 }
-function scoreBreakdown(stock) {
-  if (!stock.factorScores) return '';
+function scoreBreakdown(stock, weights, vintageLabel) {
+  if (!stock.factorScores) return 'Score N/A: not computed yet (summary data has not loaded). N/A is not a score of 0.';
+  const w = normalizeWeights(weights || DEFAULT_WEIGHTS);
   const parts = Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => {
     const v = stock.factorScores[factor];
-    return `${label} ${v == null ? '—' : Math.round(v)}`;
+    return `${label} ${v == null ? 'N/A' : Math.round(v)} (weight ${w[factor]})`;
   });
-  return `${parts.join(' · ')} · Based on ${stock.scoreInputs || 'no inputs'} · Confidence ${Math.round((stock.scoreConfidence || 0) * 100)}%`;
+  const basis = stock.scoreBasisCounts || { sector: 0, universe: 0 };
+  const basisText = basis.sector && basis.universe
+    ? `Ranked within sector for ${basis.sector} input(s), against the whole listed universe for ${basis.universe} (sector tag missing or fewer than 5 sector peers with that input)`
+    : basis.sector
+      ? 'Ranked within its sector on every input'
+      : 'Ranked against the whole listed universe (no sector tag for this company, or fewer than 5 sector peers with the input)';
+  const missing = (stock.scoreInputsMissing || []).length
+    ? ` Missing inputs, left out and never counted as 0: ${stock.scoreInputsMissing.join(', ')}.`
+    : '';
+  const present = (stock.scoreInputsPresent || []).length
+    ? ` Inputs used: ${stock.scoreInputsPresent.join(', ')}.`
+    : '';
+  const vintage = vintageLabel ? ` ${vintageLabel}; fundamentals are TTM SEC figures with per-company periods, price inputs are from that snapshot, not live.` : '';
+  return `${parts.join(' · ')} · Based on ${stock.scoreInputs || 'no inputs'} · Confidence ${Math.round((stock.scoreConfidence || 0) * 100)}% (share of total factor weight with data). ${basisText}.${present}${missing}${vintage} Ranking aid only, not a buy recommendation.`;
 }
 
 function passesFilters(stock, filters) {
@@ -762,26 +846,51 @@ function renderPills(filters) {
 }
 
 let universePromise = null;
+// Ticker -> stock row index, rebuilt only when the universe size
+// changes. Rows are mutated in place by quote/summary refresh, so the
+// indexed references always carry current values.
+let stockIndex = null;
+let stockIndexSize = -1;
+function stockByTicker(ticker) {
+  if (!stockIndex || stockIndexSize !== stocks.length) {
+    stockIndex = new Map(stocks.map(stock => [stock.ticker, stock]));
+    stockIndexSize = stocks.length;
+  }
+  return stockIndex.get(ticker) || null;
+}
 // Fetch the universe (search-index + 1.35MiB summary) only for a view
 // that needs it. Home and profile render without it; search uses the
 // API/search-index on demand in api-client.js.
+let universeFailed = false;
 function ensureUniverse() {
   if (!universePromise) {
-    universePromise = loadUniverse().catch(() => { universePromise = null; });
+    universePromise = loadUniverse().then(ok => {
+      // loadUniverse handles its own errors, so the promise resolves
+      // even on failure; without this reset a failed first load could
+      // never be retried and the table sat on "Loading…" for good.
+      if (!ok) universePromise = null;
+      return ok;
+    });
   }
   return universePromise;
 }
 async function loadUniverse() {
   try {
-    const response = await fetch('data/search-index.json', { cache: 'default' });
+    const response = await fetchWithTimeout('data/search-index.json', 30000);
     if (!response.ok) throw new Error(`Universe list unavailable: ${response.status}`);
     const index = await response.json();
-    stocks = index.map(entry => ({
+    if (!Array.isArray(index)) throw new Error('Universe list is malformed');
+    stocks = index
+      .filter(entry => entry && typeof entry.symbol === 'string' && entry.symbol
+        && typeof entry.name === 'string')
+      .map(entry => ({
       ticker: entry.symbol, name: entry.name, sector: sectorSlug(entry.sector),
+      sectorLabel: entry.sector || 'N/A',
       icon: entry.symbol[0], price: '—', change: '—', cap: '—', pe: '—', roe: '—', growth: '—', roce: '—', debt: '—', score: '—',
       capNum: null, peNum: null, roeNum: null, growthNum: null, priceNum: null, changeNum: null,
       divYieldNum: null, roceNum: null, debtNum: null, epsNum: null, bvNum: null, instPct: null, insiderPct: null,
       scoreNum: null, scoreConfidence: null, factorScores: null, scoreInputs: '',
+      scoreInputsPresent: [], scoreInputsMissing: [], scoreBasisCounts: null,
       evNum: null, psNum: null, pfcfNum: null, fcfYieldNum: null, pegNum: null, roaNum: null,
       grossMarginNum: null, opMarginNum: null, netMarginNum: null, quickRatioNum: null, currentRatioNum: null,
       interestCoverageNum: null, revCagr3yNum: null, revCagr5yNum: null, epsCagr3yNum: null, epsCagr5yNum: null,
@@ -793,7 +902,9 @@ async function loadUniverse() {
       epsCagr3y: '—', epsCagr5y: '—', fcfGrowth: '—', fcfTtm: '—', netDebt: '—',
       fcfMargin: '—', roic: '—', cashConversion: '—', netDebtEbitda: '—', evEbitda: '—',
       sharesCagr3y: '—', sbcPct: '—',
-    }));
+      }));
+    if (!stocks.length) throw new Error('Universe list is empty');
+    universeFailed = false;
     stocksLoaded = true;
     currentPage = 1;
     // Counts in user-facing strings come from the loaded universe, so
@@ -805,8 +916,13 @@ async function loadUniverse() {
     renderRows();
     loadSummary();
     loadPageData();
+    return true;
   } catch (error) {
-    document.querySelector('#resultRange').textContent = 'Could not load the company list. Search still works.';
+    universeFailed = true;
+    const range = document.querySelector('#resultRange');
+    if (range) range.textContent = 'Could not load the company list. Search still works. Reopen the screener to retry.';
+    if (!document.querySelector('#discoverView').hidden) renderDiscover();
+    return false;
   }
 }
 
@@ -961,6 +1077,12 @@ function normalizeFormulaExpr(expr) {
   return out;
 }
 function parseFormula(expr, validFields) {
+  // Stored formulas are untrusted: an unbounded expression builds a
+  // left-deep AST whose evaluation recurses once per term and can
+  // stack-overflow the whole app on load. Real formulas are short.
+  if (typeof expr !== 'string' || expr.length > 500) {
+    return { ok: false, error: 'Formula is too long (500 characters max)' };
+  }
   const tokens = [];
   const re = /\s*([A-Za-z][A-Za-z0-9]*|\d+(?:\.\d+)?|\.\d+|[+\-*/()])/y;
   let pos = 0;
@@ -976,6 +1098,7 @@ function parseFormula(expr, validFields) {
     else tokens.push({ t: 'field', name: raw });
   }
   if (!tokens.length) return { ok: false, error: 'Formula is empty' };
+  if (tokens.length > 200) return { ok: false, error: 'Formula has too many terms (200 max)' };
   let i = 0;
   const peek = () => tokens[i] && tokens[i].t === 'op' ? tokens[i].v : null;
   const next = () => tokens[i++];
@@ -1037,7 +1160,7 @@ function evalFormulaAst(ast, stock) {
 // --- CSV export (Phase 2): the full filtered result set, not just the
 // visible page, as raw numbers (empty where a value is missing). Pure.
 const CSV_COLUMNS = [
-  ['ticker', 'Ticker'], ['name', 'Name'], ['sector', 'Sector'],
+  ['ticker', 'Ticker'], ['name', 'Name'], ['sectorLabel', 'Sector'],
   ['priceNum', 'Price'], ['changeNum', '1D change %'], ['capNum', 'Market cap'],
   ['evNum', 'Enterprise value'], ['peNum', 'P/E'], ['psNum', 'P/S'], ['pfcfNum', 'P/FCF'],
   ['fcfYieldNum', 'FCF yield'], ['pegNum', 'PEG'], ['roeNum', 'ROE'], ['roaNum', 'ROA'],
@@ -1054,7 +1177,7 @@ const CSV_COLUMNS = [
 ];
 // Advanced-filter field picker: every numeric CSV column (all of them are
 // real summary fields), in CSV order.
-const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sector');
+const ADVANCED_FIELDS = CSV_COLUMNS.filter(([key]) => key !== 'ticker' && key !== 'name' && key !== 'sectorLabel');
 // Advanced-filter field picker (batch 2g): the 38 numeric summary fields
 // plus one entry per valid custom formula, so a formula can be filtered
 // on like any other field. Pure: the caller passes formulaColumns().
@@ -1069,7 +1192,7 @@ function csvCell(value) {
   // Phase 11: neutralize spreadsheet formula injection -- a text cell
   // starting with =, +, -, @ (or tab/CR before one) would execute as a
   // formula when the CSV is opened; a leading apostrophe forces text.
-  if (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
+  if (/^[\s\uFEFF\u0000-\u001F]*[=+\-@|]/.test(text) || /^[\t\r\uFEFF]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 // Export columns: the CSV set plus one column per valid custom formula
@@ -1087,7 +1210,7 @@ function rowsToCsv(rows, columns) {
 }
 function exportResultsCsv() {
   const rows = filteredSortedStocks();
-  const blob = new Blob([rowsToCsv(rows, exportColumns(formulaColumns()))], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\uFEFF' + rowsToCsv(rows, exportColumns(formulaColumns()))], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -1106,7 +1229,10 @@ function exportResultsCsv() {
 // cell, and the header row is bold. Pure: rowsToXlsx returns a
 // Uint8Array, so the Node tests can check the ZIP structure.
 function xlsxEscapeXml(text) {
-  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Strip characters XML 1.0 forbids (control chars from a crafted
+  // company/formula name made Excel refuse the whole workbook).
+  return String(text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function xlsxCrc32(bytes) {
   let table = xlsxCrc32.table;
@@ -1306,7 +1432,7 @@ function fmtFormulaValue(v) {
   if (abs >= 100) return v.toFixed(1);
   return v.toFixed(2);
 }
-// Recompute every custom formula for every stock (5,530 x a few formulas
+// Recompute every custom formula for every stock (5,515 x a few formulas
 // is trivial). Called after the summary loads, after live quotes refresh
 // (price/change feed formula inputs), and whenever formulas change.
 function computeFormulaValues() {
@@ -1357,13 +1483,22 @@ function applyColumnOrderToHead() {
     if (th) headRow.insertBefore(th, lastTh);
   }
 }
+const NA_CELL = '<span class="na-cell" title="Not available in the loaded data. N/A is missing data, never a value of 0.">N/A</span>';
 function columnCell(key, s) {
-  if (key === 'change') return `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`;
-  if (key === 'growth') return `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`;
+  if (key === 'sector') return s.sectorLabel && s.sectorLabel !== 'N/A'
+    ? escapeHtml(s.sectorLabel)
+    : '<span class="na-cell" title="No sector tag in the universe snapshot (tags cover the 517 S&P 500 + Nasdaq-100 members). Score ranks this company against the whole listed universe.">N/A</span>';
+  if (key === 'change') return s.change === '—' ? NA_CELL : `<span class="${s.change.startsWith('-') ? 'negative' : 'positive'}">${escapeHtml(s.change)}</span>`;
+  if (key === 'growth') return s.growth === '—' ? NA_CELL : `<span class="${s.growth.startsWith('-') ? 'negative' : 'growth'}">${escapeHtml(s.growth)}</span>`;
   if (key === 'capBucket') { const b = capBucketOf(s.capNum); return `<span class="cap-badge cap-${b.key}" title="${b.label}: ${b.range}">${b.label.replace(' cap', '')}</span>`; }
-  if (key === 'score') return s.scoreNum != null ? `<span title="${escapeHtml(scoreBreakdown(s))}">${escapeHtml(s.score)}</span>` : '—';
-  if (key.startsWith('formula:')) return fmtFormulaValue(s[key]);
-  return escapeHtml(s[key]);
+  if (key === 'score') {
+    const tip = escapeHtml(scoreBreakdown(s, scoreWeights, summaryVintageLabel()));
+    return s.scoreNum != null
+      ? `<span class="score-cell" tabindex="0" title="${tip}" aria-label="Score ${escapeHtml(s.score)}. ${tip}"><b>${escapeHtml(s.score)}</b><small>${escapeHtml((s.scoreInputs || '').replace(' inputs', ''))} inputs · ${Math.round((s.scoreConfidence || 0) * 100)}% conf.</small></span>`
+      : `<span class="na-cell" tabindex="0" title="${tip}" aria-label="Score not available. ${tip}">N/A</span>`;
+  }
+  if (key.startsWith('formula:')) { const v = fmtFormulaValue(s[key]); return v === '—' ? NA_CELL : v; }
+  return s[key] === '—' || s[key] == null ? NA_CELL : escapeHtml(s[key]);
 }
 
 function renderRows() {
@@ -1382,7 +1517,7 @@ function renderRows() {
   const cols = orderedColumns();
   tbody.innerHTML = page.map((s, index) => {
     const cell = (col, html) => visibleCols.has(col) ? `<td>${html}</td>` : '';
-    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-label="Save ${escapeHtml(s.ticker)}"><span class="star-glyph" aria-hidden="true">${favorites.has(s.ticker) ? '★' : '☆'}</span></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cols.map(([key]) => cell(key, columnCell(key, s))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><span aria-hidden="true">›</span></button></td></tr>`;
+    return `<tr><td><button class="star ${favorites.has(s.ticker) ? 'active' : ''}" data-star="${escapeHtml(s.ticker)}" aria-pressed="${favorites.has(s.ticker)}" aria-label="${favorites.has(s.ticker) ? 'Remove' : 'Save'} ${escapeHtml(s.ticker)} ${favorites.has(s.ticker) ? 'from' : 'to'} watchlist"><span class="star-glyph" aria-hidden="true">${favorites.has(s.ticker) ? '★' : '☆'}</span></button></td><td><button class="company-cell row-button" data-stock="${escapeHtml(s.ticker)}"><span class="company-icon">${escapeHtml(s.icon)}</span><span><span class="company-name">${escapeHtml(s.name)}</span><span class="company-ticker">${escapeHtml(s.ticker)}</span></span></button></td>${cols.map(([key]) => cell(key, columnCell(key, s))).join('')}<td><button class="row-button" data-stock="${escapeHtml(s.ticker)}" aria-label="View ${escapeHtml(s.name)}"><span aria-hidden="true">›</span></button></td></tr>`;
   }).join('');
   document.querySelector('#resultCount').textContent = stocksLoaded ? String(visible.length) : '—';
   const rcLabel = document.querySelector('#resultCountLabel');
@@ -1470,19 +1605,22 @@ function setMarketStatus(status, timeText) {
   const homeTime = document.querySelector('#homeQuoteTime');
   if (homeTime) homeTime.textContent = timeText || 'Delayed quotes · Yahoo Finance';
 }
+let refreshQuotesSeq = 0;
 async function refreshQuotes() {
   const page = currentPageStocks();
   if (!page.length) return;
+  const seq = ++refreshQuotesSeq;
   try {
     const { quotes, updatedAt } = await NorthstarAPI.quotes(page.map(stock => stock.ticker));
     quotes.forEach(quote => {
-      const stock = stocks.find(item => item.ticker === quote.symbol);
+      const stock = stockByTicker(quote.symbol);
       if (!stock) return;
       stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
       stock.priceNum = fin(quote.price);
       stock.changeNum = fin(quote.changePercent);
     });
+    if (seq !== refreshQuotesSeq) return; // superseded by a newer page/refresh
     lastQuotesAt = fin(updatedAt) != null && updatedAt > 0 ? new Date(updatedAt * 1000) : null;
     computeFormulaValues();
     renderRows();
@@ -1490,6 +1628,7 @@ async function refreshQuotes() {
     evaluateAlerts(quotes);
     evaluateFundamentalAlertsNow();
   } catch (error) {
+    if (seq !== refreshQuotesSeq) return;
     setMarketStatus('Quote feed unavailable', lastQuotesAt ? `Showing last values from ${marketTime(lastQuotesAt)} ET` : 'No quotes yet');
   }
 }
@@ -1596,7 +1735,7 @@ const searchMessage = document.querySelector('#searchMessage');
 const searchResults = document.querySelector('#searchResults');
 document.querySelector('#openSearch').addEventListener('click', () => { stockSearch.hidden = false; searchInput.focus(); });
 document.querySelector('#closeSearch').addEventListener('click', () => { stockSearch.hidden = true; searchResults.hidden = true; });
-// Visible company finder above the results table: filters the 5,530 by
+// Visible company finder above the results table: filters the 5,515 by
 // ticker or name as you type, so nobody has to page through the list.
 const companySearchInput = document.querySelector('#companySearch');
 const clearCompanySearch = document.querySelector('#clearCompanySearch');
@@ -1617,20 +1756,23 @@ if (companySearchInput) {
   });
 }
 let searchTimer = null;
+let searchSeq = 0;
 let lastSuggestions = [];
 searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
   const query = searchInput.value.trim();
-  if (query.length < 2) { searchResults.hidden = true; searchResults.innerHTML = ''; lastSuggestions = []; return; }
+  if (query.length < 2) { searchSeq++; searchResults.hidden = true; searchResults.innerHTML = ''; lastSuggestions = []; return; }
+  const seq = ++searchSeq;
   searchTimer = setTimeout(async () => {
     try {
       const results = await NorthstarAPI.search(query);
+      if (seq !== searchSeq) return; // a newer keystroke owns the list
       lastSuggestions = results;
       if (!results.length) {
         searchResults.innerHTML = '';
         searchResults.hidden = true;
         searchMessage.textContent = NorthstarAPI.staticMode
-          ? 'No match in the S&P 500 / Nasdaq-100 set. Try a ticker instead.'
+          ? 'No match in the listed-company universe. Try a ticker instead.'
           : 'No match. Try a ticker instead.';
         return;
       }
@@ -1638,7 +1780,9 @@ searchInput.addEventListener('input', () => {
         `<button type="button" data-symbol="${escapeHtml(result.symbol)}"><b>${escapeHtml(result.symbol)}</b><span>${escapeHtml(result.name)}</span><em>${escapeHtml(result.sector || '')}</em></button>`).join('');
       searchResults.hidden = false;
     } catch (error) {
+      if (seq !== searchSeq) return;
       searchResults.hidden = true;
+      searchMessage.textContent = 'Search is unavailable right now. Try a ticker instead.';
     }
   }, 250);
 });
@@ -1664,12 +1808,12 @@ async function openSearchedTicker(ticker, fallbackName) {
     // Outside the universe (live mode only): the profile still opens from
     // the API; the ticker is not added to the universe table.
     renderRows(); window.openProfile?.(ticker); stockSearch.hidden = true; searchResults.hidden = true; searchInput.value = '';
-    searchMessage.textContent = 'Search any company in the S&P 500 or Nasdaq-100, or enter a US ticker.';
+    searchMessage.textContent = 'Search any listed US company, or enter a US ticker.';
     if (typeof homeSearchInput !== 'undefined' && homeSearchInput) { homeSearchInput.value = ''; homeSearchResults.hidden = true; homeSearchResults.innerHTML = ''; if (homeSearchMessage) homeSearchMessage.textContent = ''; }
     return true;
   } catch (error) {
     searchMessage.textContent = NorthstarAPI.staticMode
-      ? `No data for ${ticker} on this site — it is outside the S&P 500 / Nasdaq-100 set. The live version covers any US ticker.`
+      ? `No data for ${ticker} on this site — it is outside the listed-company universe on this site. The live version covers any US ticker.`
       : `Could not find a current quote for ${ticker}. Try a listed US ticker.`;
     if (typeof homeSearchMessage !== 'undefined' && homeSearchMessage) homeSearchMessage.textContent = searchMessage.textContent;
     return false;
@@ -1692,19 +1836,22 @@ const homeSearchInput = document.querySelector('#homeSearchInput');
 const homeSearchResults = document.querySelector('#homeSearchResults');
 const homeSearchMessage = document.querySelector('#homeSearchMessage');
 let homeSearchTimer = null;
+let homeSearchSeq = 0;
 let homeSuggestions = [];
 homeSearchInput.addEventListener('input', () => {
   clearTimeout(homeSearchTimer);
   const query = homeSearchInput.value.trim();
-  if (query.length < 2) { homeSearchResults.hidden = true; homeSearchResults.innerHTML = ''; homeSuggestions = []; homeSearchMessage.textContent = ''; return; }
+  if (query.length < 2) { homeSearchSeq++; homeSearchResults.hidden = true; homeSearchResults.innerHTML = ''; homeSuggestions = []; homeSearchMessage.textContent = ''; return; }
+  const seq = ++homeSearchSeq;
   homeSearchTimer = setTimeout(async () => {
     try {
       const results = await NorthstarAPI.search(query);
+      if (seq !== homeSearchSeq) return;
       homeSuggestions = results;
       if (!results.length) {
         homeSearchResults.innerHTML = '';
         homeSearchResults.hidden = true;
-        homeSearchMessage.textContent = 'No match in the S&P 500 / Nasdaq-100 set. Try a ticker instead.';
+        homeSearchMessage.textContent = 'No match in the listed-company universe. Try a ticker instead.';
         return;
       }
       homeSearchMessage.textContent = '';
@@ -1712,6 +1859,7 @@ homeSearchInput.addEventListener('input', () => {
         `<button type="button" data-symbol="${escapeHtml(result.symbol)}"><b>${escapeHtml(result.symbol)}</b><span>${escapeHtml(result.name)}</span><em>${escapeHtml(result.sector || '')}</em></button>`).join('');
       homeSearchResults.hidden = false;
     } catch (error) {
+      if (seq !== homeSearchSeq) return;
       homeSearchResults.hidden = true;
       homeSearchMessage.textContent = 'Search is unavailable right now. Try a ticker instead.';
     }
@@ -1739,7 +1887,11 @@ document.querySelector('#homeChips').addEventListener('click', event => {
   openSearchedTicker(chip.dataset.symbol);
 });
 const stripMap = [['#mkt-sp', '^GSPC'], ['#mkt-nq', '^IXIC'], ['#mkt-dj', '^DJI'], ['#mkt-vix', '^VIX']];
+let refreshStripInFlight = false;
+let stripRetrying = false;
 async function refreshStrip(attempt = 0) {
+  if (refreshStripInFlight && attempt === 0) return; // timers must not stack
+  refreshStripInFlight = true;
   try {
     const { quotes, updatedAt } = await NorthstarAPI.quotes(stripMap.map(([, symbol]) => symbol));
     stripMap.forEach(([selector, symbol]) => {
@@ -1762,15 +1914,21 @@ async function refreshStrip(attempt = 0) {
     // the next scheduled refresh. A failed endpoint is not hammered, and
     // the strip keeps showing dashes — never stale numbers as if live.
     if (attempt < 3) {
+      // Keep the in-flight flag through the backoff so the minute
+      // timer cannot start a parallel strip refresh.
       setTimeout(() => refreshStrip(attempt + 1), 1000 * Math.pow(2, attempt));
+      stripRetrying = true;
       return;
     }
     setMarketStatus('Data unavailable', lastStripAt ? `Last good values from ${marketTime(lastStripAt)} ET` : 'Index values not loaded yet');
+  } finally {
+    if (!stripRetrying) refreshStripInFlight = false;
+    stripRetrying = false;
   }
 }
 function fmtCap(value) { const v = (typeof value === 'number' && Number.isFinite(value)) ? value : null; if (v == null) return '—'; if (Math.abs(v) >= 1e12) return `$${(v / 1e12).toFixed(2)}T`; if (Math.abs(v) >= 1e9) return `$${(v / 1e9).toFixed(1)}B`; return `$${(v / 1e6).toFixed(0)}M`; }
 function loadPageData() {
-  // Quotes for the visible page only — never all 5,530 at once. Fundamentals
+  // Quotes for the visible page only — never all 5,515 at once. Fundamentals
   // stay on the daily summary snapshot (see loadSummary); refreshing them
   // per page would mix two snapshots in one table.
   refreshQuotes();
@@ -1785,7 +1943,15 @@ function showToast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3000);
 }
-function closePopover() { popoverEl.hidden = true; popoverEl.innerHTML = ''; }
+let popoverOpener = null;
+function closePopover() {
+  popoverEl.hidden = true; popoverEl.innerHTML = '';
+  if (popoverOpener && document.contains(popoverOpener)) popoverOpener.focus();
+  popoverOpener = null;
+}
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !popoverEl.hidden) closePopover();
+});
 // The click that opens a popover is still bubbling when the document
 // handler below runs. lucide.createIcons() replaces the icon inside
 // the opener button, detaching the click target, so the handler would
@@ -1794,6 +1960,7 @@ function closePopover() { popoverEl.hidden = true; popoverEl.innerHTML = ''; }
 // timer clears the flag right after, so a later click still closes.
 let popoverSuppressClose = false;
 function openPopover(html) {
+  popoverOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   popoverEl.innerHTML = html;
   popoverEl.hidden = false;
   popoverSuppressClose = true;
@@ -1807,7 +1974,10 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { closePopover(); closeMobileFilters(); } });
 
 // --- Columns: choose which data columns the table shows (persisted) ---
-const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market cap'], ['capBucket', 'Size'], ['pe', 'P/E'], ['roe', 'ROE'], ['growth', 'Revenue growth'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['score', 'Score'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['fcfYield', 'FCF yield'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
+// Default table (plus the fixed Company column): Price, Market cap, P/E,
+// Revenue growth, ROE, ROCE, Debt / equity, FCF yield, Score, Sector.
+// Every other column stays available in Configure columns.
+const BASE_COLS = [['price', 'Price'], ['cap', 'Market cap'], ['pe', 'P/E'], ['growth', 'Revenue growth'], ['roe', 'ROE'], ['roce', 'ROCE'], ['debt', 'Debt / equity'], ['fcfYield', 'FCF yield'], ['score', 'Score'], ['sector', 'Sector'], ['change', '1D change'], ['capBucket', 'Size'], ['ev', 'Enterprise value'], ['ps', 'P/S'], ['pfcf', 'P/FCF'], ['peg', 'PEG'], ['roa', 'ROA'], ['grossMargin', 'Gross margin'], ['opMargin', 'Operating margin'], ['netMargin', 'Net margin'], ['quickRatio', 'Quick ratio'], ['currentRatio', 'Current ratio'], ['interestCoverage', 'Interest coverage'], ['revCagr3y', 'Revenue CAGR 3Y'], ['revCagr5y', 'Revenue CAGR 5Y'], ['epsCagr3y', 'EPS CAGR 3Y'], ['epsCagr5y', 'EPS CAGR 5Y'], ['fcfGrowth', 'FCF growth'], ['fcfTtm', 'FCF (TTM)'], ['netDebt', 'Net debt'], ['fcfMargin', 'FCF margin'], ['roic', 'ROIC'], ['cashConversion', 'Cash conversion'], ['netDebtEbitda', 'Net debt / EBITDA'], ['evEbitda', 'EV / EBITDA'], ['sharesCagr3y', 'Share dilution 3Y'], ['sbcPct', 'SBC / revenue']];
 // Custom formulas (batch 2d): stored on this device, each a [key, name]
 // column pair. A formula whose expression no longer parses is kept in
 // the list with its error but gets no column, so bad data never breaks
@@ -1815,7 +1985,8 @@ const BASE_COLS = [['price', 'Price'], ['change', '1D change'], ['cap', 'Market 
 let customFormulas = (Array.isArray(lsGet(LS_KEYS.formulas, []))
   ? lsGet(LS_KEYS.formulas, []) : [])
   .filter(f => f && typeof f === 'object' && /^[A-Za-z0-9_-]{1,64}$/.test(f.id || '')
-    && typeof f.name === 'string' && typeof f.expr === 'string')
+    && typeof f.name === 'string' && f.name.length <= 120
+    && typeof f.expr === 'string' && f.expr.length <= 500)
   .slice(0, 50);
 function validFormulaFields() {
   // The 38 advanced fields plus the formula-only fields (batch 2j):
@@ -1838,7 +2009,7 @@ let COLS = [...BASE_COLS, ...formulaColumns()];
 // Batch-2b metric columns are opt-in: they stay hidden until the user
 // turns them on in Configure columns, so the table does not widen for
 // everyone the day the metrics land.
-const OPT_IN_COLS = new Set(['ev', 'ps', 'pfcf', 'fcfYield', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']);
+const OPT_IN_COLS = new Set(['change', 'capBucket', 'ev', 'ps', 'pfcf', 'peg', 'roa', 'grossMargin', 'opMargin', 'netMargin', 'quickRatio', 'currentRatio', 'interestCoverage', 'revCagr3y', 'revCagr5y', 'epsCagr3y', 'epsCagr5y', 'fcfGrowth', 'fcfTtm', 'netDebt', 'fcfMargin', 'roic', 'cashConversion', 'netDebtEbitda', 'evEbitda', 'sharesCagr3y', 'sbcPct']);
 const storedCols = lsGet(LS_KEYS.columns, null);
 let visibleCols = new Set(Array.isArray(storedCols)
   ? storedCols.filter(k => typeof k === 'string')
@@ -1913,7 +2084,7 @@ function openScoreWeights() {
   openPopover(`<h3>Scoring weights</h3><p class="popover-note">Weights add up to 100 by default. Change any of them and the scores update. Saved on this device.</p>${Object.entries(SCORE_FACTOR_LABELS).map(([factor, label]) => `<label class="score-weight-row">${label}<input type="number" min="0" max="100" step="1" value="${scoreWeights[factor]}" data-weight="${factor}" /></label>`).join('')}<button class="button button-dark full" data-reset-weights>Reset to defaults</button>`);
 }
 function openScoreMethod() {
-  openPopover(`<h3>How scoring works</h3><p class="popover-note">Five factors, each 0–100, ranked against other companies in the same sector. Quality (ROE, ROCE) 25 · Growth (revenue growth) 20 · Valuation (P/E, price/book) 25 · Momentum (today's move) 15 · Risk (debt/equity) 15. A factor with no data is left out and the composite is rescaled over the factors that have data, so a missing value never counts as zero. Confidence is the share of the total weight the score rests on; hover a score to see its factor breakdown. Scores use the daily summary snapshot from SEC filings, not live prices.</p><p class="popover-note"><a href="https://github.com/Kishoresaketi/Northstar-Us-Stock-Screener/blob/main/docs/scoring-methodology.md" target="_blank" rel="noopener">Full methodology</a></p><button class="button button-dark full" data-close-popover>Done</button>`);
+  openPopover(`<h3>How scoring works</h3><p class="popover-note">Five factors, each 0–100, for every company in the ${universeCountLabel()}-company listed universe. Inputs rank within the company's sector when a sector tag exists (tags cover the 517 S&P 500 + Nasdaq-100 members) and at least 5 sector peers have the input; otherwise they rank against the whole universe, and each score's tooltip says which basis was used. Quality (ROE, ROCE) weight 25 · Growth (revenue growth TTM) 20 · Valuation (P/E, price/book) 25 · Momentum (price change today, snapshot) 15 · Risk (debt/equity) 15. A factor with no data is left out and the composite is rescaled over the factors that have data, so a missing value never counts as zero; a score with no usable inputs shows N/A, not 0. Confidence is the share of the total weight the score rests on, shown under each score with its input count. Scores use the daily summary snapshot (${escapeHtml(summaryVintageLabel())}; TTM SEC fundamentals, per-company periods), not live prices. A ranking aid, not a buy recommendation.</p><p class="popover-note"><a href="https://github.com/Kishoresaketi/Northstar-Us-Stock-Screener/blob/main/docs/scoring-methodology.md" target="_blank" rel="noopener">Full methodology</a></p><button class="button button-dark full" data-close-popover>Done</button>`);
 }
 document.querySelector('#scoreWeightsBtn').addEventListener('click', () => openScoreWeights());
 document.querySelector('#scoreMethodBtn').addEventListener('click', () => openScoreMethod());
@@ -2152,7 +2323,7 @@ function renderFormulaList() {
   if (!parsed.length) { list.innerHTML = '<p class="filter-note">No custom formulas yet.</p>'; return; }
   list.innerHTML = parsed.map(f => {
     const count = f.ast ? stocks.filter(s => s[`formula:${f.id}`] != null).length : 0;
-    return `<div class="formula-item"><div><b>${escapeHtml(f.name)}</b><span>${escapeHtml(f.expr)}</span>${f.error ? `<span class="formula-error">${escapeHtml(f.error)}</span>` : `<span>${count} of ${stocks.length || 5530} have a value</span>`}</div><button class="icon-button" type="button" data-delete-formula="${escapeHtml(f.id)}" aria-label="Delete ${escapeHtml(f.name)}">×</button></div>`;
+    return `<div class="formula-item"><div><b>${escapeHtml(f.name)}</b><span>${escapeHtml(f.expr)}</span>${f.error ? `<span class="formula-error">${escapeHtml(f.error)}</span>` : `<span>${count} of ${stocks.length || UNIVERSE_FALLBACK_COUNT} have a value</span>`}</div><button class="icon-button" type="button" data-delete-formula="${escapeHtml(f.id)}" aria-label="Delete ${escapeHtml(f.name)}">×</button></div>`;
   }).join('');
 }
 function refreshFormulas() {
@@ -2285,13 +2456,14 @@ async function loadOwnership() {
     }
     if (!response.ok) throw new Error(`Ownership data unavailable: ${response.status}`);
     const data = await response.json();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Ownership data is malformed');
     ownershipQuarter = data.label || data.quarter || '';
     let covered = 0;
     stocks.forEach(stock => {
       const entry = data.entries && data.entries[stock.ticker];
       if (!entry) return;
-      stock.instPct = entry.institutions ? entry.institutions.pct ?? null : null;
-      stock.insiderPct = entry.insiders ? entry.insiders.total_pct ?? null : null;
+      stock.instPct = entry.institutions ? fin(entry.institutions.pct) : null;
+      stock.insiderPct = entry.insiders ? fin(entry.insiders.total_pct) : null;
       if (stock.instPct != null) covered += 1;
     });
     ownershipLoaded = true;
@@ -2447,10 +2619,11 @@ document.querySelector('#notificationsBtn').addEventListener('click', event => {
 });
 document.querySelector('#accountBtn').addEventListener('click', event => {
   event.currentTarget.setAttribute('data-popover-opener', '');
-  openPopover(`<h3>Guest — local only</h3><p class="popover-note">There is no Northstar account. Everything you save — ${favorites.size} starred ${favorites.size === 1 ? 'company' : 'companies'}, ${watchlistState.lists.length} watchlists, ${savedScreens().length} saved screens, ${loadAlerts().length} price alerts, ${loadFundAlerts().length} fundamental alerts, ${loadPortfolio().length} portfolio holdings — lives only in this browser and is never sent anywhere.</p><button class="button button-quiet full" id="clearSavedData">Clear all saved data</button><button class="button button-quiet full" data-close-popover>Close</button>`);
+  openPopover(`<h3>Guest — local only</h3><p class="popover-note">There is no Northstar account. Everything you save — ${favorites.size} starred ${favorites.size === 1 ? 'company' : 'companies'}, ${watchlistState.lists.length} watchlists, ${savedScreens().length} saved screens, ${loadAlerts().length} price alerts, ${loadFundAlerts().length} fundamental alerts, ${loadPortfolio().length} portfolio holdings — lives only in this browser and is never sent to a Northstar account. Anyone who can use this browser profile can see and export it, and clearing site data deletes it. Exported JSON/CSV files are unencrypted, so store them like financial records.</p><button class="button button-quiet full" id="clearSavedData">Clear all saved data</button><button class="button button-quiet full" data-close-popover>Close</button>`);
   document.querySelector('#clearSavedData').addEventListener('click', () => {
-    if (!confirm('Delete all Northstar data saved in this browser (stars, watchlists and thesis notes, screens, alerts, notifications, portfolio holdings, column choices, saved peer groups)?')) return;
-    Object.values(LS_KEYS).forEach(key => { try { localStorage.removeItem(key); } catch (error) { /* ignore */ } });
+    if (!confirm('Delete all Northstar data saved in this browser (stars, watchlists and thesis notes, screens, alerts, notifications, portfolio holdings, column choices, custom formulas, score weights, saved peer groups, volume-scanner symbols and alerts)? Your Classic/V2 look and cookie choice are kept.')) return;
+    [...Object.values(LS_KEYS), 'northstar.v1.volumeAlerts', 'northstar.v1.volumeSymbols']
+      .forEach(key => { try { localStorage.removeItem(key); } catch (error) { /* ignore */ } });
     favorites.clear();
     watchlistState = normalizeWatchlists(null, []);
     wlUnevaluatedIds = new Set();
@@ -2473,66 +2646,191 @@ document.querySelector('#accountBtn').addEventListener('click', event => {
 function portfolioRows(holdings, stocks) {
   const byTicker = new Map((stocks || []).map(s => [s.ticker, s]));
   const rows = [];
-  let totalCost = 0, totalValue = 0, valued = 0;
+  let totalCost = 0, totalValue = 0, valued = 0, valuedCost = 0;
+  let dayGain = 0, dayCovered = 0, yieldValue = 0, yieldCoveredValue = 0, yieldCovered = 0;
   for (const h of holdings || []) {
+    if (!h || !Number.isFinite(h.shares) || !Number.isFinite(h.cost)) continue;
     const stock = byTicker.get(h.ticker);
-    const price = stock ? stock.priceNum : null;
+    const rawPrice = stock ? stock.priceNum : null;
+    // A missing, non-finite or negative snapshot price is "no price",
+    // never a value: NaN/negative prices used to poison every total.
+    const price = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
     const basis = h.shares * h.cost;
-    const value = price != null ? h.shares * price : null;
+    const value = price != null && Number.isFinite(h.shares * price) ? h.shares * price : null;
     const gain = value != null ? value - basis : null;
+    const changeNum = stock && Number.isFinite(stock.changeNum) && stock.changeNum > -100
+      ? stock.changeNum : null;
+    // 1D gain backed out of today's percent move: value - value/(1+r).
+    const rowDayGain = value != null && changeNum != null
+      ? value - value / (1 + changeNum / 100) : null;
+    const divYieldNum = stock && Number.isFinite(stock.divYieldNum) && stock.divYieldNum >= 0
+      ? stock.divYieldNum : null;
     totalCost += basis;
-    if (value != null) { totalValue += value; valued++; }
-    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), sector: stock ? stock.sector : null, shares: h.shares, cost: h.cost, date: h.date || null, price, basis, value, gain, gainPct: gain != null && basis ? gain / basis : null });
+    if (value != null) {
+      totalValue += value; valued++; valuedCost += basis;
+      if (rowDayGain != null) { dayGain += rowDayGain; dayCovered++; }
+      if (divYieldNum != null) {
+        yieldValue += value * divYieldNum; yieldCoveredValue += value; yieldCovered++;
+      }
+    }
+    rows.push({ ticker: h.ticker, name: stock ? stock.name : h.ticker, icon: stock ? stock.icon : h.ticker.slice(0, 2), sector: stock ? stock.sector : null, shares: h.shares, cost: h.cost, date: h.date || null, price, basis, value, gain, gainPct: gain != null && basis > 0 ? gain / basis : null, changeNum, dayGain: rowDayGain, divYieldNum });
   }
-  return { rows, totals: { totalCost, totalValue, totalGain: totalValue - totalCost, totalGainPct: totalCost ? (totalValue - totalCost) / totalCost : null, valued } };
+  // P/L covers priced holdings only: totalValue - totalCost charged
+  // the cost of unpriced holdings against a value that excludes them,
+  // inventing a loss. valuedCost is the matching denominator.
+  const totalGain = valued ? totalValue - valuedCost : null;
+  return { rows, totals: { totalCost, totalValue, valuedCost, unvaluedCost: totalCost - valuedCost, totalGain, totalGainPct: totalGain != null && valuedCost > 0 ? totalGain / valuedCost : null, valued, dayGain: dayCovered ? dayGain : null, dayCovered, weightedDivYield: yieldCoveredValue > 0 ? yieldValue / yieldCoveredValue : null, yieldCovered } };
 }
-// parsePortfolioCsv() validates one holding per line: ticker,shares,cost
-// per share. Unknown tickers and bad numbers are reported per line and
-// skipped, never imported. Pure: no DOM, no storage.
+// parsePortfolioCsv() validates holdings from CSV text. Accepted:
+// headerless ticker,shares,cost[,date] rows, or a header row naming
+// ticker/symbol, shares/quantity, a cost column (cost, cost per
+// share, avg/average cost -- never a bare "price", which in broker
+// exports is the current price, not cost) and optionally date.
+// Quoted fields, $ and thousands separators in numbers, a UTF-8 BOM
+// and CRLF are handled. Unknown tickers and bad numbers are reported
+// per line and skipped, never imported; a repeated ticker replaces
+// the earlier row (like the add form) and says so. Pure.
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  const src = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; } else quoted = false;
+      } else field += ch;
+    } else if (ch === '"' && field === '') quoted = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field); field = ''; rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+function parsePortfolioNumber(raw) {
+  // Plain decimals only, with optional $ / thousands commas. Number()
+  // alone would accept hex (0x10), '' as 0 and 'Infinity'.
+  const text = String(raw == null ? '' : raw).trim().replace(/^\$/, '').replace(/,/g, '');
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) return NaN;
+  return Number(text);
+}
 function parsePortfolioCsv(text, knownTickers) {
   const holdings = [];
   const errors = [];
   const known = new Set(knownTickers || []);
-  const lines = (text || '').split(/\r?\n/);
   const cap = typeof WL_MAX_HOLDINGS !== 'undefined' ? WL_MAX_HOLDINGS : 1000;
-  if (lines.length > cap + 100) {
-    errors.push(`File has ${lines.length} lines; only the first ${cap} holdings were considered.`);
-  }
-  lines.slice(0, cap + 100).forEach((raw, i) => {
-    const line = raw.trim();
-    if (!line) return;
-    const parts = line.split(',').map(p => p.trim());
-    if (parts.length !== 3) { errors.push(`Line ${i + 1}: expected ticker,shares,cost per share.`); return; }
-    const [ticker, sharesRaw, costRaw] = parts;
-    const upper = ticker.toUpperCase();
-    if (!known.has(upper)) { errors.push(`Line ${i + 1}: ${upper} is not in the ${(known.size || 5530).toLocaleString('en-US')}-company universe.`); return; }
-    const shares = Number(sharesRaw);
-    const cost = Number(costRaw);
-    if (!Number.isFinite(shares) || shares <= 0) { errors.push(`Line ${i + 1}: shares must be a number above zero.`); return; }
-    if (!Number.isFinite(cost) || cost < 0) { errors.push(`Line ${i + 1}: cost per share must be a number of zero or more.`); return; }
-    holdings.push({ ticker: upper, shares, cost });
+  const validNumbers = typeof wlValidHoldingNumbers === 'function'
+    ? wlValidHoldingNumbers
+    : (shares, cost) => Number.isFinite(shares) && shares > 0 && Number.isFinite(cost) && cost >= 0;
+  const validDate = typeof wlValidDateString === 'function'
+    ? wlValidDateString : value => /^\d{4}-\d{2}-\d{2}$/.test(value || '');
+  const parsedRows = parseCsvRows(text);
+  let columns = null; // header mapping {ticker, shares, cost, date}
+  let considered = 0;
+  const atByTicker = new Map();
+  parsedRows.forEach((parts, i) => {
+    const lineNo = i + 1;
+    const cells = parts.map(part => part.trim());
+    if (cells.every(cell => cell === '')) return;
+    if (columns === 'invalid') return;
+    if (!columns && considered === 0 && holdings.length === 0 && !errors.length) {
+      const heads = cells.map(cell => cell.toLowerCase().replace(/[\s_-]+/g, ' '));
+      const find = names => heads.findIndex(head => names.includes(head));
+      const mapped = {
+        ticker: find(['ticker', 'symbol']),
+        shares: find(['shares', 'quantity', 'qty', 'units']),
+        cost: find(['cost', 'cost per share', 'avg cost', 'average cost', 'cost basis per share', 'purchase price']),
+        date: find(['date', 'purchase date', 'buy date']),
+      };
+      if (mapped.ticker >= 0 && mapped.shares >= 0 && mapped.cost >= 0) { columns = mapped; return; }
+      if (heads.some(head => ['ticker', 'symbol', 'shares', 'quantity'].includes(head))) {
+        // A header we cannot map (e.g. only a current-price column):
+        // abort rather than guess which column is cost.
+        errors.push('Line 1: header row needs ticker, shares and a cost column (for example ticker,shares,cost). Nothing was imported.');
+        columns = 'invalid';
+        return;
+      }
+    }
+    if (considered >= cap) {
+      if (considered === cap) errors.push(`File has more than ${cap} holdings; only the first ${cap} were considered.`);
+      considered++;
+      return;
+    }
+    considered++;
+    const pick = key => {
+      const index = columns ? columns[key] : { ticker: 0, shares: 1, cost: 2, date: 3 }[key];
+      return index >= 0 && index < cells.length ? cells[index] : '';
+    };
+    if (!columns && (cells.length < 3 || cells.length > 4)) {
+      errors.push(`Line ${lineNo}: expected ticker,shares,cost per share.`);
+      return;
+    }
+    const upper = pick('ticker').toUpperCase();
+    if (!known.has(upper)) {
+      const shown = upper.replace(/[^\x20-\x7E]/g, '').slice(0, 24) || '(blank)';
+      errors.push(`Line ${lineNo}: ${shown} is not in the ${(known.size || UNIVERSE_FALLBACK_COUNT).toLocaleString('en-US')}-company universe.`);
+      return;
+    }
+    const shares = parsePortfolioNumber(pick('shares'));
+    const cost = parsePortfolioNumber(pick('cost'));
+    if (!validNumbers(shares, cost)) {
+      errors.push(`Line ${lineNo}: shares must be a number above zero and cost per share a number of zero or more, with a finite total cost.`);
+      return;
+    }
+    const holding = { ticker: upper, shares, cost };
+    const date = pick('date');
+    if (date) {
+      if (validDate(date)) holding.date = date;
+      else errors.push(`Line ${lineNo}: purchase date is not a real YYYY-MM-DD date and was dropped.`);
+    }
+    if (atByTicker.has(upper)) {
+      holdings[atByTicker.get(upper)] = holding;
+      errors.push(`Line ${lineNo}: ${upper} replaces an earlier row for the same ticker.`);
+    } else {
+      atByTicker.set(upper, holdings.length);
+      holdings.push(holding);
+    }
   });
   return { holdings, errors };
 }
-// Phase 10 risk: concentration — the largest holding and the sector
-// split, as shares of total portfolio value. Only valued holdings
-// count; a holding with no price yet is excluded, never guessed. Pure.
+// Phase 10 risk: concentration — largest holding, top-3 share, sector
+// split and effective position count (1 / Herfindahl index), as shares
+// of total portfolio value. Only valued holdings count; a holding with
+// no price yet is excluded, never guessed. Pure.
 function portfolioRisk(rows, totals) {
-  const valued = (rows || []).filter(r => r.value != null);
-  if (!valued.length || !totals || !totals.totalValue) return null;
-  const largest = valued.reduce((a, b) => (b.value > a.value ? b : a));
+  const valued = (rows || []).filter(r => r && Number.isFinite(r.value) && r.value > 0);
+  const totalValue = valued.reduce((sum, r) => sum + r.value, 0);
+  if (!valued.length || !(totalValue > 0)) return null;
+  const sorted = [...valued].sort((a, b) => b.value - a.value);
   const bySector = new Map();
+  let hhi = 0;
   for (const r of valued) {
     const sector = r.sector || 'Unknown';
     bySector.set(sector, (bySector.get(sector) || 0) + r.value);
+    const share = r.value / totalValue;
+    hhi += share * share;
   }
   const sectors = [...bySector.entries()]
-    .map(([sector, value]) => ({ sector, value, pct: value / totals.totalValue }))
+    .map(([sector, value]) => ({ sector, value, pct: value / totalValue }))
     .sort((a, b) => b.value - a.value);
-  return { largestTicker: largest.ticker, largestPct: largest.value / totals.totalValue, sectors };
+  const withPct = valued.filter(r => r.gainPct != null && Number.isFinite(r.gainPct));
+  const best = withPct.length ? withPct.reduce((a, b) => (b.gainPct > a.gainPct ? b : a)) : null;
+  const worst = withPct.length ? withPct.reduce((a, b) => (b.gainPct < a.gainPct ? b : a)) : null;
+  return {
+    largestTicker: sorted[0].ticker,
+    largestPct: sorted[0].value / totalValue,
+    top3Pct: sorted.slice(0, 3).reduce((sum, r) => sum + r.value, 0) / totalValue,
+    sectors,
+    effectivePositions: hhi > 0 ? 1 / hhi : null,
+    best: best ? { ticker: best.ticker, gainPct: best.gainPct } : null,
+    worst: worst && worst !== best ? { ticker: worst.ticker, gainPct: worst.gainPct } : null,
+  };
 }
 function loadPortfolio() { return normalizePortfolio(lsGet(LS_KEYS.portfolio, [])); }
-function savePortfolio(holdings) { lsSet(LS_KEYS.portfolio, holdings); }
+function savePortfolio(holdings) { return lsSet(LS_KEYS.portfolio, holdings); }
 function fmtMoney(n) { const v = (typeof n === 'number' && Number.isFinite(n)) ? n : null; return v == null ? '—' : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
 let pfPerfYears = 5;
 let pfRenderSeq = 0;
@@ -2573,24 +2871,47 @@ function renderPortfolio() {
   const { rows, totals } = portfolioRows(holdings, stocks);
   const allocations = portfolioAllocations(rows);
   empty.hidden = rows.length > 0;
-  table.innerHTML = rows.length ? `<thead><tr><th>Company</th><th>Shares</th><th>Cost / share</th><th>Purchase date</th><th>Price</th><th>Market value</th><th>Allocation</th><th>Gain / loss</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${escapeHtml(r.shares)}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
-  if (totalsEl) totalsEl.textContent = rows.length ? `Total cost ${fmtMoney(totals.totalCost)} · Total value ${fmtMoney(totals.totalValue)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${(totals.totalGainPct * 100).toFixed(1)}%)` : ''}${totals.valued < rows.length ? ` · ${rows.length - totals.valued} holding${rows.length - totals.valued === 1 ? '' : 's'} without a price yet` : ''}` : '';
+  table.innerHTML = rows.length ? `<thead><tr><th scope="col">Company</th><th scope="col">Shares</th><th scope="col">Cost / share</th><th scope="col">Purchase date</th><th scope="col">Price</th><th scope="col">Market value</th><th scope="col">Allocation</th><th scope="col">Gain / loss</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(r.ticker)}"><span class="company-icon">${escapeHtml(r.icon)}</span><span><span class="company-name">${escapeHtml(r.name)}</span><span class="company-ticker">${escapeHtml(r.ticker)}</span></span></button></td><td>${escapeHtml(r.shares)}</td><td>${fmtMoney(r.cost)}</td><td>${r.date ? escapeHtml(r.date) : '—'}</td><td>${fmtMoney(r.price)}</td><td>${fmtMoney(r.value)}</td><td>${allocations[i].allocation != null ? `${(allocations[i].allocation * 100).toFixed(1)}%` : '—'}</td><td class="${r.gain == null ? '' : r.gain >= 0 ? 'positive' : 'negative'}">${r.gain == null ? '—' : `${r.gain >= 0 ? '+' : ''}${fmtMoney(r.gain)}${r.gainPct != null ? ` (${(r.gainPct * 100).toFixed(1)}%)` : ''}`}</td><td><button class="row-button" data-unhold="${escapeHtml(r.ticker)}" aria-label="Remove ${escapeHtml(r.ticker)}">×</button></td></tr>`).join('')}</tbody>` : '';
+  if (totalsEl) {
+    if (!rows.length) totalsEl.textContent = '';
+    else if (!totals.valued) totalsEl.textContent = `Total cost ${fmtMoney(totals.totalCost)} · No holding has a snapshot price yet, so market value and gain / loss are not shown.`;
+    else {
+      const unpriced = rows.length - totals.valued;
+      totalsEl.textContent = `Market value ${fmtMoney(totals.totalValue)} · Cost of priced holdings ${fmtMoney(totals.valuedCost)} · Gain / loss ${totals.totalGain >= 0 ? '+' : ''}${fmtMoney(totals.totalGain)}${totals.totalGainPct != null ? ` (${totals.totalGainPct >= 0 ? '+' : ''}${(totals.totalGainPct * 100).toFixed(1)}% on priced holdings)` : ''}${unpriced ? ` · ${unpriced} holding${unpriced === 1 ? '' : 's'} without a price yet (cost ${fmtMoney(totals.unvaluedCost)}, excluded from value and gain / loss)` : ` · Total cost ${fmtMoney(totals.totalCost)}`}`;
+    }
+  }
   const asOfEl = document.querySelector('#portfolioAsOf');
   if (asOfEl) asOfEl.textContent = `${summaryVintageLabel()} · delayed snapshot prices; may be stale.`;
   const riskEl = document.querySelector('#portfolioRisk');
   if (riskEl) {
     const risk = portfolioRisk(rows, totals);
-    riskEl.textContent = risk ? `Largest holding: ${risk.largestTicker}, ${(risk.largestPct * 100).toFixed(1)}% of portfolio value. Sectors: ${risk.sectors.map(s => `${s.sector} ${(s.pct * 100).toFixed(1)}%`).join(' · ')}` : '';
+    if (!risk) riskEl.textContent = '';
+    else {
+      const parts = [
+        `Largest holding: ${risk.largestTicker}, ${(risk.largestPct * 100).toFixed(1)}% of portfolio value`,
+        `top 3: ${(risk.top3Pct * 100).toFixed(1)}%`,
+        `effective positions: ${risk.effectivePositions.toFixed(1)}`,
+        `sectors: ${risk.sectors.map(sec => `${sec.sector} ${(sec.pct * 100).toFixed(1)}%`).join(' · ')}`,
+      ];
+      if (risk.best) parts.push(`best position by %: ${risk.best.ticker} ${risk.best.gainPct >= 0 ? '+' : ''}${(risk.best.gainPct * 100).toFixed(1)}%`);
+      if (risk.worst) parts.push(`worst: ${risk.worst.ticker} ${risk.worst.gainPct >= 0 ? '+' : ''}${(risk.worst.gainPct * 100).toFixed(1)}%`);
+      if (totals.dayGain != null) parts.push(`1D change (snapshot): ${totals.dayGain >= 0 ? '+' : ''}${fmtMoney(totals.dayGain)} across ${totals.dayCovered} of ${totals.valued} priced holdings`);
+      if (totals.weightedDivYield != null) parts.push(`dividend yield, value-weighted: ${(totals.weightedDivYield * 100).toFixed(2)}% across ${totals.yieldCovered} of ${totals.valued} priced holdings with a stored yield`);
+      riskEl.textContent = parts.join('. ') + '.';
+    }
   }
-  lucide.createIcons();
   renderPortfolioPerformance(holdings, rows, seq);
 }
 document.querySelector('#portfolioPerfSwitch').addEventListener('click', event => {
   const button = event.target.closest('[data-pf-years]');
   if (!button) return;
   pfPerfYears = Number(button.dataset.pfYears);
-  document.querySelectorAll('#portfolioPerfSwitch button').forEach(b => b.classList.toggle('selected', b === button));
-  renderPortfolio();
+  document.querySelectorAll('#portfolioPerfSwitch button').forEach(b => {
+    b.classList.toggle('selected', b === button);
+    b.setAttribute('aria-pressed', String(b === button));
+  });
+  const holdings = loadPortfolio();
+  renderPortfolioPerformance(holdings, portfolioRows(holdings, stocks).rows, ++pfRenderSeq);
 });
 document.querySelector('#portfolioForm').addEventListener('submit', event => {
   event.preventDefault();
@@ -2599,15 +2920,15 @@ document.querySelector('#portfolioForm').addEventListener('submit', event => {
   const shares = Number(document.querySelector('#portfolioShares').value);
   const cost = Number(document.querySelector('#portfolioCost').value);
   const date = document.querySelector('#portfolioDate').value;
-  if (!stocks.some(s => s.ticker === ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the ${universeCountLabel()}-company universe.`; return; }
-  if (!Number.isFinite(shares) || shares <= 0) { message.textContent = 'Shares must be a number above zero.'; return; }
-  if (!Number.isFinite(cost) || cost < 0) { message.textContent = 'Cost per share must be a number of zero or more.'; return; }
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { message.textContent = 'Purchase date must be a valid date (YYYY-MM-DD), or left blank.'; return; }
+  if (!stockByTicker(ticker)) { message.textContent = `${ticker || 'That ticker'} is not in the ${universeCountLabel()}-company universe.`; return; }
+  if (!wlValidHoldingNumbers(shares, cost)) { message.textContent = 'Shares must be above zero and cost per share zero or more, with a finite total cost.'; return; }
+  if (date && !wlValidDateString(date)) { message.textContent = 'Purchase date must be a real date (YYYY-MM-DD), or left blank.'; return; }
   const existed = loadPortfolio().some(h => h.ticker === ticker);
   const holdings = loadPortfolio().filter(h => h.ticker !== ticker);
   holdings.push(date ? { ticker, shares, cost, date } : { ticker, shares, cost });
-  savePortfolio(holdings);
-  message.textContent = existed ? `${ticker} holding updated.` : `${ticker} added.`;
+  const saved = savePortfolio(holdings);
+  message.textContent = (existed ? `${ticker} holding updated.` : `${ticker} added.`)
+    + (saved ? '' : ' Warning: this browser could not save it, so it will not survive a reload.');
   document.querySelector('#portfolioForm').reset();
   renderPortfolio();
 });
@@ -2620,23 +2941,43 @@ document.querySelector('#portfolioTable').addEventListener('click', event => {
 document.querySelector('#portfolioCsv').addEventListener('change', async event => {
   const file = event.target.files[0];
   const message = document.querySelector('#portfolioMessage');
+  event.target.value = ''; // reset first, so re-picking the same file refires
   if (!file) return;
   if (file.size > WL_IMPORT_MAX_BYTES) {
     message.textContent = 'That file is larger than 2 MB, so nothing was imported.';
-    event.target.value = '';
     return;
   }
-  const { holdings, errors } = parsePortfolioCsv(await file.text(), stocks.map(s => s.ticker));
-  if (!holdings.length && errors.length) { message.textContent = errors.join(' '); return; }
-  const merged = loadPortfolio().filter(h => !holdings.some(n => n.ticker === h.ticker));
-  savePortfolio([...merged, ...holdings]);
-  message.textContent = `Imported ${holdings.length} holding${holdings.length === 1 ? '' : 's'}.${errors.length ? ` Skipped ${errors.length}: ${errors.join(' ')}` : ''}`;
-  event.target.value = '';
+  if (!stocksLoaded) { message.textContent = 'The company list is still loading; try the import again in a moment.'; return; }
+  let text;
+  try { text = await file.text(); } catch (error) {
+    message.textContent = 'That file could not be read, so nothing was imported.';
+    return;
+  }
+  const { holdings, errors } = parsePortfolioCsv(text, wlKnownTickers());
+  const shownErrors = errors.length
+    ? ` ${errors.slice(0, 5).join(' ')}${errors.length > 5 ? ` And ${errors.length - 5} more.` : ''}` : '';
+  if (!holdings.length) {
+    message.textContent = errors.length ? `Nothing imported.${shownErrors}` : 'Nothing imported: the file has no holdings.';
+    return;
+  }
+  const importedTickers = new Set(holdings.map(h => h.ticker));
+  const merged = loadPortfolio().filter(h => !importedTickers.has(h.ticker));
+  const combined = [...merged, ...holdings].slice(0, WL_MAX_HOLDINGS);
+  const saved = savePortfolio(combined);
+  message.textContent = `Imported ${holdings.length} holding${holdings.length === 1 ? '' : 's'} (merged with existing holdings; same-ticker rows replaced).`
+    + (errors.length ? ` Skipped or noted ${errors.length}:${shownErrors}` : '')
+    + (saved ? '' : ' Warning: this browser could not save the import, so it will not survive a reload.');
   renderPortfolio();
 });
 document.querySelector('#portfolioDownload').addEventListener('click', () => {
   const holdings = loadPortfolio();
-  const blob = new Blob([holdings.map(h => [csvCell(h.ticker), csvCell(h.shares), csvCell(h.cost)].join(',')).join('\n')], { type: 'text/csv' });
+  if (!holdings.length) {
+    document.querySelector('#portfolioMessage').textContent = 'No holdings to download yet.';
+    return;
+  }
+  const lines = ['ticker,shares,cost,date',
+    ...holdings.map(h => [csvCell(h.ticker), csvCell(h.shares), csvCell(h.cost), csvCell(h.date || '')].join(','))];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'northstar-portfolio.csv';
@@ -2652,10 +2993,14 @@ document.querySelector('#portfolioClear').addEventListener('click', () => {
 function showView(name) {
   const mains = { home: document.querySelector('#homeView'), screener: document.querySelector('#screenerMain'), watchlists: document.querySelector('#watchlistsView'), portfolio: document.querySelector('#portfolioView'), discover: document.querySelector('#discoverView'), volume: document.querySelector('#volumeView'), profile: document.querySelector('#profileView') };
   Object.entries(mains).forEach(([key, el]) => { if (el) el.hidden = key !== name; });
-  document.querySelectorAll('.nav-links a').forEach(a => a.classList.remove('active'));
+  document.querySelectorAll('.nav-links a').forEach(a => { a.classList.remove('active'); a.removeAttribute('aria-current'); });
   const link = { home: '#navHome', screener: '#navScreener', watchlists: '#navWatchlists', portfolio: '#navPortfolio', discover: '#navDiscover', volume: '#navVolume' }[name];
-  if (link) document.querySelector(link).classList.add('active');
-  document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  if (link) { const el = document.querySelector(link); el.classList.add('active'); el.setAttribute('aria-current', 'page'); }
+  document.querySelectorAll('.mobile-nav button').forEach(b => {
+    const current = b.dataset.view === name;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   closeMobileFilters();
   if (['screener', 'watchlists', 'portfolio', 'discover'].includes(name)) ensureUniverse();
   if (name === 'screener') refreshStrip();
@@ -2746,7 +3091,13 @@ function wlActiveList() {
   return watchlistState.lists.find(list => list.id === watchlistState.activeId)
     || watchlistState.lists[0];
 }
-function wlKnownTickers() { return new Set(stocks.map(s => s.ticker)); }
+let wlKnownCache = null;
+function wlKnownTickers() {
+  if (!wlKnownCache || wlKnownCache.size !== stocks.length) {
+    wlKnownCache = new Set(stocks.map(s => s.ticker));
+  }
+  return wlKnownCache;
+}
 function wlFormatDisplayValue(metric, value) {
   if (value == null || !Number.isFinite(value)) return '—';
   if (!metric) return String(value);
@@ -2774,7 +3125,7 @@ function evaluateFundamentalAlertsNow() {
   const byTicker = {};
   for (const alert of alerts) {
     if (!(alert.ticker in byTicker)) {
-      byTicker[alert.ticker] = stocks.find(s => s.ticker === alert.ticker) || null;
+      byTicker[alert.ticker] = stockByTicker(alert.ticker);
     }
   }
   const periodLabel = summaryVintageLabel().toLowerCase();
@@ -2898,7 +3249,7 @@ function renderWatchlist(refreshQuotesToo) {
   const list = wlActiveList();
   const tabs = document.querySelector('#wlTabs');
   if (tabs) {
-    tabs.innerHTML = watchlistState.lists.map(l => `<button type="button" role="tab" aria-selected="${l.id === list.id}" class="wl-tab${l.id === list.id ? ' active' : ''}" data-wl-tab="${escapeHtml(l.id)}">${escapeHtml(l.name)} <span class="wl-tab-count">${l.tickers.length}</span></button>`).join('');
+    tabs.innerHTML = watchlistState.lists.map(l => `<button type="button" aria-pressed="${l.id === list.id}" class="wl-tab${l.id === list.id ? ' active' : ''}" data-wl-tab="${escapeHtml(l.id)}">${escapeHtml(l.name)} <span class="wl-tab-count">${l.tickers.length}</span></button>`).join('');
   }
   const renameInput = document.querySelector('#wlRenameName');
   if (renameInput && document.activeElement !== renameInput) renameInput.value = list.name;
@@ -2916,10 +3267,10 @@ function renderWatchlist(refreshQuotesToo) {
   wlPopulateMetricSelect();
   const table = document.querySelector('#watchlistTable');
   const empty = document.querySelector('#watchlistEmpty');
-  const rows = list.tickers.map(ticker => ({ ticker, stock: stocks.find(s => s.ticker === ticker) || null }));
+  const rows = list.tickers.map(ticker => ({ ticker, stock: stockByTicker(ticker) }));
   if (empty) empty.hidden = rows.length > 0;
   const columns = list.columns.map(key => wlMetricByKey(key)).filter(Boolean);
-  table.innerHTML = rows.length ? `<thead><tr><th>Company</th>${columns.map(m => `<th>${escapeHtml(m.label)}</th>`).join('')}<th>Thesis note</th><th></th></tr></thead><tbody>${rows.map(({ ticker, stock }) => {
+  table.innerHTML = rows.length ? `<thead><tr><th scope="col">Company</th>${columns.map(m => `<th scope="col">${escapeHtml(m.label)}</th>`).join('')}<th scope="col">Thesis note</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows.map(({ ticker, stock }) => {
     const note = list.notes[ticker] || '';
     return `<tr><td><button class="company-cell row-button" data-stock="${escapeHtml(ticker)}"><span class="company-icon">${escapeHtml(stock ? stock.icon : ticker[0])}</span><span><span class="company-name">${escapeHtml(stock ? stock.name : ticker)}</span><span class="company-ticker">${escapeHtml(ticker)}</span></span></button><div class="wl-changes" data-wl-changes="${escapeHtml(ticker)}">Metric changes loading…</div></td>${columns.map(m => `<td>${wlCell(m.key, stock)}</td>`).join('')}<td class="wl-note-cell">${note ? `<span class="wl-note-text">${escapeHtml(note)}</span>` : '—'} <button class="button button-quiet wl-note-edit" type="button" data-wl-note="${escapeHtml(ticker)}">${note ? 'Edit' : 'Add note'}</button></td><td><button class="row-button" type="button" data-wl-remove="${escapeHtml(ticker)}" aria-label="Remove ${escapeHtml(ticker)} from ${escapeHtml(list.name)}">×</button></td></tr>`;
   }).join('')}</tbody>` : '';
@@ -2931,7 +3282,6 @@ function renderWatchlist(refreshQuotesToo) {
     noteEl.textContent = parts.join(' ');
   }
   wlRenderAlertsPanel();
-  lucide.createIcons();
   if (rows.length) wlFillMetricChanges(list.tickers.slice(0, WL_FETCH_CAP), seq);
   wlRenderPerformance(list, seq);
   if (refreshQuotesToo && rows.length && !wlQuoteRefreshInFlight) {
@@ -2945,7 +3295,7 @@ function renderWatchlist(refreshQuotesToo) {
       for (const result of results) {
         if (result.status !== 'fulfilled') continue;
         for (const quote of result.value.quotes || []) {
-          const stock = stocks.find(item => item.ticker === quote.symbol);
+          const stock = stockByTicker(quote.symbol);
           if (!stock) continue;
           stock.price = fin(quote.price) == null ? '—' : `$${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
           stock.change = fin(quote.changePercent) == null ? '—' : `${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}%`;
@@ -3047,7 +3397,10 @@ document.querySelector('#wlPerfSwitch').addEventListener('click', event => {
   const button = event.target.closest('[data-wl-years]');
   if (!button) return;
   wlPerfYears = Number(button.dataset.wlYears);
-  document.querySelectorAll('#wlPerfSwitch button').forEach(b => b.classList.toggle('selected', b === button));
+  document.querySelectorAll('#wlPerfSwitch button').forEach(b => {
+    b.classList.toggle('selected', b === button);
+    b.setAttribute('aria-pressed', String(b === button));
+  });
   wlRenderPerformance(wlActiveList(), wlRenderSeq);
 });
 document.querySelector('#fundAlertMetric').addEventListener('change', wlUpdateAlertUnit);
@@ -3149,7 +3502,12 @@ function discoverList(title, rows, format) {
 }
 function renderDiscover() {
   const grid = document.querySelector('#discoverGrid');
-  if (!stocksLoaded) { grid.innerHTML = '<p class="popover-note">Loading the company list…</p>'; return; }
+  if (!stocksLoaded) {
+    grid.innerHTML = universeFailed
+      ? '<p class="popover-note">The company list could not be loaded. Reopen Discover to retry.</p>'
+      : '<p class="popover-note">Loading the company list…</p>';
+    return;
+  }
   const byChange = [...stocks].filter(s => s.changeNum != null).sort((a, b) => b.changeNum - a.changeNum);
   const gainers = byChange.slice(0, 8);
   const losers = byChange.slice(-8).reverse();
@@ -3177,7 +3535,7 @@ updateNotificationsBadge();
 // one and the queued call runs. A failed load resets so the next
 // click retries; scripts that already loaded are never re-inserted
 // (peer-compare.js declares consts, which cannot be redeclared).
-const PROFILE_SCRIPTS = ['dcf.js?v=2', 'peer-compare.js?v=2', 'research.js?v=1', 'profile.js?v=36'];
+const PROFILE_SCRIPTS = ['dcf.js?v=3', 'peer-compare.js?v=3', 'research.js?v=1', 'profile.js?v=38'];
 const profileScriptsLoaded = new Set();
 let profileScriptsPromise = null;
 function loadProfileScripts() {
@@ -3207,6 +3565,32 @@ window.openProfile = function (symbol, section) {
     .catch(() => { showToast('The company profile could not load. Check your connection and try again.'); });
 };
 
+// Accessibility: every .range-switch is a set of toggle buttons; keep
+// aria-pressed in step with the visual .selected class, including
+// programmatic resets in profile.js (class changes are observed).
+document.querySelectorAll('.range-switch button').forEach(button => {
+  button.setAttribute('aria-pressed', String(button.classList.contains('selected')));
+});
+if (typeof MutationObserver !== 'undefined') {
+  const rangeObserver = new MutationObserver(records => {
+    for (const record of records) {
+      const el = record.target;
+      if (el instanceof HTMLElement && el.closest('.range-switch')) {
+        el.setAttribute('aria-pressed', String(el.classList.contains('selected')));
+      }
+    }
+  });
+  document.querySelectorAll('.range-switch').forEach(switchEl => {
+    rangeObserver.observe(switchEl, { attributes: true, attributeFilter: ['class'], subtree: true });
+  });
+}
+// Skip link: jump to the heading of whichever view is visible.
+document.querySelector('#skipLink')?.addEventListener('click', event => {
+  event.preventDefault();
+  const visibleMain = [...document.querySelectorAll('main')].find(main => !main.hidden);
+  const heading = visibleMain ? visibleMain.querySelector('h1') : null;
+  if (heading) { heading.setAttribute('tabindex', '-1'); heading.focus(); }
+});
 renderRows(); lucide.createIcons();
 setSort('cap', 'desc');
 // Home is the default view and needs no universe data; a deep link to a
@@ -3232,7 +3616,7 @@ setInterval(() => {
 try {
   if (navigator.modelContext && navigator.modelContext.provideContext) {
     navigator.modelContext.provideContext({ tools: [
-      { name: 'open_screener', description: 'Open the Northstar stock screener (5,530 US companies, filterable by valuation, growth, quality and financial health).',
+      { name: 'open_screener', description: 'Open the Northstar stock screener (5,515 US companies, filterable by valuation, growth, quality and financial health).',
         inputSchema: { type: 'object', properties: {} },
         execute: async () => { showView('screener'); return { content: [{ type: 'text', text: 'Screener opened.' }] }; } },
       { name: 'open_company_profile', description: 'Open a company profile by US ticker, with SEC fundamentals, statements, ownership and price chart.',
@@ -3248,8 +3632,8 @@ async function loadHomeExample() {
   if (!body) return;
   try {
     let data = null;
-    try { const r = await fetch('/api/financials?symbol=AAOI'); if (r.ok) data = await r.json(); } catch (e) { /* fall through */ }
-    if (!data) { const r = await fetch('data/financials/AAOI.json'); if (r.ok) data = await r.json(); }
+    try { const r = await fetchWithTimeout('/api/financials?symbol=AAOI'); if (r.ok) data = await r.json(); } catch (e) { /* fall through */ }
+    if (!data) { const r = await fetchWithTimeout('data/financials/AAOI.json'); if (r.ok) data = await r.json(); }
     if (!data || !window.NorthstarChat?.growthModel) throw new Error('unavailable');
     const m = window.NorthstarChat.growthModel(data, 'assets', 2024, null);
     const drivers = (m.sections?.[0]?.rows || []).slice(0, 3);

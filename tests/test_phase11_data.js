@@ -87,7 +87,7 @@ function loadFns(file, names) {
 
 // --- DCF: missing net debt / growth never zero-filled ---
 {
-  const f = loadFns('dcf.js', ['dcfEnterpriseValue', 'dcfPerShare',
+  const f = loadFns('dcf.js', ['dcfEnterpriseValueBreakdown', 'dcfEnterpriseValue', 'dcfTerminalWarning', 'dcfPerShare',
     'impliedGrowthRate', 'medianValue', 'dcfScenarios']);
   const base = { fcf: 100, years: 5, growthRate: 0, discountRate: 0.10,
     terminalGrowth: 0, shares: 100 };
@@ -150,10 +150,16 @@ function loadFns(file, names) {
     checkLacks(profileSrc, 'm.growth || 0', 'valuation growth never zero-filled');
     checkLacks(profileSrc, 'toLocaleTimeString([], { hour:',
       'no time-only profile timestamp');
-    checkHas(html, 'app.js?v=25', 'app cache bust v22');
-    checkHas(html, 'api-client.js?v=4', 'api-client cache bust v4');
-    checkHas(appSrc, "'profile.js?v=36'", 'profile cache bust v36');
-    checkHas(appSrc, "'dcf.js?v=2'", 'dcf cache bust v2');
+    checkHas(html, 'app.js?v=33', 'app cache bust v22');
+    checkHas(html, 'api-client.js?v=5', 'api-client cache bust v4');
+    checkHas(appSrc, "'profile.js?v=38'", 'profile cache bust v36');
+    checkHas(appSrc, "'dcf.js?v=3'", 'dcf cache bust v2');
+
+    checkHas(html, 'api-client.js?v=5', 'api-client cache bust v4');
+    checkHas(appSrc, "'profile.js?v=38'", 'profile cache bust v36');
+    checkHas(html, 'app.js?v=33', 'app cache bust v32');
+    checkHas(appSrc, "'profile.js?v=38'", 'profile cache bust v37');
+    checkHas(appSrc, "'dcf.js?v=3'", 'dcf cache bust v3');
 
     console.log(`test_phase11_data: ${checks} checks passed`);
   })().catch(err => { console.error(err); process.exit(1); });

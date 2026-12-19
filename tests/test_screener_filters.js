@@ -50,7 +50,7 @@ const SORT_NUM = eval('(' + extractObjectLiteral('BASE_SORT_NUM') + ')');
 let sortKey = 'cap';
 let sortDir = 'desc';
 
-for (const name of ['passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup', 'isPercentField', 'ruleValueForDisplay', 'ruleValueFromInput', 'convertRuleValueForField', 'normalizeFormulaExpr', 'viewFromHash', 'escapeHtml', 'renderAdvancedRule', 'syncAdvancedRulePctUI']) {
+for (const name of ['capBucketOf', 'passesFilters', 'sortRows', 'computeCoverage', 'missingFilterCounts', 'rowsToCsv', 'csvCell', 'evalRule', 'evalFilterGroup', 'countAdvancedRules', 'emptyAdvancedGroup', 'parseFormula', 'evalFormulaAst', 'applyColumnOrder', 'moveColumn', 'xlsxEscapeXml', 'xlsxCrc32', 'xlsxColumnLetter', 'xlsxZip', 'rowsToXlsx', 'exportColumns', 'advancedFieldOptions', 'advancedRulePaths', 'replaceFieldRules', 'missingAdvancedCounts', 'moveChildInGroup', 'isPercentField', 'ruleValueForDisplay', 'ruleValueFromInput', 'convertRuleValueForField', 'normalizeFormulaExpr', 'viewFromHash', 'escapeHtml', 'renderAdvancedRule', 'syncAdvancedRulePctUI']) {
   eval(extract(name));
 }
 
@@ -73,6 +73,7 @@ function extractArrayLiteral(name) {
   throw new Error(`unbalanced brackets in ${name}`);
 }
 const MISSING_GROUPS = eval('(' + extractArrayLiteral('MISSING_GROUPS') + ')');
+const CAP_BUCKETS = eval('(' + extractArrayLiteral('CAP_BUCKETS') + ')');
 const CSV_COLUMNS = eval('(' + extractArrayLiteral('CSV_COLUMNS') + ')');
 const PRESET_SCREENS = eval('(' + extractArrayLiteral('PRESET_SCREENS') + ')');
 const PERCENT_FIELD_KEYS = eval('(' + extractArrayLiteral('PERCENT_FIELD_KEYS') + ')');
@@ -692,7 +693,7 @@ check(suf[1].hidden, true, 'switching back to a plain field hides the second % s
 // The suffix is styled, not stretched (wiring pin on styles.css).
 const stylesCss = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
 check(stylesCss.includes('.adv-pct-suffix{flex:0 0 auto}'), true, 'styles.css keeps the % suffix from stretching');
-check(indexHtml.includes('app.js?v=25'), true, 'index.html loads app.js?v=25');
+check(indexHtml.includes('app.js?v=33'), true, 'index.html loads app.js?v=33');
 check(indexHtml.includes('styles.css?v=16'), true, 'index.html loads styles.css?v=16');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

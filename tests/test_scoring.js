@@ -37,7 +37,7 @@ function extractConst(name) {
   throw new Error(`unbalanced literal in ${name}`);
 }
 
-for (const name of ['percentileRank', 'percentileRankSorted', 'normalizeWeights', 'computeScores', 'scoreBreakdown']) {
+for (const name of ['percentileRank', 'percentileRankSorted', 'normalizeWeights', 'computeScores', 'scoreBreakdown', 'sectorSlug']) {
   eval(extractFunction(name));
 }
 const DEFAULT_WEIGHTS = eval('(' + extractConst('DEFAULT_WEIGHTS') + ')');
@@ -130,5 +130,52 @@ for (const label of Object.values(SCORE_FACTOR_LABELS)) {
   check(bd.includes(label), true, `breakdown names ${label}`);
 }
 check(bd.includes('7 of 7 inputs'), true, 'breakdown shows the input count');
+
+// --- audit B: unknown sector ranks against the whole universe ---
+check(sectorSlug(null), null, 'missing sector tag stays unknown, not the all sentinel');
+check(sectorSlug('Information Technology'), 'technology', 'known sector slug unchanged');
+check(JSON.stringify(DEFAULT_WEIGHTS), JSON.stringify({ quality: 25, growth: 20, valuation: 25, momentum: 15, risk: 15 }), 'default weights unchanged');
+// 8 tagged healthcare + 2 untagged: untagged must rank over all 10,
+// not over the 2 untagged as a pseudo-sector.
+const mixed = [];
+for (let i = 0; i < 8; i++) mixed.push(stock({ ticker: `H${i}`, sector: 'healthcare', roeNum: 0.30 + i * 0.01 }));
+mixed.push(stock({ ticker: 'U1', sector: null, roeNum: 0.10 }));
+mixed.push(stock({ ticker: 'U2', sector: null, roeNum: 0.12 }));
+computeScores(mixed, DEFAULT_WEIGHTS);
+const u1 = mixed.find(s => s.ticker === 'U1');
+const allRoes = mixed.map(s => s.roeNum);
+const allRoces = mixed.map(s => s.roceNum);
+checkClose(u1.factorScores.quality, (percentileRank(allRoes, 0.10) + percentileRank(allRoces, 0.18)) / 2, 'untagged company ranks against whole universe', 0.5);
+check(u1.scoreBasisCounts.universe, 7, 'untagged company: all 7 inputs universe-ranked');
+check(u1.scoreBasisCounts.sector, 0, 'untagged company: no sector-ranked inputs');
+const h0 = mixed.find(s => s.ticker === 'H0');
+check(h0.scoreBasisCounts.sector > 0, true, 'tagged company with 5+ peers ranks within sector');
+const bdU = scoreBreakdown(u1, DEFAULT_WEIGHTS, 'Summary data built Dec 18, 2026');
+check(bdU.includes('whole listed universe'), true, 'breakdown states universe basis');
+check(bdU.includes('Quality') && bdU.includes('weight 25'), true, 'breakdown shows factor weights');
+check(bdU.includes('Inputs used:'), true, 'breakdown lists inputs used');
+check(bdU.includes('Summary data built Dec 18, 2026'), true, 'breakdown carries data vintage');
+check(bdU.includes('not a buy recommendation'), true, 'breakdown is not a buy recommendation');
+// Missing inputs are named, and an all-missing score is N/A, never 0.
+const none = [stock({ ticker: 'N1', sector: null, roeNum: null, roceNum: null, growthNum: null, peNum: null, bvNum: null, changeNum: null, debtNum: null })];
+computeScores(none, DEFAULT_WEIGHTS);
+check(none[0].scoreNum, null, 'no inputs leaves composite unknown');
+check(none[0].score, 'N/A', 'no inputs shows N/A, not 0');
+check(none[0].scoreInputsMissing.length, 7, 'all 7 missing inputs named');
+const bdP = scoreBreakdown(partial[1], DEFAULT_WEIGHTS);
+check(bdP.includes('Missing inputs, left out and never counted as 0:'), true, 'breakdown names missing inputs');
+check(bdP.includes('Confidence 35%'), true, 'breakdown shows confidence');
+// --- audit B: docs/UI honesty (static) ---
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const v2js = fs.readFileSync(path.join(ROOT, 'v2-screener.js'), 'utf8');
+const method = fs.readFileSync(path.join(ROOT, 'docs/scoring-methodology.md'), 'utf8');
+check(method.includes('5,515') && method.includes('517 S&P 500 + Nasdaq-100'), true, 'methodology states real universe and tag coverage');
+check(!method.includes('scores every company in the S&P 500 + Nasdaq-100 universe'), true, 'methodology no longer claims index-only universe');
+check(indexHtml.includes('5,515') && !indexHtml.includes('5,530'), true, 'index count is 5,515');
+check(indexHtml.includes('data-col="sector"'), true, 'sector column exists');
+check(indexHtml.includes('not a buy recommendation'), true, 'screener says not a buy recommendation');
+check(v2js.includes("['price','cap','pe','growth','roe','roce','debt','fcfYield','score','sector']"), true, 'V2 default columns match audit B set');
+check(src.includes("const UNIVERSE_FALLBACK_COUNT = 5515"), true, 'fallback universe count is 5515');
+check(!src.includes('S&P 500 / Nasdaq-100 set'), true, 'search messages no longer claim index-only set');
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

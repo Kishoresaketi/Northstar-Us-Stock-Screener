@@ -17,7 +17,7 @@ function extractFunction(name) {
   throw new Error(`unbalanced braces in ${name}`);
 }
 
-for (const name of ['dcfEnterpriseValue', 'dcfPerShare', 'impliedGrowthRate', 'medianValue', 'dcfScenarios', 'dcfModel', 'dcfCalculatorScenarios', 'dcfSensitivity', 'dcfCalculatorDefaults']) {
+for (const name of ['dcfEnterpriseValueBreakdown', 'dcfEnterpriseValue', 'dcfTerminalWarning', 'dcfFcfSensitivity', 'dcfPerShare', 'impliedGrowthRate', 'medianValue', 'dcfScenarios', 'dcfModel', 'dcfCalculatorScenarios', 'dcfSensitivity', 'dcfCalculatorDefaults']) {
   eval(extractFunction(name));
 }
 
@@ -235,5 +235,65 @@ const noInventory = dcfCalculatorDefaults({ ...reported,
 checkClose(noInventory.values.workingCapitalPct, 70 / 1100, 'defaults: working capital without inventory', 0.0001);
 check(noInventory.sources.workingCapitalPct.detail.includes('excluded'), true,
   'defaults: excluded inventory is stated in the label');
+
+
+// --- Audit C: independent closed-form verification (not the loop) ---
+// Explicit PV is a geometric series: FCF*q*(1-q^n)/(1-q), q=(1+g)/(1+r).
+{
+  const fcf=100,g=0.05,r=0.10,tg=0.025,n=5,q=(1+g)/(1+r);
+  const explicitClosed = fcf*q*(1-Math.pow(q,n))/(1-q);
+  const terminalClosed = fcf*Math.pow(1+g,n)*(1+tg)/(r-tg)/Math.pow(1+r,n);
+  const bd = dcfEnterpriseValueBreakdown({fcf,years:n,growthRate:g,discountRate:r,terminalGrowth:tg});
+  checkClose(bd.explicitPv, explicitClosed, 'audit: explicit PV matches geometric-series closed form', 1e-9);
+  checkClose(bd.terminalPv, terminalClosed, 'audit: terminal PV matches Gordon-growth closed form', 1e-9);
+  checkClose(bd.explicitPv+bd.terminalPv, bd.enterpriseValue, 'audit: explicit + terminal PV = EV', 1e-9);
+  checkClose(bd.terminalShare, terminalClosed/(explicitClosed+terminalClosed), 'audit: terminal share = PV(terminal)/EV', 1e-12);
+  check(bd.terminalShare > 0.5 && bd.terminalShare < 0.75, true, 'audit: flat-ish base terminal share in watch band');
+}
+// Negative terminal growth is valid; growth <= -100% and discount <= 0 are not.
+check(dcfEnterpriseValue({fcf:100,years:5,growthRate:0,discountRate:0.10,terminalGrowth:-0.02}) < 1000, true, 'audit: negative terminal growth computes below flat perpetuity');
+check(dcfEnterpriseValue({fcf:100,years:5,growthRate:-1,discountRate:0.10,terminalGrowth:0}), null, 'audit: -100% growth undefined');
+check(dcfEnterpriseValue({fcf:100,years:5,growthRate:0,discountRate:0,terminalGrowth:-0.02}), null, 'audit: zero discount undefined');
+// Warning bands at boundaries.
+check(dcfTerminalWarning(0.49).level,'none','audit: <50% no warning');
+check(dcfTerminalWarning(0.5).level,'watch','audit: 50% watch');
+check(dcfTerminalWarning(0.75).level,'high','audit: 75% high warning');
+check(dcfTerminalWarning(0.9).level,'dominant','audit: 90% dominant warning');
+check(dcfTerminalWarning(1.2).level,'dominant','audit: >100% dominant warning');
+check(dcfTerminalWarning(-0.1).level,'negative','audit: negative terminal warning');
+check(dcfTerminalWarning(null).level,'undefined','audit: null share undefined');
+// Edited base discount <= terminal: named invalid, base null, bear/bull still compute (no crash path).
+{
+  const bad = dcfScenarios({fcf:100,shares:100,netDebt:0,price:8,growth:0.05,baseGrowth:0.05,baseDiscount:0.02,baseTerminal:0.025});
+  check(bad.base,null,'audit: undefined edited base is null');
+  check(bad.invalid.some(m=>m.includes('above terminal growth')),true,'audit: undefined edited base is named');
+  check(bad.bear!=null && bad.bull!=null,true,'audit: fixed bear/bull survive an undefined edited base');
+  check(bad.impliedGrowth,null,'audit: no implied growth under undefined base discount');
+}
+// Scenario terminal shares + upside alias; ordering only guaranteed for default-style bases.
+checkClose(flat.base.upsideVsPrice, flat.base.marginOfSafety, 'audit: upsideVsPrice is the (value-price)/price figure', 1e-12);
+check(flat.base.terminalShare>0 && flat.base.terminalShare<1,true,'audit: scenario carries terminal share');
+checkClose(flat.base.explicitPv+flat.base.terminalPv, flat.base.enterpriseValue,'audit: scenario PV parts sum to EV',1e-9);
+// FCF sensitivity WACC(discount) x terminal: centre=base, monotonic, guard blank, hand cell.
+{
+  const params={fcf:100,shares:100,netDebt:200,years:5,growthRate:0.05};
+  const grid=dcfFcfSensitivity(params,[0.08,0.10,0.12],[0.015,0.025,0.035]);
+  checkClose(grid[1][1], dcfPerShare({...params,discountRate:0.10,terminalGrowth:0.025}),'audit: FCF sensitivity centre is base',1e-12);
+  check(grid[0][1]>grid[1][1] && grid[1][1]>grid[2][1],true,'audit: FCF sensitivity falls as discount rises');
+  check(grid[1][0]<grid[1][1] && grid[1][1]<grid[1][2],true,'audit: FCF sensitivity rises as terminal growth rises');
+  check(dcfFcfSensitivity(params,[0.02],[0.025])[0][0],null,'audit: FCF sensitivity guard cell blank');
+  // Hand: g=0,r=10%,tg=0 => EV=1000, per share (1000-200)/100=8.
+  checkClose(dcfFcfSensitivity({fcf:100,shares:100,netDebt:200,years:5,growthRate:0},[0.10],[0])[0][0],8,'audit: FCF sensitivity hand-checked perpetuity cell',1e-9);
+}
+// Calculator breakdown sums; >100% terminal share when explicit PV negative.
+{
+  const m=dcfModel({...calc,revenueGrowth:0.10,terminalGrowth:0.025});
+  checkClose(m.explicitPv+m.terminalPv,m.enterpriseValue,'audit: calculator PV parts sum to EV',1e-9);
+  checkClose(m.terminalShare,m.terminalPv/m.enterpriseValue,'audit: calculator terminal share',1e-12);
+  // Margin deeply negative early via huge capex, terminal still negative -> share sign handled, no fake %.
+  const neg=dcfModel({...calc,operatingMargin:-0.5,terminalGrowth:0.025});
+  check(neg.enterpriseValue<0 && neg.terminalShare===null,true,'audit: non-positive EV has null terminal share, not a percentage');
+  check(neg.terminalWarning.level,'undefined','audit: non-positive EV warning is undefined');
+}
 
 console.log(`ALL CHECKS PASSED (${checks} checks)`);

@@ -224,8 +224,8 @@ const XSS = '"><svg onload=alert(1)>';
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   checkHas(appSrc, "peerGroups: 'northstar.v1.peerGroups'",
     'clear-all includes peerGroups key');
-  checkHas(appSrc, 'Object.values(LS_KEYS).forEach',
-    'clear-all removes every LS_KEYS entry');
+  checkHas(appSrc, '[...Object.values(LS_KEYS),',
+    'clear-all removes every LS_KEYS entry plus volume keys');
   checkHas(appSrc, 'file.size > WL_IMPORT_MAX_BYTES',
     'import file-size cap checked before parse');
   checkHas(appSrc, 'WL_QUOTE_REFRESH_CAP = 100', 'quote refresh fan-out cap');
@@ -243,10 +243,13 @@ const XSS = '"><svg onload=alert(1)>';
   checkLacks(profileSrc, 'style="', 'profile.js generates no inline style attributes');
   checkHas(appSrc, '.style.width', 'breadth widths via CSSOM');
   checkHas(profileSrc, '.style.background', 'peer swatches via CSSOM');
-  checkHas(html, 'watchlist.js?v=2', 'watchlist cache bust');
-  checkHas(html, 'app.js?v=25', 'app cache bust');
-  checkHas(appSrc, "'peer-compare.js?v=2'", 'peer-compare cache bust');
-  checkHas(appSrc, "'profile.js?v=36'", 'profile cache bust');
+  checkHas(html, 'watchlist.js?v=4', 'watchlist cache bust');
+  checkHas(html, 'app.js?v=33', 'app cache bust');
+  checkHas(appSrc, "'peer-compare.js?v=3'", 'peer-compare cache bust');
+  checkHas(appSrc, "'profile.js?v=38'", 'profile cache bust');
+
+  checkHas(appSrc, "'peer-compare.js?v=3'", 'peer-compare cache bust');
+  checkHas(appSrc, "'profile.js?v=38'", 'profile cache bust');
 }
 
 console.log(`test_phase11_security.js: ${checks} checks passed`);

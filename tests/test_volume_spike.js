@@ -6,7 +6,9 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const vs = fs.readFileSync(path.join(root, 'volume-spike.js'), 'utf8');
 let fail = 0; const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++; } };
 ok(index.includes('id="navVolume"') && index.includes('Extra Add-on') && index.includes('href="#extra-addon"') && index.includes('id="volumeView"') && index.includes('id="volumeRoot"'), 'nav + view');
-ok(index.includes('volume-spike.js?v=6') && index.includes('volume-spike.css?v=5') && index.includes('app.js?v=31'), 'assets wired + cache-busted routing');
+ok(index.includes('volume-spike.js?v=7') && index.includes('volume-spike.css?v=5') && index.includes('app.js?v=33'), 'assets wired + cache-busted routing');
+
+ok(index.includes('volume-spike.js?v=7') && index.includes('volume-spike.css?v=5') && index.includes('app.js?v=33'), 'assets wired + cache-busted routing');
 ok(app.includes("volume: document.querySelector('#volumeView')"), 'showView hides other mains');
 ok(app.includes("'extra-addon'].includes(raw)"), 'hash route');
 ok(vs.includes('/api/volume_scan'), 'live scan endpoint');

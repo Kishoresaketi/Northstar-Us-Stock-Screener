@@ -122,7 +122,10 @@ checkHas(html, 'a dash means the figure is not reported',
 // --- Cache busts for every changed stylesheet ---
 checkHas(html, 'styles.css?v=16', 'styles cache bust v11');
 checkHas(html, 'search.css?v=3', 'search cache bust v3');
-checkHas(html, 'profile.css?v=15', 'profile cache bust v15');
-checkHas(html, 'fixes.css?v=7', 'fixes cache bust v5');
+checkHas(html, 'profile.css?v=16', 'profile cache bust v15');
+checkHas(html, 'fixes.css?v=8', 'fixes cache bust v5');
+
+checkHas(html, 'profile.css?v=16', 'profile cache bust v16');
+checkHas(html, 'fixes.css?v=8', 'fixes cache bust v5');
 
 console.log(`test_phase10_ui: ${checks} checks passed`);

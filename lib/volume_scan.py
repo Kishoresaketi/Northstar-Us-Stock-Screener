@@ -51,7 +51,10 @@ def fetch_daily(symbol, period="1y"):
     request = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0 (Northstar Screener)"})
     with urllib.request.urlopen(request, timeout=12) as response:
-        payload = json.loads(response.read(4_000_000).decode("utf-8"))
+        # Bounded read: read(4_000_000) silently truncated an
+        # over-cap body into a JSON error; raise past the cap instead.
+        from lib.validate import read_json_bounded
+        payload = read_json_bounded(response, 4_000_000)
     result = payload["chart"]["result"][0]
     quote = result.get("indicators", {}).get("quote", [{}])[0]
     bars = []

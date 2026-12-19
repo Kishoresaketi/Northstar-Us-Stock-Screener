@@ -72,6 +72,8 @@ function check(actual, expected, label) {
 
 // --- Minimal DOM stub ---
 let popoverSuppressClose = false;
+let popoverOpener = null;
+class HTMLElement {}
 const insideTarget = { closest: () => null };
 const outsideTarget = { closest: () => null };
 const openerTarget = { closest: (sel) => (sel === '[data-popover-opener]' ? {} : null) };
@@ -83,6 +85,8 @@ let popoverEl = {
 const lucide = { createIcons() {} };
 const document = {
   listeners: {},
+  activeElement: null,
+  contains: () => false,
   addEventListener(type, fn) { this.listeners[type] = fn; },
   querySelector: () => null,
 };

@@ -112,7 +112,7 @@ check(appSrc.includes("window.addEventListener('hashchange', restoreViewFromHash
   'app.js re-restores on hashchange (Back/forward and in-page hash links)');
 check(appSrc.includes("history.replaceState(null, '', `${location.pathname}${location.search}${hash}`)"),
   'showView persists the view in the URL with replaceState');
-check(appSrc.includes("const hash = name === 'home' ? '' : `#${name}`"),
+check(appSrc.includes("const hash = name === 'home' ? '' : name === 'volume' ? '#extra-addon' : `#${name}`"),
   'showView clears the hash for Home and writes #view for the other views');
 
 const openProfileAt = profileSrc.indexOf('window.openProfile = async function');
@@ -134,8 +134,8 @@ check(profileSrc.indexOf('showView(\'profile\')') > openProfileAt &&
 const appTag = html.indexOf('src="app.js');
 check(appTag >= 0 && !html.includes('src="profile.js'),
   'index.html loads app.js eagerly and profile.js lazily (Phase 12)');
-check(appSrc.includes("'profile.js?v=36'"),
-  'app.js lazy loader carries profile.js?v=36');
+check(appSrc.includes("'profile.js?v=38'"),
+  'app.js lazy loader carries profile.js?v=38');
 // Default view is Home: the profile view starts hidden.
 check(html.includes('id="profileView"'), 'index.html has the profile view');
 check(/<[^>]*id="profileView"[^>]*hidden/.test(html) || /hidden[^>]*id="profileView"/.test(html),

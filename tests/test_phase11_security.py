@@ -343,7 +343,7 @@ class LocalServerTests(unittest.TestCase):
             self.assertEqual(json.loads(body), {"error": "Not found"}, path)
 
     def test_runtime_paths_allowed(self):
-        for path in ("/", "/index.html", "/app.js?v=21", "/styles.css",
+        for path in ("/", "/index.html", "/app.js?v=33", "/styles.css",
                      "/vendor/lucide.min.js", "/data/search-index.json"):
             status, _, _ = self.get(path)
             self.assertEqual(status, 200, path)

@@ -32,6 +32,8 @@ assert(block.includes('.look-switch button[aria-pressed="true"]{background:#0b3b
 assert(block.includes('html[data-look="v2"] .look-switch button{color:#aebdd0'),'unpressed v2 muted');
 assert(block.includes('html[data-look="v2"] .look-switch button[aria-pressed="true"]{background:#0369a1'),'pressed v2');
 // cache-busts
-assert(idx.includes('readability.css?v=8'),'readability v3');
-assert(idx.includes('app.js?v=30'),'app v26');
+assert(idx.includes('readability.css?v=11'),'readability v3');
+assert(idx.includes('app.js?v=33'),'app v26');
+
+assert(idx.includes('readability.css?v=11'),'readability v3');
 console.log('test_v2_live_fixes_3 PASS');

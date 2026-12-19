@@ -5,7 +5,31 @@
    Nothing is estimated in the browser; filters only narrow fetched rows. */
 (function () {
   'use strict';
-  var state = { events: [], coverage: null, generatedAt: null, sort: 'score', dir: -1, loaded: false, live: {}, model: null };
+  var state = { events: [], coverage: null, generatedAt: null, sort: 'score', dir: -1, loaded: false, live: {}, model: null, modelFailed: false, loadPromise: null, scanInFlight: false };
+  // P0 audit: every fetch is time-bounded; a hung request used to
+  // leave "Loading the latest scan…"/"model loading" up forever.
+  function fetchJSON(url) {
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 20000) : null;
+    var done = function () { if (timer) clearTimeout(timer); };
+    return fetch(url, controller ? { cache: 'default', signal: controller.signal } : { cache: 'default' })
+      .then(function (r) { done(); if (!r.ok) throw new Error(r.status); return r.json(); },
+        function (e) { done(); throw e; });
+  }
+  function lsArray(key, fallback) {
+    var value = ls(key, fallback);
+    return Array.isArray(value) ? value : fallback;
+  }
+  // A malformed event (bad build row or live response) must not crash
+  // rendering on multiple20.toFixed and wedge the whole tab.
+  function cleanEvents(list) {
+    return (Array.isArray(list) ? list : []).filter(function (e) {
+      return e && typeof e.symbol === 'string' && e.symbol
+        && typeof e.date === 'string'
+        && isFinite(Number(e.multiple20)) && isFinite(Number(e.multiple60))
+        && isFinite(Number(e.score));
+    });
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmtVol(v) { if (v == null) return 'N/A'; if (v >= 1e7) return (v / 1e7).toFixed(2) + ' Cr'; if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'; if (v >= 1e3) return (v / 1e3).toFixed(0) + 'K'; return String(v); }
   function fmtPct(v) { return v == null ? 'pending' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'; }
@@ -83,7 +107,7 @@
   function probPct(v) { return (v * 100).toFixed(1) + '%'; }
   function displayedProb(v) { return Math.round(v * 1000) / 1000; }
   function probCell(e) {
-    if (!e.prediction) return '<span class="muted">model loading</span>';
+    if (!e.prediction) return '<span class="muted">' + (state.modelFailed ? 'model unavailable' : 'model loading') + '</span>';
     var p = e.prediction.h20;
     var pct = probPct;
     return '<span class="vs-prob"><strong>' + pct(p.up) + ' up</strong><br><span class="muted">' + pct(p.flat) + ' flat · ' + pct(p.down) + ' down' +
@@ -140,14 +164,14 @@
       '<td class="vs-company"><strong class="vs-ticker">' + esc(e.symbol) + '</strong><span class="vs-name muted">' + esc(e.name || '') + '</span></td>' +
       '<td><span class="vs-badge">' + (e.market === 'IN' ? 'India' : 'US') + '</span></td>' +
       '<td>' + esc(e.date) + (e.spikeDays > 1 ? '<br><span class="muted">' + e.spikeDays + ' spike days</span>' : '') + '</td>' +
-      '<td><strong>' + e.multiple20.toFixed(1) + '×</strong><br><span class="muted">' + e.multiple60.toFixed(1) + '× vs 60d</span></td>' +
+      '<td><strong>' + Number(e.multiple20).toFixed(1) + '×</strong><br><span class="muted">' + Number(e.multiple60).toFixed(1) + '× vs 60d</span></td>' +
       '<td>' + fmtVol(e.volume) + '<br><span class="muted">avg ' + fmtVol(e.avgVolume20) + '</span></td>' +
       '<td>' + probCell(e) + '</td>' +
       '<td>' + money(e) + '<br>' + dayBadge(e) + '</td>' +
       '<td>' + fmtPct(e.follow5Pct) + '</td>' +
       '<td>' + fmtPct(e.follow20Pct) + '<br><span class="vs-badge ' + esc(e.direction) + '">' + dirLabel + '</span></td>' +
       '<td>' + fmtPct(e.sincePct) + (e.latestPrice != null ? '<br><span class="muted">to ' + money({ currency: e.currency, price: e.latestPrice }) + ' latest in scan</span>' : '') + '</td>' +
-      '<td><span class="vs-score">' + e.score.toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, e.score) + '"></span></span></span></td>' +
+      '<td><span class="vs-score">' + Number(e.score).toFixed(0) + '<span class="vs-score-track"><span class="vs-score-fill" data-w="' + Math.min(100, Number(e.score)) + '"></span></span></span></td>' +
       '<td><span class="vs-actions">' +
       '<button type="button" title="Chart" aria-label="Chart ' + esc(e.symbol) + '" data-vs-chart="' + esc(e.symbol) + '" data-vs-date="' + esc(e.spikeDate || e.date) + '" data-vs-color="' + dayColorOf(e) + '">↗</button>' +
       '<button type="button" title="Watch" aria-label="Watch ' + esc(e.symbol) + '" data-vs-watch="' + esc(e.symbol) + '">☆</button>' +
@@ -226,8 +250,7 @@
     detail.className = 'vs-detail';
     detail.innerHTML = '<td colspan="12">Loading ' + esc(symbol) + ' price and volume…</td>';
     tr.after(detail);
-    fetch('/api/volume_scan?symbols=' + encodeURIComponent(symbol) + '&series=1')
-      .then(function (r) { if (!r.ok) throw new Error('scan unavailable'); return r.json(); })
+    fetchJSON('/api/volume_scan?symbols=' + encodeURIComponent(symbol) + '&series=1')
       .then(function (data) {
         var result = (data.results || [])[0];
         detail.innerHTML = '<td colspan="12">' + predictionHtml(symbol, date) + chartSvg(result && result.series, date, color) + '</td>';
@@ -239,13 +262,14 @@
 
   function watch(symbol) {
     if (/\.(NS|BO)$/.test(symbol)) {
-      var saved = ls('northstar.v1.volumeSymbols', []);
-      if (saved.indexOf(symbol) === -1) saved.push(symbol);
+      var saved = lsArray('northstar.v1.volumeSymbols', [])
+        .filter(function (x) { return typeof x === 'string'; }).slice(0, 100);
+      if (saved.indexOf(symbol) === -1 && saved.length < 100) saved.push(symbol);
       lsSet('northstar.v1.volumeSymbols', saved);
       status(symbol + ' saved to your India scan list on this device.');
       return;
     }
-    var favorites = ls('northstar.v1.favorites', []);
+    var favorites = lsArray('northstar.v1.favorites', []).filter(function (x) { return typeof x === 'string'; });
     if (favorites.indexOf(symbol) === -1) favorites.push(symbol);
     lsSet('northstar.v1.favorites', favorites);
     status(symbol + ' starred. It now sits in Watchlists.');
@@ -253,13 +277,15 @@
   function alertHook(symbol, price) {
     var target = Math.round(price * 1.05 * 100) / 100;
     if (/\.(NS|BO)$/.test(symbol)) {
-      var list = ls('northstar.v1.volumeAlerts', []);
+      var list = lsArray('northstar.v1.volumeAlerts', [])
+        .filter(function (a) { return a && typeof a.symbol === 'string'; }).slice(-499);
       list.push({ symbol: symbol, side: 'above', price: target, createdAt: Date.now() });
       lsSet('northstar.v1.volumeAlerts', list);
       status('Breakout watch saved for ' + symbol + ' above ₹' + target.toLocaleString('en-IN') + '. India price alerts are stored on this device; live checking covers US alerts today.');
       return;
     }
-    var alerts = ls('northstar.v1.alerts', []);
+    var alerts = lsArray('northstar.v1.alerts', [])
+      .filter(function (a) { return a && typeof a.ticker === 'string'; }).slice(-499);
     alerts.push({ id: 'a' + Date.now(), ticker: symbol, side: 'above', price: target, triggered: false, createdAt: Date.now() });
     lsSet('northstar.v1.alerts', alerts);
     status('Alert created: ' + symbol + ' above $' + target.toFixed(2) + ', checked on quote refresh while Northstar is open.');
@@ -270,12 +296,15 @@
   }
 
   function liveScan(symbols) {
+    if (state.scanInFlight) { status('A live scan is already running; wait for it to finish.'); return Promise.resolve(); }
+    state.scanInFlight = true;
     status('Scanning ' + symbols.join(', ') + ' live…');
-    return fetch('/api/volume_scan?symbols=' + encodeURIComponent(symbols.join(',')))
-      .then(function (r) { if (!r.ok) throw new Error('scan failed'); return r.json(); })
+    return fetchJSON('/api/volume_scan?symbols=' + encodeURIComponent(symbols.join(',')))
       .then(function (data) {
         var found = [];
-        (data.results || []).forEach(function (r) { found = found.concat(r.events || []); });
+        (data && Array.isArray(data.results) ? data.results : []).forEach(function (r) {
+          found = found.concat(cleanEvents(r && r.events));
+        });
         var keys = {};
         state.events.forEach(function (e) { keys[e.symbol + e.date] = true; });
         found.forEach(function (e) { if (!keys[e.symbol + e.date]) state.events.push(e); });
@@ -284,14 +313,15 @@
         status(found.length + ' quiet spike(s) found live' +
           (data.failed && data.failed.length ? '; could not fetch ' + data.failed.join(', ') : '') + '.');
       })
-      .catch(function () { status('Live scan unavailable right now. The daily scan table above still stands.'); });
+      .catch(function () { status('Live scan unavailable right now. The daily scan table above still stands.'); })
+      .then(function () { state.scanInFlight = false; });
   }
 
   function build() {
     var root = document.querySelector('#volumeRoot');
     if (!root || root.dataset.built) return;
     root.dataset.built = '1';
-    var savedSymbols = ls('northstar.v1.volumeSymbols', ['BSE.NS']).join(', ');
+    var savedSymbols = lsArray('northstar.v1.volumeSymbols', ['BSE.NS']).filter(function (x) { return typeof x === 'string'; }).slice(0, 25).join(', ');
     root.innerHTML =
       '<p class="vs-method">A quiet spike is volume at least 3× its prior 20-day average (2× vs 60-day) while price barely moves that day and is still flat five sessions later. ' +
       'That pattern can mean accumulation, a block trade, index rebalancing or news the price ignored, so treat it as a watchlist prompt, not a signal.</p>' +
@@ -326,8 +356,10 @@
     root.querySelector('#vsScanForm').addEventListener('submit', function (event) {
       event.preventDefault();
       var symbols = root.querySelector('#vsSymbols').value.split(/[,\s]+/)
-        .map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean).slice(0, 25);
-      if (!symbols.length) { status('Enter at least one symbol, such as BSE.NS or AAOI.'); return; }
+        .map(function (s) { return s.trim().toUpperCase(); })
+        .filter(function (s) { return /^[A-Z0-9&.\-]{1,20}$/.test(s); })
+        .filter(function (s, i, all) { return all.indexOf(s) === i; }).slice(0, 25);
+      if (!symbols.length) { status('Enter at least one valid symbol, such as BSE.NS or AAOI.'); return; }
       lsSet('northstar.v1.volumeSymbols', symbols);
       liveScan(symbols);
     });
@@ -350,17 +382,25 @@
 
   function load() {
     if (state.loaded) { render(); return; }
-    state.loaded = true;
-    fetch('data/volume-model.json', { cache: 'default' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (model) { state.model = model; attachPredictions(); render(); })
-      .catch(function () { /* probability column stays in loading state */ });
-    fetch('data/volume-spikes.json', { cache: 'default' })
-      .then(function (r) { if (!r.ok) throw new Error('no scan file'); return r.json(); })
+    if (state.loadPromise) return; // de-duplicate concurrent opens
+    var modelPromise = fetchJSON('data/volume-model.json')
+      .then(function (model) {
+        state.model = model && model.models ? model : null;
+        state.modelFailed = !state.model;
+        attachPredictions(); render();
+      })
+      .catch(function () {
+        // Honest empty state, and load() retries on the next open
+        // instead of the probability column loading forever.
+        state.modelFailed = true;
+        render();
+      });
+    var spikesPromise = fetchJSON('data/volume-spikes.json')
       .then(function (data) {
-        state.events = data.events || [];
-        state.coverage = data.coverage || null;
-        state.generatedAt = data.generatedAt || null;
+        state.events = cleanEvents(data && data.events);
+        state.coverage = (data && data.coverage) || null;
+        state.generatedAt = (data && data.generatedAt) || null;
+        state.loaded = true;
         attachPredictions();
         render();
         profilePanel();
@@ -368,8 +408,10 @@
       .catch(function () {
         state.coverage = { us: { scanned: 0 }, india: { seed: 0 } };
         render();
-        status('Daily scan file not available yet. Live symbol scan above still works.');
+        status('Daily scan file not available yet. Live symbol scan above still works. Reopen this tab to retry.');
       });
+    state.loadPromise = Promise.allSettled([modelPromise, spikesPromise])
+      .then(function () { state.loadPromise = null; });
   }
 
   /* Profile markers: when a US profile with quiet spikes opens, show
@@ -386,7 +428,7 @@
     panel.id = 'vsProfilePanel';
     panel.className = 'vs-example vs-profile-panel';
     panel.innerHTML = '<h2>Quiet volume spikes</h2><p>' + events.map(function (e) {
-      return '<strong>' + esc(e.date) + '</strong>: ' + e.multiple20.toFixed(1) + '× average volume at ' + money(e) +
+      return '<strong>' + esc(e.date) + '</strong>: ' + Number(e.multiple20).toFixed(1) + '× average volume at ' + money(e) +
         ', ' + dayBadge(e) + ', +20 sessions ' + fmtPct(e.follow20Pct) + ' (' + esc(e.direction) + ').';
     }).join('<br>') + '</p><p><a href="#extra-addon">Open the volume scanner in Extra Add-on</a></p>';
     chartPanel.after(panel);

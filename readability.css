@@ -441,3 +441,52 @@ html[data-look="v2"] .cap-micro{color:#fcd34d}html[data-look="v2"] .cap-na{color
 
 /* View routing: hidden mains must never render (Extra Add-on fix) */
 main[hidden],[hidden]{display:none!important}
+
+/* Audit B: sticky company column keeps the high-contrast row/header
+   backgrounds (this sheet loads after fixes.css). */
+#screenerMain th:first-child,#screenerMain td:first-child,
+#screenerMain th:nth-child(2),#screenerMain td:nth-child(2){background-color:var(--hc-row)}
+#screenerMain thead th:first-child,#screenerMain thead th:nth-child(2){background-color:var(--hc-table-header);z-index:7}
+#screenerMain tbody tr:nth-child(even) td:first-child,
+#screenerMain tbody tr:nth-child(even) td:nth-child(2){background-color:var(--hc-row-alt)}
+#screenerMain tbody tr:hover td:first-child,
+#screenerMain tbody tr:hover td:nth-child(2){background-color:var(--hc-row-hover)}
+html[data-look="v2"] #screenerMain th:first-child,html[data-look="v2"] #screenerMain td:first-child,
+html[data-look="v2"] #screenerMain th:nth-child(2),html[data-look="v2"] #screenerMain td:nth-child(2){background-color:var(--v2-panel,#0a1428)}
+#screenerMain .na-cell{color:var(--hc-text-secondary)}
+#screenerMain .score-cell small{color:var(--hc-text-secondary)}
+
+/* ---------- Audit D: WCAG 2.2 AA practical fixes ---------- */
+/* Skip link: off-screen until keyboard focus. */
+.skip-link{position:absolute;left:12px;top:-60px;z-index:2000;padding:10px 14px;
+  background:var(--hc-elevated);color:var(--hc-info);font-weight:700;border:2px solid var(--hc-focus);
+  border-radius:6px;text-decoration:none}
+.skip-link:focus{top:12px}
+/* File import: the input must stay keyboard-focusable. It was
+   `hidden`, so keyboard users could not import CSV/JSON at all.
+   Visually hidden but focusable; the label shows the focus ring. */
+.file-import{position:relative;cursor:pointer}
+.file-import input[type="file"]{position:absolute;inset:0;width:100%;height:100%;
+  opacity:0;cursor:pointer;margin:0;padding:0;border:0}
+.file-import:focus-within{outline:3px solid var(--hc-focus);outline-offset:2px}
+.file-import input[type="file"]:focus{outline:none}
+/* Input/select boundaries at >=3:1 (WCAG 1.4.11): --line was 1.28:1
+   on white in Classic and 2.48:1 in V2. --hc-border is 4.76:1 / 3.49:1. */
+input,select,textarea{border-color:var(--hc-border)}
+.button-quiet{border-color:var(--hc-border)}
+/* Target size (WCAG 2.2 AA 2.5.8, 24px minimum): icon-only row
+   actions and note-edit buttons were below it. */
+.row-button{min-width:24px;min-height:24px}
+.wl-note-edit{min-height:24px}
+.range-switch button{min-height:24px}
+.wl-tab-count{opacity:1}
+/* Scrollable table regions are keyboard-focusable; show focus. */
+.data-table-wrap:focus-visible,.table-wrap:focus-visible{
+  outline:3px solid var(--hc-focus);outline-offset:-3px}
+/* Portfolio form reflows on narrow screens instead of squeezing. */
+@media (max-width:640px){
+  .portfolio-form input{flex:1 1 140px;min-width:0}
+  .portfolio-form .button{flex:1 1 100%;justify-content:center}
+  .wl-inline-form{flex-wrap:wrap}
+  .wl-inline-form input,.wl-inline-form select{flex:1 1 140px;min-width:0}
+}

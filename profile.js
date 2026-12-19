@@ -20,6 +20,44 @@ let profileNavSeq = 0;
 function profileNavToken() { return profileNavSeq; }
 function isCurrentProfileNav(token) { return token === profileNavSeq; }
 
+// Profile navigation (audit workstream C): five top-level groups over
+// the existing 23 subsections. No section, id, period switch or other
+// control moves or is removed; a group tab only shows/hides whole
+// sections and their sub-nav links. Every subsection belongs to
+// exactly one group (pinned by tests/test_profile_groups_dcf_audit.js).
+const PROFILE_GROUPS = {
+  overview: ['overview', 'insights', 'research', 'documents'],
+  financials: ['quarterly', 'earnings', 'profit', 'segments', 'balance', 'cashflow', 'earnings-quality', 'dividends', 'ratios', 'working-capital', 'risks'],
+  valuation: ['comparison', 'valuation', 'histval', 'valmultiples'],
+  ownership: ['shareholding', 'insiders'],
+  performance: ['growth', 'technicals'],
+};
+let activeProfileGroup = 'overview';
+function profileGroupForSection(sectionId) {
+  for (const [group, sections] of Object.entries(PROFILE_GROUPS)) {
+    if (sections.includes(sectionId)) return group;
+  }
+  return null;
+}
+function setProfileGroup(group) {
+  if (!PROFILE_GROUPS[group]) group = 'overview';
+  activeProfileGroup = group;
+  document.querySelectorAll('#profileGroupNav [data-profile-group]').forEach(tab => {
+    const selected = tab.dataset.profileGroup === group;
+    tab.classList.toggle('active', selected);
+    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll('.profile-section[data-profile-group]').forEach(section => {
+    section.hidden = section.dataset.profileGroup !== group;
+  });
+  document.querySelectorAll('#companyNav a[data-profile-group]').forEach(link => {
+    link.hidden = link.dataset.profileGroup !== group;
+    if (link.hidden) link.classList.remove('active');
+  });
+  return group;
+}
+
 function profileFor(symbol) {
   const base = companyProfiles[symbol] || { name: symbol, sector: 'US Equity' };
   return { ...base, symbol };
@@ -53,6 +91,35 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function table(id, headers, rows) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td class="${i && String(cell).startsWith('-') ? 'negative-text' : ''}">${cell && typeof cell === 'object' ? cell.html : escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`; }
+// P0 audit: one de-duplicated, time-bounded loader for the static
+// profile data files (shareholding, top holders, CIK map,
+// descriptions, insider transactions). The per-loader *Loaded flags
+// were only set after the fetch resolved, so rapid navigation fired
+// duplicate multi-MB downloads, and the CIK map fetch had no timeout
+// at all (Documents stuck on its loading state). Failures reset so
+// the next profile retries.
+const profileJsonCache = new Map();
+function loadProfileJson(url) {
+  if (!profileJsonCache.has(url)) {
+    const promise = (async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+      try {
+        const response = await fetch(url, controller
+          ? { cache: 'no-store', signal: controller.signal } : { cache: 'no-store' });
+        if (!response.ok) throw new Error(`${url} unavailable: ${response.status}`);
+        const data = await response.json();
+        if (!data || typeof data !== 'object') throw new Error(`${url} is malformed`);
+        return data;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    })();
+    profileJsonCache.set(url, promise);
+    promise.catch(() => profileJsonCache.delete(url));
+  }
+  return profileJsonCache.get(url);
+}
 function emptyTable(id, headers, message) { document.querySelector(`#${id}`).innerHTML = `<thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody><tr><td colspan="${headers.length}">${escapeHtml(message)}</td></tr></tbody>`; }
 // Statement tables (P&L, balance sheet, cash flow, ratios, quarterly):
 // the last rendered {headers, rows} per table, plus the user's search
@@ -552,9 +619,7 @@ async function loadShareholding(symbol) {
   };
   try {
     if (!shareholdingLoaded) {
-      const response = await fetchWithTimeout('data/shareholding.json');
-      if (!response.ok) throw new Error('shareholding unavailable');
-      shareholdingData = await response.json();
+      shareholdingData = await loadProfileJson('data/shareholding.json');
       shareholdingLoaded = true;
     }
     if (!isCurrentProfileNav(navSeq)) return;
@@ -570,9 +635,7 @@ async function loadShareholding(symbol) {
     let topEntry = null;
     try {
       if (!topHoldersLoaded) {
-        const topResponse = await fetchWithTimeout('data/top-holders.json');
-        if (!topResponse.ok) throw new Error('top holders unavailable');
-        topHoldersData = await topResponse.json();
+        topHoldersData = await loadProfileJson('data/top-holders.json');
         topHoldersLoaded = true;
       }
       if (!isCurrentProfileNav(navSeq)) return;
@@ -640,9 +703,7 @@ async function loadDocuments(symbol) {
   const navSeq = profileNavToken();
   try {
     if (!cikMapLoaded) {
-      const response = await fetch('data/cik-map.json', { cache: 'no-store' });
-      if (!response.ok) throw new Error('CIK map unavailable');
-      cikMapData = await response.json();
+      cikMapData = await loadProfileJson('data/cik-map.json');
       cikMapLoaded = true;
     }
     if (!isCurrentProfileNav(navSeq)) return;
@@ -1667,8 +1728,8 @@ function clearProfileTables(message) {
 function clearProfileExtras() {
   const grid = document.querySelector('#valScenarios');
   if (grid) grid.innerHTML = '';
-  ['valNote', 'valImplied', 'valComps', 'dcfNote'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
-  ['dcfOutputs', 'dcfSensWacc', 'dcfSensGrowth'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.innerHTML = ''; });
+  ['valNote', 'valImplied', 'valComps', 'dcfNote', 'valTerminalWarning', 'dcfTerminalWarning', 'valGrowthSource'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.textContent = ''; });
+  ['dcfOutputs', 'dcfSensWacc', 'dcfSensGrowth', 'valSensitivity'].forEach(id => { const el = document.querySelector(`#${id}`); if (el) el.innerHTML = ''; });
   DCF_FIELDS.forEach(([id]) => {
     const input = document.querySelector(`#${id}`);
     if (input) input.value = '';
@@ -1778,11 +1839,14 @@ async function renderResearch(data) {
   try {
     const chart = await NorthstarAPI.chart(data.symbol, '10y');
     points = chart.points || [];
-  } catch (error) { /* valuation answer stays in its waiting state */ }
+  } catch (error) { points = []; }
   if (!isCurrentProfileNav(navSeq)) return;
-  if (points && points.length && (data.annual || []).length) {
-    renderResearchPanel(researchAnswers(data, histValRows(data.annual, points)));
-  }
+  // Re-render either way: on failure the valuation answer must leave
+  // its "Waiting on price history" state for the honest
+  // cannot-rank answer, not wait forever.
+  renderResearchPanel(researchAnswers(data,
+    points && points.length && (data.annual || []).length
+      ? histValRows(data.annual, points) : []));
 }
 function clearResearchPanel(message) {
   const panel = document.querySelector('#researchPanel');
@@ -1937,9 +2001,7 @@ async function loadDescription(symbol) {
   };
   try {
     if (!companyDescLoaded) {
-      const response = await fetchWithTimeout('data/company-descriptions.json');
-      if (!response.ok) throw new Error('company descriptions unavailable');
-      companyDescData = await response.json();
+      companyDescData = await loadProfileJson('data/company-descriptions.json');
       companyDescLoaded = true;
     }
     if (!isCurrentProfileNav(navSeq)) return;
@@ -1996,14 +2058,12 @@ async function loadInsiderTx(symbol) {
   };
   try {
     if (!insiderTxLoaded) {
-      const response = await fetchWithTimeout('data/insider-transactions.json');
-      if (!response.ok) throw new Error('insider transactions unavailable');
-      insiderTxData = await response.json();
+      insiderTxData = await loadProfileJson('data/insider-transactions.json');
       insiderTxLoaded = true;
     }
     if (!isCurrentProfileNav(navSeq)) return;
     const entry = insiderTxData.entries && insiderTxData.entries[symbol];
-    if (!entry || !entry.transactions.length) {
+    if (!entry || !Array.isArray(entry.transactions) || !entry.transactions.length) {
       emptyTable('insiderTxTable', INSIDER_TX_HEADERS, 'No insider transactions reported for this company in the Form 4 filings on file.');
       if (note) note.textContent = '';
       return;
@@ -2034,7 +2094,9 @@ const CHART_PLOT_WIDTH = 880;
 function chartPlotX(index, count) {
   return CHART_PLOT_LEFT + (index / Math.max(count - 1, 1)) * CHART_PLOT_WIDTH;
 }
+let chartLoadSeq = 0;
 async function loadChart(range, opts = {}) {
+  const chartSeq = ++chartLoadSeq;
   const loading = document.querySelector('#chartLoading'); const svg = document.querySelector('#priceChart');
   // A redraw replaces the chart under any visible hover tooltip, so hide
   // it first (batch 2k); it reappears on the next pointer move.
@@ -2063,7 +2125,7 @@ async function loadChart(range, opts = {}) {
     ]);
     // Batch 3c: a navigation that started while this fetch was in flight
     // owns the view now; a late chart must not redraw the new ticker.
-    if (!isCurrentProfileNav(navSeq)) return;
+    if (!isCurrentProfileNav(navSeq) || chartSeq !== chartLoadSeq) return;
     const { points } = data;
     const cell = document.querySelector('#metric52w');
     if (cell && data.fiftyTwoWeekHigh != null && data.fiftyTwoWeekLow != null) {
@@ -2137,8 +2199,8 @@ async function loadChart(range, opts = {}) {
     loading.hidden = true;
   } catch (error) {
     // Batch 3c: a stale load must not write its error over the new
-    // ticker's chart either.
-    if (!isCurrentProfileNav(navSeq)) return;
+    // ticker's chart either; same for a superseded range switch.
+    if (!isCurrentProfileNav(navSeq) || chartSeq !== chartLoadSeq) return;
     // In silent mode the loader was never shown, so a failed background
     // refetch must not surface an error over the good chart — the old
     // chart stays and the next interval retries.
@@ -2603,6 +2665,7 @@ window.openProfile = async function(symbol, section) {
   // Batch 3c: clear every ticker-specific section to a loading state
   // before any fetch starts — the previous ticker's content must not
   // stay visible, not even briefly, while the new one loads.
+  setProfileGroup(section ? (profileGroupForSection(section) || 'overview') : 'overview');
   clearProfileForNavigation();
   renderSnapshot(profile, null);
   profileRange = '1y';
@@ -2638,7 +2701,7 @@ window.openProfile = async function(symbol, section) {
   // L9: a caller may ask for a section (e.g. the home "Valuation & risk"
   // card opens the profile's valuation section). Scroll after the
   // financials render, so the section's position is final.
-  if (section) document.getElementById(section)?.scrollIntoView();
+  if (section) { setProfileGroup(profileGroupForSection(section) || activeProfileGroup); document.getElementById(section)?.scrollIntoView(); }
 };
 // --- Peer set toggle (Phase 2): Closest peers (from the peer map via the
 // API) or Sector peers (same sector, largest by market cap, from the
@@ -3192,6 +3255,8 @@ function renderValuation(data, resetInputs) {
   const note = document.querySelector('#valNote');
   const impliedEl = document.querySelector('#valImplied');
   const compsEl = document.querySelector('#valComps');
+  const warningEl = document.querySelector('#valTerminalWarning');
+  const sensEl = document.querySelector('#valSensitivity');
   if (!grid || !note || !impliedEl || !compsEl) return;
   const m = data.metrics || {};
   if (resetInputs) {
@@ -3207,6 +3272,21 @@ function renderValuation(data, resetInputs) {
     const v = parseFloat(document.querySelector(id).value);
     return Number.isFinite(v) ? v / 100 : undefined;
   };
+  // Assumptions vs reported, per input (audit C): only the base-growth
+  // default starts from a reported figure (revenue growth, capped
+  // 0-15%, cap stated); discount and terminal growth are pure
+  // assumptions, and any edit makes the value the user's assumption.
+  const growthSource = document.querySelector('#valGrowthSource');
+  if (growthSource) {
+    const entered = readNumber('#valGrowth');
+    const reported = fin(m.growth);
+    const capped = reported == null ? null : Math.min(Math.max(reported, 0), 0.15);
+    growthSource.textContent = reported == null
+      ? 'Revenue growth is not reported. Enter your own assumption.'
+      : (entered != null && Math.abs(entered - capped) > 0.00051
+        ? `Edited: your assumption. It started at reported revenue growth of ${fmtPct(reported)}${capped !== reported ? `, capped at ${fmtPct(capped)}` : ''}.`
+        : `Starts at reported revenue growth of ${fmtPct(reported)}${capped !== reported ? `, capped at ${fmtPct(capped)} so one strong year does not drive the whole model` : ''}.`);
+  }
   const result = dcfScenarios({
     fcf: m.fcf_ttm, shares: m.shares_outstanding, netDebt: m.net_debt,
     price: data.price, growth: m.growth, epsTtm: m.eps_ttm,
@@ -3217,16 +3297,49 @@ function renderValuation(data, resetInputs) {
   });
   if (result.missing.length) {
     grid.innerHTML = '';
+    if (warningEl) warningEl.textContent = '';
+    if (sensEl) sensEl.innerHTML = '';
     note.textContent = `Valuation unavailable: ${result.missing.join(', ')} not reported yet. Free cash flow, shares and net debt arrive with the next data rebuild.`;
     impliedEl.textContent = '';
     compsEl.textContent = '';
     return;
   }
-  const card = (title, s) => `<article class="insight-card"><h3>${title}</h3><p>Intrinsic value: ${fmtDollars(s.value)}<br>Margin of safety: ${s.marginOfSafety == null ? '—' : fmtSignedPct(s.marginOfSafety)}<br>Growth ${fmtPct(s.growthRate)} · discount ${fmtPct(s.discountRate)} · terminal ${fmtPct(s.terminalGrowth)}</p></article>`;
+  // A null case (edited base discount at/below terminal growth) is
+  // shown as undefined, never dereferenced and never clamped.
+  const card = (title, s) => s == null
+    ? `<article class="insight-card"><h3>${title}</h3><p>Undefined under these assumptions${result.invalid.length ? `: ${escapeHtml(result.invalid.join('; '))}` : ''}. No value is shown rather than a clamped one.</p></article>`
+    : `<article class="insight-card"><h3>${title}</h3><p>Intrinsic value: ${fmtDollars(s.value)}<br>Vs current price: ${s.upsideVsPrice == null ? '—' : fmtSignedPct(s.upsideVsPrice)}<br>Growth ${fmtPct(s.growthRate)} · discount ${fmtPct(s.discountRate)} · terminal ${fmtPct(s.terminalGrowth)}<br>Terminal value: ${s.terminalShare == null ? '—' : fmtPct(s.terminalShare)} of enterprise value</p></article>`;
   grid.innerHTML = card('Bear', result.bear) + card('Base', result.base) + card('Bull', result.bull);
-  note.textContent = `Based on trailing-twelve-month free cash flow ${fmtMillions(m.fcf_ttm)} (${m.period_label || 'latest reported period'}), ${fmtShares(m.shares_outstanding)} shares and net debt ${fmtMillions(m.net_debt)}. Five-year projection.`;
+  if (warningEl) {
+    warningEl.textContent = result.base == null
+      ? 'Terminal share cannot be computed while the base case is undefined.'
+      : `Base case: terminal value is ${result.base.terminalShare == null ? 'not a meaningful share' : fmtPct(result.base.terminalShare)} of enterprise value (present value of terminal value over enterprise value). ${result.base.terminalWarning.message}`;
+    warningEl.classList.toggle('dcf-warning-high',
+      !!result.base && ['high', 'dominant', 'negative'].includes(result.base.terminalWarning.level));
+  }
+  // Sensitivity: base-case value per share by discount rate (rows,
+  // the FCF model's WACC analogue) and terminal growth (columns).
+  if (sensEl) {
+    if (result.base == null) {
+      sensEl.innerHTML = '<h4>Sensitivity: value per share by discount rate and terminal growth</h4><p class="dcf-sens-empty">Unavailable while the base case is undefined.</p>';
+    } else {
+      const discountValues = [-0.02, -0.01, 0, 0.01, 0.02].map(o => result.base.discountRate + o);
+      const terminalValues = [-0.01, -0.005, 0, 0.005, 0.01].map(o => result.base.terminalGrowth + o);
+      const gridValues = dcfFcfSensitivity(
+        { fcf: m.fcf_ttm, shares: m.shares_outstanding, netDebt: m.net_debt, years: 5, growthRate: result.base.growthRate },
+        discountValues, terminalValues);
+      const head = `<tr><th>discount \\ terminal growth</th>${terminalValues.map(v => `<th>${fmtPct(v)}</th>`).join('')}</tr>`;
+      const body = gridValues.map((row, r) => `<tr><th>${fmtPct(discountValues[r])}</th>${row.map((v, c) => {
+        const classes = [r === 2 && c === 2 ? 'dcf-base-cell' : '',
+          v != null && data.price > 0 ? (v >= data.price ? 'positive-text' : 'negative-text') : ''].join(' ').trim();
+        return `<td${classes ? ` class="${classes}"` : ''}>${v == null ? '—' : fmtDollars(v)}</td>`;
+      }).join('')}</tr>`).join('');
+      sensEl.innerHTML = `<h4>Sensitivity: value per share by discount rate and terminal growth</h4><div class="data-table-wrap"><table class="dcf-sens-table"><thead>${head}</thead><tbody>${body}</tbody></table></div><p class="dcf-sens-empty">Centre cell is the base case. A dash means that discount/terminal-growth pair is undefined (discount at or below terminal growth).</p>`;
+    }
+  }
+  note.textContent = `Based on reported trailing-twelve-month free cash flow ${fmtMillions(m.fcf_ttm)} (${m.period_label || 'latest reported period'}), ${fmtShares(m.shares_outstanding)} shares and net debt ${fmtMillions(m.net_debt)}. Five-year projection. The reported figures are the starting point; every growth, discount and terminal figure above is an assumption.`;
   impliedEl.textContent = result.impliedGrowth == null
-    ? 'Implied growth: the current price sits outside the -50% to +50% growth range, so no implied rate exists.'
+    ? 'Implied growth: no implied rate exists at the base discount/terminal assumptions (the current price sits outside the -50% to +50% growth range, or the base case is undefined).'
     : `Implied growth: the current price implies ${fmtPct(result.impliedGrowth)} annual free cash flow growth over five years at the base discount rate.`;
   compsEl.textContent = result.peerMedianPe == null
     ? 'Peer comparison: no peer P/E available.'
@@ -3283,10 +3396,12 @@ function renderDcfCalculator(data, resetInputs) {
     }
   });
   const base = dcfDefaults.base;
+  const warningEl = document.querySelector('#dcfTerminalWarning');
   const clear = message => {
     outputs.innerHTML = '';
     sensWacc.innerHTML = '';
     sensGrowth.innerHTML = '';
+    if (warningEl) { warningEl.textContent = ''; warningEl.classList.remove('dcf-warning-high'); }
     note.textContent = message;
   };
   if (base.revenue == null) {
@@ -3325,9 +3440,20 @@ function renderDcfCalculator(data, resetInputs) {
     + caseRow('Base', 'your assumptions as entered', cases.base)
     + caseRow('Bull', 'growth and margin 5 points higher, WACC 2 points lower, terminal growth 0.5 points higher', cases.bull)
     + `</tbody></table></div>`;
-  const terminalShare = cases.base.enterpriseValue > 0
-    ? ` The terminal value is ${fmtPct(cases.base.terminalValue / Math.pow(1 + values.wacc, 5) / cases.base.enterpriseValue)} of the enterprise value, so the result leans heavily on the terminal assumptions.`
-    : ' Under these assumptions the enterprise value is not positive, so the model is signalling that the projected cash flows do not cover the discount rate.';
+  // Terminal share = PV(terminal value) / enterprise value, from the
+  // model's own breakdown so it always matches the headline EV. The
+  // warning escalates at 75% / 90% (dcfTerminalWarning); below that
+  // the share is stated without claiming it "leans heavily".
+  const terminalShare = cases.base.terminalShare == null
+    ? ' Under these assumptions the enterprise value is not positive, so a terminal share is not meaningful and the projected cash flows do not cover the discount rate.'
+    : ` The terminal value is ${fmtPct(cases.base.terminalShare)} of the enterprise value.`;
+  if (warningEl) {
+    warningEl.textContent = cases.base.terminalShare == null
+      ? cases.base.terminalWarning.message
+      : `Terminal value: ${fmtPct(cases.base.terminalShare)} of enterprise value (present value of terminal value over enterprise value). ${cases.base.terminalWarning.message}`;
+    warningEl.classList.toggle('dcf-warning-high',
+      ['high', 'dominant', 'negative'].includes(cases.base.terminalWarning.level));
+  }
   note.textContent = `Projected five years from reported ${base.revenueLabel} of ${money(base.revenue)}. Free cash flow each year is operating profit after tax, plus depreciation, minus capital expenditure, minus the working-capital build. A model is not investment advice.${terminalShare}`;
   const sensTable = (title, rowLabel, rowKey, rowOffsets, colLabel, colKey, colOffsets) => {
     const rowValues = rowOffsets.map(o => values[rowKey] + o);
@@ -3463,9 +3589,13 @@ function renderThesisNotes(symbol) {
     const raw = localStorage.getItem('northstar.v2.watchlists');
     const state = raw ? JSON.parse(raw) : null;
     if (state && Array.isArray(state.lists)) {
-      for (const list of state.lists) {
-        const note = list && list.notes ? list.notes[symbol] : null;
-        if (typeof note === 'string' && note.trim()) notes.push({ list: list.name || list.id, note });
+      for (const list of state.lists.slice(0, 100)) {
+        const note = list && list.notes && typeof list.notes === 'object'
+          ? list.notes[symbol] : null;
+        if (typeof note === 'string' && note.trim()) {
+          notes.push({ list: String(list.name || list.id || '').slice(0, 60),
+            note: note.slice(0, 2000) });
+        }
       }
     }
   } catch (error) { notes = []; }
@@ -3488,14 +3618,40 @@ document.querySelector('#profileFollow').addEventListener('click', () => {
   if (typeof syncStarredFromFavorites === 'function') syncStarredFromFavorites();
   syncFollowButton(profileSymbol);
 });
-// Figma sub-nav (Phase 11): the active section link is violet, like the
-// design's active tab.
+// Profile groups (audit C): five tabs filter the existing subsections;
+// sub-nav links keep their #section hrefs for identification but the
+// click is handled here so the URL stays #profile-TICKER (a bare
+// #profit hash would lose the ticker on reload) and the containing
+// group is shown before scrolling. Arrow keys move between tabs.
+document.querySelector('#profileGroupNav').addEventListener('click', event => {
+  const tab = event.target.closest('[data-profile-group]');
+  if (!tab) return;
+  setProfileGroup(tab.dataset.profileGroup);
+  document.querySelector('#profileView')?.scrollIntoView({ block: 'start' });
+});
+document.querySelector('#profileGroupNav').addEventListener('keydown', event => {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...document.querySelectorAll('#profileGroupNav [data-profile-group]')];
+  const current = tabs.indexOf(document.activeElement);
+  if (current < 0) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0
+    : event.key === 'End' ? tabs.length - 1
+    : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  setProfileGroup(tabs[next].dataset.profileGroup);
+  tabs[next].focus();
+});
 document.querySelector('#companyNav').addEventListener('click', event => {
   const link = event.target.closest('a');
   if (!link) return;
+  event.preventDefault();
+  const sectionId = link.dataset.profileSection || link.getAttribute('href')?.slice(1);
+  setProfileGroup(link.dataset.profileGroup || profileGroupForSection(sectionId) || activeProfileGroup);
   document.querySelectorAll('#companyNav a').forEach(a => a.classList.remove('active'));
   link.classList.add('active');
+  if (sectionId) document.getElementById(sectionId)?.scrollIntoView();
 });
+setProfileGroup('overview');
 document.querySelector('#backToScreener').addEventListener('click', () => { stopProfileRefresh(); showView('screener'); });
 document.querySelector('#rangeSwitch').addEventListener('click', event => { const button = event.target.closest('[data-range]'); if (!button) return; profileRange = button.dataset.range; document.querySelectorAll('#rangeSwitch button').forEach(item => item.classList.toggle('selected', item === button)); loadChart(button.dataset.range); });
 // Chart hover/scrub (batch 2k): moving along the chart shows the date

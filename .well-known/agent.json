@@ -1,6 +1,6 @@
 {
   "name": "Northstar | US Stock Screener",
-  "description": "Screen 5,530 listed US companies by valuation, growth, quality and financial health; company profiles from SEC filings with delayed prices. Not investment advice.",
+  "description": "Screen 5,515 listed US companies by valuation, growth, quality and financial health; company profiles from SEC filings with delayed prices. Not investment advice.",
   "url": "https://northstarusstockscreener.vercel.app/",
   "llmsTxt": "https://northstarusstockscreener.vercel.app/llms.txt",
   "capabilities": ["stock-screener", "company-profile", "fundamentals", "ownership-13f", "price-chart"],

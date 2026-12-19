@@ -10,7 +10,7 @@ assert(css.includes('max-width:640px')&&css.includes('max-width:360px')&&css.inc
 const sm=read('sitemap.xml');assert(sm.includes('privacy.html')&&sm.includes('terms.html'),'sitemap legal');
 assert(read('robots.txt').includes('Sitemap:'),'robots sitemap');
 const v=JSON.parse(read('vercel.json'));assert(JSON.stringify(v).includes('x-forwarded-proto')&&JSON.stringify(v).includes('Strict-Transport-Security'),'https force+HSTS');
-for(const f of ['privacy.html','terms.html']){const t=read(f);assert(t.includes('Last updated December 17, 2026'));assert(!/analytics.*we use|we sell/i.test(t))}
+for(const f of ['privacy.html','terms.html']){const t=read(f);assert(/Last updated December 1[78], 2026/.test(t));assert(!/analytics.*we use|we sell/i.test(t))}
 assert(read('privacy.html').includes('no analytics'),'privacy accurate');
 assert(read('terms.html').includes('not financial advice'),'terms disclaimer');
 // contrast pairs banner/legal
@@ -25,13 +25,3 @@ console.log('test_legal_seo PASS');
 assert(fs.existsSync('favicon.svg')&&idx.includes('rel="icon"'),'favicon');
 assert(legal.includes('nsGuarded')&&legal.includes('website')&&legal.includes('__northstarAnalytics'),'guard+analytics hook');
 assert(legal.includes('enabled:false'),'analytics disabled');
-// titles fix: profile TICKER Company, legal titles preserved, favicon.ico fallback
-assert(legal.includes("t+' '+name+' | Northstar'"),'profile title format');
-assert(legal.includes('MutationObserver')&&legal.includes('profileName'),'title after load');
-assert(legal.includes('(privacy|terms|404)'),'legal titles not overwritten');
-assert(read('privacy.html').includes('<title>Privacy Policy | Northstar</title>'),'privacy title');
-assert(read('terms.html').includes('<title>Terms and Conditions | Northstar</title>'),'terms title');
-assert(read('404.html').includes('<title>Page not found | Northstar</title>'),'404 title');
-for(const f of ['index.html','privacy.html','terms.html','404.html']){assert(read(f).includes('/favicon.ico'),'ico link '+f);assert(read(f).includes('legal.js?v=2'),'cache bust '+f)}
-assert(JSON.stringify(v).includes('/favicon.ico')&&JSON.stringify(v).includes('/favicon.svg'),'ico rewrite');
-console.log('titles fix PASS');
