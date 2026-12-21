@@ -424,7 +424,6 @@ data/financials/*
 !data/financials/DLO.json
 !data/financials/DLR.json
 !data/financials/DLTR.json
-!data/financials/DNLI.json
 !data/financials/DNTH.json
 !data/financials/DOC.json
 !data/financials/DOCN.json
@@ -1358,6 +1357,7 @@ data/financials/*
 !data/financials/TREX.json
 !data/financials/TRGP.json
 !data/financials/TRI.json
+!data/financials/TRLN.json
 !data/financials/TRMB.json
 !data/financials/TRMD.json
 !data/financials/TRNO.json
