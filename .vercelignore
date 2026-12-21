@@ -65,6 +65,7 @@ data/financials/*
 !data/financials/AG.json
 !data/financials/AGCO.json
 !data/financials/AGI.json
+!data/financials/AGLT.json
 !data/financials/AGNC.json
 !data/financials/AGX.json
 !data/financials/AHR.json
@@ -378,6 +379,7 @@ data/financials/*
 !data/financials/CTSH.json
 !data/financials/CTVA.json
 !data/financials/CUBE.json
+!data/financials/CURB.json
 !data/financials/CUZ.json
 !data/financials/CVCO.json
 !data/financials/CVE.json
@@ -420,7 +422,6 @@ data/financials/*
 !data/financials/DLO.json
 !data/financials/DLR.json
 !data/financials/DLTR.json
-!data/financials/DNLI.json
 !data/financials/DNTH.json
 !data/financials/DOC.json
 !data/financials/DOCN.json
@@ -701,7 +702,6 @@ data/financials/*
 !data/financials/IFS.json
 !data/financials/IHG.json
 !data/financials/ILMN.json
-!data/financials/IMMP.json
 !data/financials/IMO.json
 !data/financials/IMOS.json
 !data/financials/IMVT.json
@@ -864,7 +864,6 @@ data/financials/*
 !data/financials/MAT.json
 !data/financials/MATX.json
 !data/financials/MBGL.json
-!data/financials/MBX.json
 !data/financials/MCD.json
 !data/financials/MCHP.json
 !data/financials/MCK.json
@@ -939,7 +938,6 @@ data/financials/*
 !data/financials/MTD.json
 !data/financials/MTDR.json
 !data/financials/MTG.json
-!data/financials/MTH.json
 !data/financials/MTN.json
 !data/financials/MTRN.json
 !data/financials/MTSI.json
@@ -1087,6 +1085,7 @@ data/financials/*
 !data/financials/PL.json
 !data/financials/PLD.json
 !data/financials/PLMR.json
+!data/financials/PLSE.json
 !data/financials/PLTR.json
 !data/financials/PLXS.json
 !data/financials/PM.json
@@ -1319,7 +1318,6 @@ data/financials/*
 !data/financials/TD.json
 !data/financials/TDG.json
 !data/financials/TDS.json
-!data/financials/TDW.json
 !data/financials/TDY.json
 !data/financials/TEAM.json
 !data/financials/TEL.json
@@ -1397,6 +1395,7 @@ data/financials/*
 !data/financials/UBER.json
 !data/financials/UBS.json
 !data/financials/UBSI.json
+!data/financials/UCB.json
 !data/financials/UDR.json
 !data/financials/UFPI.json
 !data/financials/UGI.json
@@ -1451,6 +1450,7 @@ data/financials/*
 !data/financials/VRTX.json
 !data/financials/VSAT.json
 !data/financials/VSEC.json
+!data/financials/VSH.json
 !data/financials/VSNT.json
 !data/financials/VST.json
 !data/financials/VSXY.json
