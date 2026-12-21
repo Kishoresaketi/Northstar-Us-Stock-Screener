@@ -116,7 +116,6 @@ data/financials/*
 !data/financials/APD.json
 !data/financials/APG.json
 !data/financials/APH.json
-!data/financials/APLD.json
 !data/financials/APLE.json
 !data/financials/APO.json
 !data/financials/APP.json
@@ -140,7 +139,6 @@ data/financials/*
 !data/financials/ASB.json
 !data/financials/ASML.json
 !data/financials/ASND.json
-!data/financials/ASO.json
 !data/financials/ASTS.json
 !data/financials/ASX.json
 !data/financials/ATAT.json
@@ -333,7 +331,6 @@ data/financials/*
 !data/financials/CNQ.json
 !data/financials/CNR.json
 !data/financials/CNX.json
-!data/financials/COCO.json
 !data/financials/COF.json
 !data/financials/COGT.json
 !data/financials/COHR.json
@@ -350,7 +347,6 @@ data/financials/*
 !data/financials/COST.json
 !data/financials/CP.json
 !data/financials/CPA.json
-!data/financials/CPAC.json
 !data/financials/CPAY.json
 !data/financials/CPB.json
 !data/financials/CPNG.json
@@ -424,6 +420,7 @@ data/financials/*
 !data/financials/DLO.json
 !data/financials/DLR.json
 !data/financials/DLTR.json
+!data/financials/DNLI.json
 !data/financials/DNTH.json
 !data/financials/DOC.json
 !data/financials/DOCN.json
@@ -659,6 +656,7 @@ data/financials/*
 !data/financials/HLT.json
 !data/financials/HMY.json
 !data/financials/HNGE.json
+!data/financials/HNI.json
 !data/financials/HOMB.json
 !data/financials/HON.json
 !data/financials/HONA.json
@@ -1220,6 +1218,7 @@ data/financials/*
 !data/financials/SFM.json
 !data/financials/SGHC.json
 !data/financials/SGI.json
+!data/financials/SGRY.json
 !data/financials/SHC.json
 !data/financials/SHEL.json
 !data/financials/SHG.json
@@ -1240,6 +1239,7 @@ data/financials/*
 !data/financials/SKYD.json
 !data/financials/SLAB.json
 !data/financials/SLB.json
+!data/financials/SLG.json
 !data/financials/SLGN.json
 !data/financials/SLN.json
 !data/financials/SM.json
@@ -1319,6 +1319,7 @@ data/financials/*
 !data/financials/TD.json
 !data/financials/TDG.json
 !data/financials/TDS.json
+!data/financials/TDW.json
 !data/financials/TDY.json
 !data/financials/TEAM.json
 !data/financials/TEL.json
@@ -1450,7 +1451,6 @@ data/financials/*
 !data/financials/VRTX.json
 !data/financials/VSAT.json
 !data/financials/VSEC.json
-!data/financials/VSH.json
 !data/financials/VSNT.json
 !data/financials/VST.json
 !data/financials/VSXY.json
