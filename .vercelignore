@@ -537,6 +537,7 @@ data/financials/*
 !data/financials/FELE.json
 !data/financials/FER.json
 !data/financials/FERG.json
+!data/financials/FFIN.json
 !data/financials/FFIV.json
 !data/financials/FHI.json
 !data/financials/FHN.json
@@ -865,7 +866,6 @@ data/financials/*
 !data/financials/MAT.json
 !data/financials/MATX.json
 !data/financials/MBGL.json
-!data/financials/MBX.json
 !data/financials/MCD.json
 !data/financials/MCHP.json
 !data/financials/MCK.json
@@ -1124,7 +1124,6 @@ data/financials/*
 !data/financials/PWR.json
 !data/financials/PYPL.json
 !data/financials/Q.json
-!data/financials/QBTS.json
 !data/financials/QCOM.json
 !data/financials/QGEN.json
 !data/financials/QLYS.json
@@ -1433,6 +1432,7 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
+!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
