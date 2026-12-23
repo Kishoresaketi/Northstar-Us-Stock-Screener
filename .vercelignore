@@ -662,7 +662,6 @@ data/financials/*
 !data/financials/HON.json
 !data/financials/HONA.json
 !data/financials/HOOD.json
-!data/financials/HP.json
 !data/financials/HPE.json
 !data/financials/HPQ.json
 !data/financials/HQY.json
@@ -760,6 +759,7 @@ data/financials/*
 !data/financials/KC.json
 !data/financials/KD.json
 !data/financials/KDP.json
+!data/financials/KEN.json
 !data/financials/KEP.json
 !data/financials/KEX.json
 !data/financials/KEY.json
@@ -1218,6 +1218,7 @@ data/financials/*
 !data/financials/SFM.json
 !data/financials/SGHC.json
 !data/financials/SGI.json
+!data/financials/SGRY.json
 !data/financials/SHC.json
 !data/financials/SHEL.json
 !data/financials/SHG.json
@@ -1432,7 +1433,6 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
-!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
