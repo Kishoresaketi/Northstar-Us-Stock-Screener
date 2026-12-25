@@ -1,1 +1,1 @@
-{"symbol": "CSTE", "range": "5y", "interval": "1d", "points": [[1797949800, 0.0689999982714653], [1798036200, 0.02449999935925007]], "price": 0.069, "fiftyTwoWeekHigh": 3.84, "fiftyTwoWeekLow": 0.05, "volumes": [17172633, 997037]}
+{"symbol": "CSTE", "range": "5y", "interval": "1d", "points": [[1797949800, 0.0689999982714653], [1798036200, 0.02449999935925007], [1798122600, 0.01810000091791153]], "price": 0.069, "fiftyTwoWeekHigh": 3.84, "fiftyTwoWeekLow": 0.02, "volumes": [17172633, 997065, 631386]}
