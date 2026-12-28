@@ -264,6 +264,7 @@ data/financials/*
 !data/financials/CART.json
 !data/financials/CASY.json
 !data/financials/CAT.json
+!data/financials/CATY.json
 !data/financials/CAVA.json
 !data/financials/CB.json
 !data/financials/CBC.json
@@ -664,6 +665,7 @@ data/financials/*
 !data/financials/HON.json
 !data/financials/HONA.json
 !data/financials/HOOD.json
+!data/financials/HP.json
 !data/financials/HPE.json
 !data/financials/HPQ.json
 !data/financials/HQY.json
@@ -753,7 +755,6 @@ data/financials/*
 !data/financials/JLL.json
 !data/financials/JMKE.json
 !data/financials/JNJ.json
-!data/financials/JOBY.json
 !data/financials/JPM.json
 !data/financials/JXN.json
 !data/financials/KB.json
@@ -1154,7 +1155,6 @@ data/financials/*
 !data/financials/RGA.json
 !data/financials/RGEN.json
 !data/financials/RGLD.json
-!data/financials/RGTI.json
 !data/financials/RHP.json
 !data/financials/RIG.json
 !data/financials/RIO.json
@@ -1226,6 +1226,7 @@ data/financials/*
 !data/financials/SHOP.json
 !data/financials/SHW.json
 !data/financials/SIFY.json
+!data/financials/SIG.json
 !data/financials/SIGI.json
 !data/financials/SIM.json
 !data/financials/SIMO.json
@@ -1432,7 +1433,6 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
-!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
