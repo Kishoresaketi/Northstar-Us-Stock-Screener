@@ -65,7 +65,6 @@ data/financials/*
 !data/financials/AG.json
 !data/financials/AGCO.json
 !data/financials/AGI.json
-!data/financials/AGLT.json
 !data/financials/AGNC.json
 !data/financials/AGX.json
 !data/financials/AHR.json
@@ -425,6 +424,7 @@ data/financials/*
 !data/financials/DLO.json
 !data/financials/DLR.json
 !data/financials/DLTR.json
+!data/financials/DNLI.json
 !data/financials/DNTH.json
 !data/financials/DOC.json
 !data/financials/DOCN.json
@@ -471,7 +471,6 @@ data/financials/*
 !data/financials/ELPC.json
 !data/financials/ELS.json
 !data/financials/ELV.json
-!data/financials/ELVN.json
 !data/financials/ELVR.json
 !data/financials/EMBJ.json
 !data/financials/EME.json
@@ -1433,6 +1432,7 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
+!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
