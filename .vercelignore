@@ -47,7 +47,6 @@ data/financials/*
 !data/financials/ACN.json
 !data/financials/ACT.json
 !data/financials/ADBE.json
-!data/financials/ADBT.json
 !data/financials/ADC.json
 !data/financials/ADI.json
 !data/financials/ADM.json
@@ -118,7 +117,6 @@ data/financials/*
 !data/financials/APD.json
 !data/financials/APG.json
 !data/financials/APH.json
-!data/financials/APLD.json
 !data/financials/APLE.json
 !data/financials/APO.json
 !data/financials/APP.json
@@ -246,6 +244,7 @@ data/financials/*
 !data/financials/BURL.json
 !data/financials/BVN.json
 !data/financials/BWA.json
+!data/financials/BWLP.json
 !data/financials/BWXT.json
 !data/financials/BX.json
 !data/financials/BXP.json
@@ -546,6 +545,7 @@ data/financials/*
 !data/financials/FHN.json
 !data/financials/FICO.json
 !data/financials/FIG.json
+!data/financials/FIGS.json
 !data/financials/FIS.json
 !data/financials/FISV.json
 !data/financials/FITB.json
@@ -1154,6 +1154,7 @@ data/financials/*
 !data/financials/RGA.json
 !data/financials/RGEN.json
 !data/financials/RGLD.json
+!data/financials/RGTI.json
 !data/financials/RHP.json
 !data/financials/RIG.json
 !data/financials/RIO.json
@@ -1225,7 +1226,6 @@ data/financials/*
 !data/financials/SHOP.json
 !data/financials/SHW.json
 !data/financials/SIFY.json
-!data/financials/SIG.json
 !data/financials/SIGI.json
 !data/financials/SIM.json
 !data/financials/SIMO.json
@@ -1319,6 +1319,7 @@ data/financials/*
 !data/financials/TD.json
 !data/financials/TDG.json
 !data/financials/TDS.json
+!data/financials/TDW.json
 !data/financials/TDY.json
 !data/financials/TEAM.json
 !data/financials/TEL.json
@@ -1432,7 +1433,6 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
-!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
