@@ -142,6 +142,7 @@ data/financials/*
 !data/financials/ASTS.json
 !data/financials/ASX.json
 !data/financials/ATAT.json
+!data/financials/ATEN.json
 !data/financials/ATHM.json
 !data/financials/ATI.json
 !data/financials/ATMU.json
@@ -211,7 +212,6 @@ data/financials/*
 !data/financials/BLCO.json
 !data/financials/BLDR.json
 !data/financials/BLK.json
-!data/financials/BLSH.json
 !data/financials/BLTE.json
 !data/financials/BMA.json
 !data/financials/BMI.json
@@ -345,10 +345,10 @@ data/financials/*
 !data/financials/COP.json
 !data/financials/COR.json
 !data/financials/CORT.json
-!data/financials/CORZ.json
 !data/financials/COST.json
 !data/financials/CP.json
 !data/financials/CPA.json
+!data/financials/CPAC.json
 !data/financials/CPAY.json
 !data/financials/CPB.json
 !data/financials/CPNG.json
@@ -544,7 +544,6 @@ data/financials/*
 !data/financials/FHN.json
 !data/financials/FICO.json
 !data/financials/FIG.json
-!data/financials/FIGS.json
 !data/financials/FIS.json
 !data/financials/FISV.json
 !data/financials/FITB.json
@@ -704,7 +703,6 @@ data/financials/*
 !data/financials/IFS.json
 !data/financials/IHG.json
 !data/financials/ILMN.json
-!data/financials/IMMP.json
 !data/financials/IMO.json
 !data/financials/IMOS.json
 !data/financials/IMVT.json
@@ -753,6 +751,7 @@ data/financials/*
 !data/financials/JLL.json
 !data/financials/JMKE.json
 !data/financials/JNJ.json
+!data/financials/JOE.json
 !data/financials/JPM.json
 !data/financials/JXN.json
 !data/financials/KB.json
@@ -1154,6 +1153,7 @@ data/financials/*
 !data/financials/RGEN.json
 !data/financials/RGLD.json
 !data/financials/RGTI.json
+!data/financials/RHI.json
 !data/financials/RHP.json
 !data/financials/RIG.json
 !data/financials/RIO.json
@@ -1432,7 +1432,6 @@ data/financials/*
 !data/financials/VICR.json
 !data/financials/VIRT.json
 !data/financials/VIV.json
-!data/financials/VKTX.json
 !data/financials/VLO.json
 !data/financials/VLTO.json
 !data/financials/VLY.json
@@ -1479,6 +1478,7 @@ data/financials/*
 !data/financials/WH.json
 !data/financials/WING.json
 !data/financials/WIT.json
+!data/financials/WK.json
 !data/financials/WLK.json
 !data/financials/WM.json
 !data/financials/WMB.json
