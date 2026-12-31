@@ -142,7 +142,6 @@ data/financials/*
 !data/financials/ASTS.json
 !data/financials/ASX.json
 !data/financials/ATAT.json
-!data/financials/ATEN.json
 !data/financials/ATHM.json
 !data/financials/ATI.json
 !data/financials/ATMU.json
@@ -212,6 +211,7 @@ data/financials/*
 !data/financials/BLCO.json
 !data/financials/BLDR.json
 !data/financials/BLK.json
+!data/financials/BLSH.json
 !data/financials/BLTE.json
 !data/financials/BMA.json
 !data/financials/BMI.json
@@ -264,6 +264,7 @@ data/financials/*
 !data/financials/CART.json
 !data/financials/CASY.json
 !data/financials/CAT.json
+!data/financials/CATY.json
 !data/financials/CAVA.json
 !data/financials/CB.json
 !data/financials/CBC.json
@@ -381,7 +382,6 @@ data/financials/*
 !data/financials/CTSH.json
 !data/financials/CTVA.json
 !data/financials/CUBE.json
-!data/financials/CURB.json
 !data/financials/CUZ.json
 !data/financials/CVCO.json
 !data/financials/CVE.json
@@ -418,6 +418,7 @@ data/financials/*
 !data/financials/DINO.json
 !data/financials/DIOD.json
 !data/financials/DIS.json
+!data/financials/DK.json
 !data/financials/DKNG.json
 !data/financials/DKS.json
 !data/financials/DLB.json
@@ -751,7 +752,6 @@ data/financials/*
 !data/financials/JLL.json
 !data/financials/JMKE.json
 !data/financials/JNJ.json
-!data/financials/JOE.json
 !data/financials/JPM.json
 !data/financials/JXN.json
 !data/financials/KB.json
@@ -1152,7 +1152,6 @@ data/financials/*
 !data/financials/RGA.json
 !data/financials/RGEN.json
 !data/financials/RGLD.json
-!data/financials/RGTI.json
 !data/financials/RHI.json
 !data/financials/RHP.json
 !data/financials/RIG.json
@@ -1270,6 +1269,7 @@ data/financials/*
 !data/financials/SPHR.json
 !data/financials/SPOT.json
 !data/financials/SPXC.json
+!data/financials/SQNS.json
 !data/financials/SR.json
 !data/financials/SRE.json
 !data/financials/SRRK.json
